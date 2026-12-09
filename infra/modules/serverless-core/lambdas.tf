@@ -217,7 +217,6 @@ locals {
     RESTORE_TIMEOUT_SECONDS  = tostring(var.restore_timeout_seconds)
     BREAKER_LIMIT            = tostring(var.breaker_limit)
     BREAKER_WINDOW_SECONDS   = tostring(var.breaker_window_seconds)
-    STOP_RISK_THRESHOLD      = tostring(var.stop_risk_threshold)
     DRY_RUN                  = tostring(var.dry_run)
     IAM_TARGET_PREFIX        = var.iam_target_prefix
     SLACK_CHANNEL            = var.slack_channel

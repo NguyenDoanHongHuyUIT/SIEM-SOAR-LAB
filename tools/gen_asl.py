@@ -89,6 +89,7 @@ def build() -> dict:
                                            "ApprovalChoice", "MarkExpired")
     s["ApprovalChoice"] = {"Type": "Choice", "Default": "FailSafe", "Choices": [
         {"Variable": "$.approval.decision", "StringEquals": "approve", "Next": "Preflight"},
+        {"Variable": "$.approval.decision", "StringEquals": "approve_and_stop", "Next": "Preflight"},
         {"Variable": "$.approval.decision", "StringEquals": "acknowledge", "Next": "MarkAcknowledged"},
         {"Variable": "$.approval.decision", "StringEquals": "dismiss", "Next": "NotifyDismissed"}]}
     s["MarkAcknowledged"] = task("case_ops", "acknowledged", "ack", "NotifyAcknowledged")
@@ -116,10 +117,11 @@ def build() -> dict:
     s["IsolateNetwork"] = task("contain", "isolate_network", "isolate", "RevokeSessions")
     s["RevokeSessions"] = task("contain", "revoke_sessions", "revoke", "ShouldStopInstance")
 
-    # stop the instance only for high-risk cases and never in dry-run: a single ec2:StopInstances call (SDK integration)
+    # stop the instance only when the approver chose approve_and_stop, after snapshot, isolation and revocation, and never
+    # in dry run: a single ec2:StopInstances call (SDK integration). No source ties stopping to a severity or a score.
     s["ShouldStopInstance"] = {"Type": "Choice", "Default": "AuditStopSkipped", "Choices": [{"And": [
         {"Variable": "$.config.dry_run", "BooleanEquals": False},
-        {"Variable": "$.steps.enrich.out.stop_instance", "BooleanEquals": True}], "Next": "StopInstance"}]}
+        {"Variable": "$.approval.decision", "StringEquals": "approve_and_stop"}], "Next": "StopInstance"}]}
     s["StopInstance"] = sdk("ec2", "stopInstances",
                             {"InstanceIds.$": "States.Array($.steps.enrich.out.plan_params.instance_id)"},
                             "stop", "MarkInstanceStopped")

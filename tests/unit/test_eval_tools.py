@@ -905,6 +905,19 @@ def test_markdown_report_renders_all_sections():
     assert "p50 300.0s" in md
 
 
+def test_old_cases_with_numeric_severity_and_risk_score_keep_working(store, capsys):
+    """DynamoDB still holds cases from before the OCSF fields: severity 0-100, severity_label, risk_score."""
+    store.create_case({"case_id": "C-OLD", "status": "RESTORED", "source": "guardduty", "source_id": "x", "rule_id": "r", "title": "t",
+                       "description": "d", "severity": 89.9, "severity_label": "critical", "risk_score": 77,
+                       "event_time": "2026-10-06T10:00:00Z", "resource": {"type": "ec2_instance", "id": "i-1"},
+                       "resource_id": "i-1", "mitre": [], "response_plan": {"type": "ec2_isolate", "params": {}},
+                       "dedup_key": "k", "sample": False})
+    assert soarctl.main(["list"]) == 0
+    assert "critical (legacy score 89.9/100)" in capsys.readouterr().out
+    m = ev.compute_metrics([store.get_case("C-OLD")], [], {})
+    assert ev.render_markdown(m)
+
+
 # ------------------------------------------------------------------ soarctl
 def test_soarctl_list_show_decide_feedback(store, sfn, capsys, monkeypatch):
     from handlers import notify

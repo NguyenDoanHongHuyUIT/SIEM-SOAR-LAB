@@ -99,7 +99,7 @@ resource "aws_instance" "target" {
     "siemsoar:role"       = "lab-target"
     "siemsoar:plane"      = "ondemand"
     "siemsoar:zone"       = "workload"
-    criticality           = "medium"
+    criticality           = "Medium"
     owner                 = "lab"
     "iac:security_groups" = aws_security_group.target.id # desired state compared by restore validation
   }

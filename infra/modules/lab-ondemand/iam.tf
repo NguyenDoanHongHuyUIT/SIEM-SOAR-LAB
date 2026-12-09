@@ -105,7 +105,7 @@ resource "aws_iam_instance_profile" "host" {
 resource "aws_iam_user" "victim" {
   name          = "${var.iam_target_prefix}victim"
   force_destroy = true
-  tags          = { owner = "lab", criticality = "low", "siemsoar:plane" = "ondemand", "siemsoar:zone" = "simulation" }
+  tags          = { owner = "lab", criticality = "Low", "siemsoar:plane" = "ondemand", "siemsoar:zone" = "simulation" }
 }
 
 data "aws_iam_policy_document" "victim" {

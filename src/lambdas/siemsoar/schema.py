@@ -1,8 +1,9 @@
 """Normalise GuardDuty / Wazuh (incl. Suricata) alerts into one common alert schema.
 
-What is decided here is parsing and validation. Everything that is a *judgement* (severity scales, which finding may
-trigger which response, ATT&CK mapping, which raw fields become context, the de-duplication key, risk weights) is read
-from policy.toml, so changing an input source or a policy does not need a code change.
+What is decided here is parsing and validation. Everything that is a *judgement* (severity bands, which finding may
+trigger which response, ATT&CK mapping, which raw fields become context, the de-duplication key) is read from
+policy.toml, so changing an input source or a policy does not need a code change. Every alert carries `severity_id`
+(OCSF), `severity` (the OCSF caption, or for Suricata the ET label) and `severity_native` (the vendor's own value).
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from .policy import finding_techniques, policy
+from .policy import entity_paths, finding_techniques, policy
 from .util import iso
 
 INSTANCE_ID_RE = re.compile(r"^i-[0-9a-f]{8,17}$")
@@ -62,10 +63,9 @@ def _scalar(value: Any) -> str | int | float | bool | None:
 
 def extract_entities(family: str, detail: dict) -> dict[str, Any]:
     """Context named by policy `entities.<family>`: first path that holds a scalar wins; integers are coerced."""
-    pol = policy()["entities"]
-    integers = set(pol["integers"]["names"])
+    integers = set(policy()["entities"]["integers"]["names"])
     out: dict[str, Any] = {}
-    for name, paths in pol[family].items():
+    for name, paths in entity_paths(family).items():
         for path in paths:
             value = _scalar(dig(detail, path))
             if value is None:
@@ -93,15 +93,38 @@ def _event_time(value: Any, field: str) -> str:
     return iso(parsed.astimezone(UTC))
 
 
-def severity_label(score: float) -> str:
-    for floor, label in policy()["severity"]["bands"]:
-        if score >= floor:
-            return label
-    return "info"
+def ocsf_caption(severity_id: int) -> str:
+    """Caption of an OCSF severity_id (policy `ocsf.severity_id`)."""
+    return dict(policy()["ocsf"]["severity_id"]).get(severity_id, "Unknown")
 
 
-def _scale(value: float, maximum: float) -> float:
-    return min(100.0, round(value / maximum * 100, 1))
+def severity_summary(case: dict) -> str:
+    """What the approver reads: vendor-native severity and OCSF caption. Cases created before the OCSF fields hold a
+    number on the retired 0-100 scale (with `severity_label`): shown as such, never converted."""
+    if "severity_id" not in case:
+        return f"{case.get('severity_label', 'unknown')} (legacy score {case.get('severity', '?')}/100)"
+    native = case.get("severity_native")
+    label = native if native is not None else case.get("severity", "Unknown")
+    return f"{label} (OCSF: {ocsf_caption(case['severity_id'])})"
+
+
+def wazuh_normalize(level: int) -> int:
+    """Wazuh's own function, verbatim: wazuh-indexer-plugins commit f04d6fcd9019dbfa9b7655f1813dc0e06fca0fb0,
+    integrations/amazon-security-lake/src/wazuh_ocsf_converter.py L10-27."""
+    if level >= 15:     # (5) Critical
+        severity = 5
+    elif level >= 11:   # (4) High
+        severity = 4
+    elif level >= 8:    # (3) Medium
+        severity = 3
+    elif level >= 4:    # (2) Low
+        severity = 2
+    elif level >= 0:    # (1) Informational
+        severity = 1
+    else:
+        severity = 0    # (0) Unknown
+
+    return severity
 
 
 def _hash(*parts: str) -> str:
@@ -163,6 +186,29 @@ def _gd_resource(rtype: str, res: dict) -> tuple[str, str, dict]:
     return rtype, "unknown", {}
 
 
+def _gd_level(native: Any) -> tuple[dict | None, float | None]:
+    """(AWS severity level containing `native`, its numeric value). A value in no published band: (None, value)."""
+    try:
+        value = float(native)
+    except (TypeError, ValueError):
+        return None, None
+    if isinstance(native, bool) or not math.isfinite(value):
+        return None, None
+    return next((lv for lv in policy()["guardduty"]["levels"] if lv["minimum"] <= value <= lv["maximum"]), None), value
+
+
+def _gd_severity(detail: dict) -> tuple[dict, dict | None]:
+    """(severity fields, AWS level). A value outside AWS's published bands is kept, not dropped: severity_id 99 (Other)
+    with the native value as its label, and no level (so no plan, no recommendation). A missing value is Unknown."""
+    native = detail.get("severity")
+    if native is None:
+        return {"severity_id": 0, "severity": ocsf_caption(0), "severity_native": None}, None
+    level, value = _gd_level(native)
+    if level is None:
+        return {"severity_id": 99, "severity": str(native), "severity_native": value if value is not None else str(native)}, None
+    return {"severity_id": level["ocsf_severity_id"], "severity": level["caption"], "severity_native": value}, level
+
+
 def _gd_plan(rtype: str, facts: dict, sample: bool) -> dict:
     """First policy entry for this resource type whose preconditions hold; otherwise no plan."""
     for entry in policy()["guardduty"]["plans"]:
@@ -178,7 +224,7 @@ def _gd_plan(rtype: str, facts: dict, sample: bool) -> dict:
 
 
 def normalize_guardduty(detail: dict) -> dict:
-    """GuardDuty severity is 0-8.9 (float); scaled linearly to 0-100 by policy."""
+    """GuardDuty severity is a number 1.0-10.0, split by AWS into four levels (policy `guardduty.levels`)."""
     ftype = detail.get("type", "Unknown")
     res = detail.get("resource", {})
     service = detail.get("service", {})
@@ -202,18 +248,10 @@ def normalize_guardduty(detail: dict) -> dict:
     sample_value = additional.get("sample", False)
     sample = sample_value is True or (isinstance(sample_value, str) and sample_value.lower() == "true")
 
-    maximum = float(policy()["guardduty"]["severity_max"])
-    raw_severity = detail.get("severity")
-    try:
-        severity = float(raw_severity)
-    except (TypeError, ValueError) as err:
-        raise InvalidEvent(f"GuardDuty severity must be a number from 0 to {maximum}") from err
-    if isinstance(raw_severity, bool) or not math.isfinite(severity) or not 0 <= severity <= maximum:
-        raise InvalidEvent(f"GuardDuty severity must be a number from 0 to {maximum}")
-
+    severity, level = _gd_severity(detail)
     kind, resource_id, facts = _gd_resource(rtype, res)
     resource: dict[str, Any] = {"type": kind, "id": resource_id, "region": region, "account": account}
-    sev = _scale(severity, maximum)
+    offer_response = level is not None and level["offer_response"]
     # the activity that produced THIS delivery: for a recurring finding (service.count > 1) it is eventLastSeen, not the
     # first occurrence hours earlier (lab 2026-10-19: root usage first seen 04:06, cases at 07:30-09:30 measured 4.4 h)
     event_time = _event_time(service.get("eventLastSeen") or service.get("eventFirstSeen") or detail.get("createdAt"),
@@ -229,12 +267,13 @@ def normalize_guardduty(detail: dict) -> dict:
         "rule_id": ftype,
         "title": detail.get("title", ftype),
         "description": detail.get("description", ""),
-        "severity": sev,
-        "severity_label": severity_label(sev),
+        **severity,
+        "recommendation": level["recommendation"] if level else None,
+        "approve_statement": level.get("approve_statement") if level else None,
         "event_time": event_time,
         "resource": resource,
         "mitre": gd_mitre(ftype),
-        "response_plan": _gd_plan(rtype, facts, sample),
+        "response_plan": _gd_plan(rtype, facts, sample) if offer_response else _plan(),
         "dedup_key": _dedup_key("guardduty", "gd", {"rule_id": ftype, "resource_id": resource_id,
                                                     "resource_type": kind, "source": "guardduty"}),
         "sample": sample,
@@ -248,7 +287,7 @@ def normalize_guardduty(detail: dict) -> dict:
 def _wazuh_plan(groups: list[str], agent_name: str, agent_ip: str | None) -> dict:
     """The rule asks for a response through its `resp_<plan>` group; the agent decides whether it can be honoured."""
     pol = policy()
-    prefix = pol["wazuh"]["response_group_prefix"]
+    prefix = pol["wazuh"]["response"]["group_prefix"]
     requested = next((g[len(prefix):] for g in groups if g.startswith(prefix)), PLAN_NONE)
     if requested != PLAN_EC2:
         return _plan()
@@ -262,8 +301,23 @@ def _wazuh_plan(groups: list[str], agent_name: str, agent_ip: str | None) -> dic
     return _plan(requested=PLAN_EC2)
 
 
+def _suricata_severity(detail: dict) -> dict:
+    """ET's signature_severity as delivered (Wazuh keeps the EVE metadata lists). There is no published mapping from ET
+    to OCSF, so none is made: severity_id 99 (Other), the ET value as the label. No value: severity_id 0, "Unknown"."""
+    delivered = dig(detail, policy()["suricata"]["signature_severity_path"])
+    value = ", ".join(str(v) for v in delivered) if isinstance(delivered, list) else delivered
+    if not isinstance(value, str) or not value.strip():
+        return {"severity_id": 0, "severity": ocsf_caption(0), "severity_native": None}
+    return {"severity_id": 99, "severity": value.strip(), "severity_native": value.strip()}
+
+
+def _wazuh_severity(level: int) -> dict:
+    severity_id = wazuh_normalize(level)
+    return {"severity_id": severity_id, "severity": ocsf_caption(severity_id), "severity_native": level}
+
+
 def normalize_wazuh(detail: dict) -> dict:
-    """Wazuh level is 0-15; scaled by policy. Suricata EVE alerts arrive through Wazuh."""
+    """Wazuh level is 0-16; Suricata EVE alerts arrive through Wazuh."""
     rule = detail.get("rule", {})
     agent = detail.get("agent", {})
     if not isinstance(rule, dict) or not isinstance(agent, dict):
@@ -289,7 +343,7 @@ def normalize_wazuh(detail: dict) -> dict:
         raise InvalidEvent(f"Wazuh rule.level must be an integer from 0 to {pol['level_max']}") from err
     if isinstance(rule.get("level", 0), bool) or not 0 <= level <= pol["level_max"]:
         raise InvalidEvent(f"Wazuh rule.level must be an integer from 0 to {pol['level_max']}")
-    sev = _scale(level, pol["level_max"])
+    severity = _suricata_severity(detail) if is_suricata else _wazuh_severity(level)
 
     full_log = detail.get("full_log", "") or ""
     if not isinstance(full_log, str):
@@ -311,8 +365,7 @@ def normalize_wazuh(detail: dict) -> dict:
         "rule_id": rule_id,
         "title": signature if isinstance(signature, str) and signature else rule.get("description", f"Wazuh rule {rule_id}"),
         "description": rule.get("description", ""),
-        "severity": sev,
-        "severity_label": severity_label(sev),
+        **severity,
         "event_time": event_time,
         "resource": {"type": resource_type, "id": agent_name, "region": None, "account": None},
         "mitre": mitre,
@@ -339,13 +392,3 @@ def normalize_event(event: dict) -> dict:
             raise InvalidEvent("Wazuh detail must be an object")
         return normalize_wazuh(detail)
     raise UnsupportedEvent(f"unsupported source {source!r}")
-
-
-def compute_risk(severity: float, criticality: str = "medium", alert_count: int = 1,
-                 internet_exposed: bool = False) -> int:
-    """Risk score 0-100 from policy: share of source severity + asset criticality + repetition + exposure."""
-    risk = policy()["risk"]
-    crit = risk["criticality"].get(criticality, risk["criticality"][risk["default_criticality"]])
-    repeat = min(risk["repeat_cap"], risk["repeat_step"] * max(0, alert_count - 1))
-    score = risk["severity_weight"] * severity + crit + repeat + (risk["internet_exposed"] if internet_exposed else 0)
-    return int(max(0, min(100, round(score))))

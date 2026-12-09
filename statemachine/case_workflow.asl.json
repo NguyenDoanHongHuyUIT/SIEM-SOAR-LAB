@@ -97,6 +97,11 @@
         },
         {
           "Variable": "$.approval.decision",
+          "StringEquals": "approve_and_stop",
+          "Next": "Preflight"
+        },
+        {
+          "Variable": "$.approval.decision",
           "StringEquals": "acknowledge",
           "Next": "MarkAcknowledged"
         },
@@ -526,8 +531,8 @@
               "BooleanEquals": false
             },
             {
-              "Variable": "$.steps.enrich.out.stop_instance",
-              "BooleanEquals": true
+              "Variable": "$.approval.decision",
+              "StringEquals": "approve_and_stop"
             }
           ],
           "Next": "StopInstance"

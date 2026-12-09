@@ -1,4 +1,4 @@
-"""Enrichment + risk scoring. Also downgrades the plan to notify-only when the target does not exist (e.g. GuardDuty
+"""Enrichment. Also downgrades the plan to notify-only when the target does not exist (e.g. GuardDuty
 samples) or lies outside the containment scope (protected, not zone=workload, IAM user without the lab prefix)."""
 
 from __future__ import annotations
@@ -6,11 +6,18 @@ from __future__ import annotations
 from botocore.exceptions import ClientError
 from siemsoar import aws, response
 from siemsoar.config import settings
-from siemsoar.schema import PLAN_EC2, PLAN_IAM, PLAN_NONE, compute_risk
+from siemsoar.policy import policy
+from siemsoar.schema import PLAN_EC2, PLAN_IAM, PLAN_NONE
 
-from handlers._common import config_of, dry_run_of, load
+from handlers._common import dry_run_of, load
 
 NOTIFY_ONLY = {"type": PLAN_NONE, "params": {}}
+
+
+def _criticality(tags: dict) -> str:
+    """The asset's `criticality` tag, only when it is an OCSF caption (compared exactly); otherwise Unknown."""
+    value = tags.get("criticality")
+    return value if value in policy()["ocsf"]["asset_criticality"] else "Unknown"
 
 
 def _enrich_ec2(case: dict, plan: dict) -> tuple[dict, dict, bool, str]:
@@ -21,7 +28,7 @@ def _enrich_ec2(case: dict, plan: dict) -> tuple[dict, dict, bool, str]:
         return {}, NOTIFY_ONLY, False, "target instance not found"
     tags = info["tags"]
     enrichment = {"name": info["name"], "state": info["state"], "vpc_id": info["vpc_id"],
-                  "criticality": tags.get("criticality", "medium"), "owner": tags.get("owner"),
+                  "criticality": _criticality(tags), "owner": tags.get("owner"),
                   "zone": tags.get(cfg.zone_tag), "internet_exposed": bool(info["public_ip"]),
                   "security_groups": info["security_groups"]}
     # The same scope preflight enforces, applied before the human is asked: an approval for an action preflight must
@@ -46,7 +53,7 @@ def _enrich_iam(case: dict, plan: dict) -> tuple[dict, dict, bool, str]:
         if err.response["Error"]["Code"] == "NoSuchEntity":
             return {}, NOTIFY_ONLY, False, "target IAM user not found"
         raise
-    return ({"criticality": tags.get("criticality", "medium"), "owner": tags.get("owner"),
+    return ({"criticality": _criticality(tags), "owner": tags.get("owner"),
              "key_status": keys.get(plan["params"]["access_key_id"], "missing")}, plan, True, "")
 
 
@@ -96,15 +103,10 @@ def handler(event, context=None):
     elif plan["type"] == PLAN_IAM:
         enrichment, plan, exists, note = _enrich_iam(case, plan)
 
-    risk = compute_risk(case["severity"], enrichment.get("criticality", "medium"), case.get("alert_count", 1),
-                        enrichment.get("internet_exposed", False))
     # dry_run is frozen in the execution config; kept on the case so evaluation can tell dry-run cases apart
-    updates = {"enrichment": enrichment, "risk_score": risk, "response_plan": plan, "resource_exists": exists,
-               "dry_run": dry_run_of(event)}
+    updates = {"enrichment": enrichment, "response_plan": plan, "resource_exists": exists, "dry_run": dry_run_of(event)}
     if note:
         updates["plan_note"] = note + (" (sample finding)" if case.get("sample") else "")
     store.update_case(case["case_id"], **updates)
-    store.audit(case["case_id"], "enriched", "system", {"risk_score": risk, "plan": plan["type"], "note": note})
-    threshold = config_of(event).get("stop_risk_threshold", settings().stop_risk_threshold)
-    return {"risk_score": risk, "plan_type": plan["type"], "plan_params": plan["params"], "resource_exists": exists,
-            "stop_instance": plan["type"] == PLAN_EC2 and risk >= threshold}
+    store.audit(case["case_id"], "enriched", "system", {"plan": plan["type"], "note": note})
+    return {"plan_type": plan["type"], "plan_params": plan["params"], "resource_exists": exists}

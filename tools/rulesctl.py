@@ -49,6 +49,15 @@ RESPONSES = ("none", "ec2_isolate", "iam_key_disable")
 WAZUH_RANGE = range(100000, 120000)
 SURICATA_RANGE = range(9000000, 9100000)        # local sids
 MAPPING_RANGE = range(110000, 120000)           # generated Wazuh rules for Suricata sids (metadata wazuh_rule_id)
+WAZUH_LEVELS = range(0, 17)                     # documentation.wazuh.com/4.14 rules-classification, analysisd rules.c
+# Generated mapping rules take the level of the vendor rule they extend (86601, ruleset 0475-suricata_rules.xml, level 3)
+# instead of a level typed by hand. At level 3 they are written to alerts.json: log_alert_level defaults to 3 and the
+# integration selects by group, not level. analysisd tries child rules highest level first (rules_list.c _OS_AddRule), so
+# the vendor malicious-IoC children of 86601 (level 9, 0999-malicious-ioc-rules.xml) win on an IoC hit: the mapping rule is
+# also their child, so that an active rule still fires, and reaches the integration, on such an alert.
+MAPPING_RULE_LEVEL = 3
+SURICATA_BASE_RULE = "86601"
+MAPPING_PARENTS = (SURICATA_BASE_RULE, "99915", "99916", "99917", "99918")
 SURICATA_SOURCES = ("local", "et-open")
 MITRE_RE = re.compile(r"^T\d{4}(\.\d{3})?$")
 FREEZE = {  # allowed lifecycle moves (paper Figure 2: shadow -> active -> enforce, deprecate, rollback)
@@ -288,8 +297,9 @@ def lint(root: Path | None = None) -> list[str]:
             elif source == "et-open" and et.get(m.get("rule_id")) is None:
                 errors.append(f"{where}: sid {m.get('rule_id')} is not in rules/reference/et-open-managed.json "
                               f"(run `python -m tools.refdata et-open`)")
-            if not isinstance(m.get("level"), int) or not 1 <= m["level"] <= 15:
-                errors.append(f"{where}: suricata metadata needs integer `level` 1-15 (used by the mapping rule)")
+            if "level" in m:
+                errors.append(f"{where}: remove `level`: the generated mapping rule uses the level of vendor rule "
+                              f"{SURICATA_BASE_RULE}")
             wid = m.get("wazuh_rule_id")
             if not isinstance(wid, int) or wid not in MAPPING_RANGE:
                 errors.append(f"{where}: `wazuh_rule_id` must be an integer in "
@@ -315,8 +325,8 @@ def lint(root: Path | None = None) -> list[str]:
             errors.append(f"wazuh rule {rid}: no metadata file rules/metadata/wazuh-{rid}.yml")
         if not rule.description:
             errors.append(f"wazuh rule {rid}: missing <description>")
-        if not 0 <= rule.level <= 15:
-            errors.append(f"wazuh rule {rid}: level must be 0-15")
+        if rule.level not in WAZUH_LEVELS:
+            errors.append(f"wazuh rule {rid}: level must be 0-16")
         if any(FORBIDDEN_GROUP.search(g) for g in rule.groups):
             errors.append(f"wazuh rule {rid}: lifecycle/response groups are injected by the build, remove them")
         if rule.element is not None and rule.element.find("options") is not None:
@@ -339,7 +349,21 @@ def lint(root: Path | None = None) -> list[str]:
             errors.append(f"suricata sid {sid}: action must be alert|drop (build converts enforce)")
         if rule.action == "drop":
             errors.append(f"suricata sid {sid}: write rules as `alert`; the build produces drop for enforce state")
+    errors += _mapping_parent_problems(official)
     return errors
+
+
+def _mapping_parent_problems(official: dict) -> list[str]:
+    """The generated rules' level and parents must still fit the pinned Wazuh ruleset (see MAPPING_PARENTS)."""
+    if not official:
+        return []
+    base = official.get(SURICATA_BASE_RULE) or {}
+    if base.get("level") != MAPPING_RULE_LEVEL:
+        return [f"Wazuh rule {SURICATA_BASE_RULE} is level {base.get('level')}, mapping rules use {MAPPING_RULE_LEVEL}"]
+    higher = sorted(r for r, v in official.items() if int(SURICATA_BASE_RULE) in v.get("parents", [])
+                    and v["level"] > MAPPING_RULE_LEVEL and r not in MAPPING_PARENTS)
+    return ([f"official children of {SURICATA_BASE_RULE} above level {MAPPING_RULE_LEVEL} pre-empt the mapping rules and "
+             f"are not in MAPPING_PARENTS: {higher}"] if higher else [])
 
 
 def _provenance_problems(where: str, m: dict, official: dict, proven: set[str]) -> list[str]:
@@ -451,8 +475,8 @@ def _inject_groups(rule: WazuhRule, state: str, response: str) -> None:
 
 def _mapping_rule_xml(sid: int, m: dict, rule: suricata_rule.Rule) -> ET.Element:
     container = ET.Element("group", name="siemsoar,suricata,")
-    el = ET.SubElement(container, "rule", id=str(wazuh_rule_of(m)), level=str(m["level"]))
-    ET.SubElement(el, "if_sid").text = "86601"  # built-in: Suricata alert event
+    el = ET.SubElement(container, "rule", id=str(wazuh_rule_of(m)), level=str(MAPPING_RULE_LEVEL))
+    ET.SubElement(el, "if_sid").text = ", ".join(MAPPING_PARENTS)  # built-in: Suricata alert event (and its IoC children)
     f = ET.SubElement(el, "field", name="alert.signature_id")
     f.text = f"^{sid}$"
     ET.SubElement(el, "description").text = f"Suricata: {rule.msg}"

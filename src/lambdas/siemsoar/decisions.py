@@ -11,8 +11,9 @@ from .states import Status
 from .store import CaseStore, InvalidTransition, TokenError
 from .util import iso
 
-APPROVAL_DECISIONS = {"approve": Status.APPROVED, "dismiss": Status.DISMISSED,
+APPROVAL_DECISIONS = {"approve": Status.APPROVED, "approve_and_stop": Status.APPROVED, "dismiss": Status.DISMISSED,
                       "acknowledge": Status.ACKNOWLEDGED}
+APPROVING = {d for d, status in APPROVAL_DECISIONS.items() if status == Status.APPROVED}
 RESTORE_DECISIONS = {"restore_tp", "restore_fp"}
 
 
@@ -36,20 +37,25 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
     if gate == "approval":
         if decision not in APPROVAL_DECISIONS:
             raise DecisionRejected(f"unknown decision {decision!r}")
-        if decision == "approve" and plan == "none":
+        if decision in APPROVING and plan == "none":
             raise DecisionRejected("no response plan for this case; use acknowledge")
+        if decision == "approve_and_stop" and plan != "ec2_isolate":
+            raise DecisionRejected("approve_and_stop is only for an instance isolation; use approve")
         if decision == "acknowledge" and plan != "none":
             raise DecisionRejected("this case has a response plan; use approve or dismiss")
         target = APPROVAL_DECISIONS[decision]
         # the reason is written with the status (one conditional write), before the workflow can notify the dismissal
         attrs = {"fp_reason": reason} if reason and decision == "dismiss" else {}
+        if decision in APPROVING:
+            attrs["approval_decision"] = decision  # written with the status: which of the approve variants was taken
         try:  # conditional on NOTIFIED: the first click wins, later clicks fail here
             store.transition(case_id, target, actor=actor, detail={"channel": channel, "decision": decision},
                              approver=actor, **attrs)
         except InvalidTransition as err:
             # Same decision, token still open: an earlier attempt moved the case but could not reach Step Functions
             # (token was released). Resume it; the single-use token below still lets exactly one delivery through.
-            if err.current != target:
+            if err.current != target or (decision in APPROVING and
+                                         store.get_case(case_id).get("approval_decision", "approve") != decision):
                 raise DecisionRejected(f"already handled (status {err.current})") from err
     elif gate == "restore":
         if decision not in RESTORE_DECISIONS:

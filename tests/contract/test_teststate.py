@@ -26,8 +26,8 @@ REGION = os.environ.get("AWS_REGION", "ap-southeast-1")
 
 STOPPED = {"StoppingInstances": [{"InstanceId": "i-0abc", "CurrentState": {"Code": 64, "Name": "stopping"},
                                   "PreviousState": {"Code": 16, "Name": "running"}}]}
-BASE = {"case_id": "C-1", "config": {"dry_run": False},
-        "steps": {"enrich": {"out": {"stop_instance": True, "plan_type": "ec2_isolate",
+BASE = {"case_id": "C-1", "config": {"dry_run": False}, "approval": {"decision": "approve_and_stop"},
+        "steps": {"enrich": {"out": {"plan_type": "ec2_isolate",
                                      "plan_params": {"instance_id": "i-0abc", "user_name": "lab-alice",
                                                      "access_key_id": "AKIAEXAMPLE"}}}}}
 
@@ -45,8 +45,8 @@ ERR = {"errorOutput": {"error": "Ec2.Ec2Exception", "cause": "UnauthorizedOperat
 CASES = [
     ("stop-live", "ShouldStopInstance", BASE, {}, "SUCCEEDED", "StopInstance"),
     ("stop-dry-run", "ShouldStopInstance", _state(config={"dry_run": True}), {}, "SUCCEEDED", "AuditStopSkipped"),
-    ("stop-low-risk", "ShouldStopInstance",
-     _state(steps={"enrich": {"out": {"stop_instance": False}}}), {}, "SUCCEEDED", "AuditStopSkipped"),
+    ("stop-not-chosen-by-approver", "ShouldStopInstance", _state(approval={"decision": "approve"}), {},
+     "SUCCEEDED", "AuditStopSkipped"),
     ("stop-sdk-ok", "StopInstance", BASE, {"mock": {"result": json.dumps(STOPPED)}}, "SUCCEEDED", "MarkInstanceStopped"),
     ("stop-sdk-retriable", "StopInstance", BASE, {"mock": ERR, "stateConfiguration": {"retrierRetryCount": 0}},
      "RETRIABLE", None),
@@ -65,6 +65,7 @@ CASES = [
     ("plan-iam", "PlanChoice", _state(steps={"enrich": {"out": {"plan_type": "iam_key_disable"}}}), {},
      "SUCCEEDED", "ShouldDisableKey"),
     ("approve", "ApprovalChoice", _state(approval={"decision": "approve"}), {}, "SUCCEEDED", "Preflight"),
+    ("approve-and-stop", "ApprovalChoice", BASE, {}, "SUCCEEDED", "Preflight"),
     ("dismiss", "ApprovalChoice", _state(approval={"decision": "dismiss"}), {}, "SUCCEEDED", "NotifyDismissed"),
     ("unknown-decision-fails-safe", "ApprovalChoice", _state(approval={"decision": "???"}), {}, "SUCCEEDED", "FailSafe"),
     ("human-gate-answer", "NotifyApproval", _state(config={"approval_timeout": 60}),

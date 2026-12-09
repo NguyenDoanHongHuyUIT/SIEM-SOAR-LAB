@@ -80,8 +80,9 @@ def _open_or_merge(alert: dict, store: CaseStore, start: Callable[[str], str]) -
     store.create_case({
         "case_id": case_id, "status": Status.NEW.value, "source": alert["source"],
         "source_id": alert["source_id"], "rule_id": alert["rule_id"], "title": alert["title"],
-        "description": alert["description"], "severity": alert["severity"],
-        "severity_label": alert["severity_label"], "event_time": alert["event_time"],
+        "description": alert["description"], "severity": alert["severity"], "severity_id": alert["severity_id"],
+        "severity_native": alert.get("severity_native"), "recommendation": alert.get("recommendation"),
+        "approve_statement": alert.get("approve_statement"), "event_time": alert["event_time"],
         "resource": resource, "resource_id": resource["id"], "mitre": alert["mitre"],
         "response_plan": alert["response_plan"], "dedup_key": alert["dedup_key"],
         "sample": alert.get("sample", False), "run_id": alert.get("run_id"),

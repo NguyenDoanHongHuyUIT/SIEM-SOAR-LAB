@@ -11,12 +11,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .schema import severity_summary
+
 log = logging.getLogger("slack")
 SIG_TOLERANCE = 300
 RESPONSE_URL_PREFIX = "https://hooks.slack.com/"
-
-SEV_EMOJI = {"critical": ":rotating_light:", "high": ":red_circle:", "medium": ":large_orange_circle:",
-             "low": ":large_yellow_circle:", "info": ":white_circle:"}
 
 
 def verify_signature(signing_secret: str, timestamp: str, body: str, signature: str,
@@ -46,7 +45,7 @@ def _facts(case: dict) -> str:
         f"*Source:* `{case['source']}`  *Rule:* `{case['rule_id']}`",
         f"*Resource:* `{res.get('type')}` `{res.get('id')}`"
         + (f"  _{enr.get('name')}_" if enr.get("name") else ""),
-        f"*Risk:* {case.get('risk_score', '?')}/100 ({case.get('severity_label')})  "
+        f"*Severity:* {severity_summary(case)}  *Asset criticality:* {enr.get('criticality') or 'Unknown'}  "
         f"*Alerts:* {case.get('alert_count', 1)}",
         f"*Planned response:* `{plan}`",
     ]
@@ -75,21 +74,30 @@ def card_blocks(case: dict, gate: str) -> list[dict]:
     invalid_blocks otherwise); slack_interact reads the decision from `value`, not from the action_id.
     """
     cid = case["case_id"]
-    emoji = SEV_EMOJI.get(case.get("severity_label", "info"), ":white_circle:")
     blocks: list[dict] = [
         {"type": "header", "text": {"type": "plain_text", "text": f"{case['title']}"[:150]}},
-        {"type": "section", "text": {"type": "mrkdwn", "text": f"{emoji} *Case* `{cid}`\n{_facts(case)}"}},
+        {"type": "section", "text": {"type": "mrkdwn", "text": f"*Case* `{cid}`\n{_facts(case)}"}},
     ]
     if case.get("description"):
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": case["description"][:280]}]})
+    if gate == "approval" and case.get("recommendation"):  # AWS's per-level text, verbatim (policy guardduty.levels)
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": (
+            f"*AWS recommendation ({case.get('severity')}):*\n> {case['recommendation']}")}})
     if gate == "approval":
         if case.get("response_plan", {}).get("type", "none") == "none":
             actions = [_button("Acknowledge", f"{cid}|approval|acknowledge", "decide_acknowledge", "primary"),
                        _button("False positive", f"{cid}|approval|dismiss", "decide_dismiss")]
         else:
-            actions = [_button("Approve containment", f"{cid}|approval|approve", "decide_approve", "danger",
-                               "This will isolate/disable the resource."),
-                       _button("Dismiss (false positive)", f"{cid}|approval|dismiss", "decide_dismiss")]
+            # the Medium level: approving states what the analyst could not establish (AWS's recommendation)
+            said = f" ({case['approve_statement']})" if case.get("approve_statement") else ""
+            actions = [_button(f"Approve containment{said}"[:75], f"{cid}|approval|approve", "decide_approve", "danger",
+                               f"This will isolate/disable the resource.{said}")]
+            if case.get("response_plan", {}).get("type") == "ec2_isolate":
+                actions.append(_button(f"Approve and stop instance{said}"[:75], f"{cid}|approval|approve_and_stop",
+                                       "decide_approve_and_stop", "danger",
+                                       "After the snapshot, isolation and session revocation the instance is STOPPED: "
+                                       f"anything held only in memory is lost.{said}"))
+            actions.append(_button("Dismiss (false positive)", f"{cid}|approval|dismiss", "decide_dismiss"))
     else:
         actions = [_button("Restore: threat remediated", f"{cid}|restore|restore_tp", "decide_restore_tp", "primary",
                            "Restore original access after remediation?"),

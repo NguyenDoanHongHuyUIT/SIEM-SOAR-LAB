@@ -78,7 +78,7 @@ resource "aws_instance" "sensor" {
     "siemsoar:role"       = "suricata-sensor"
     "siemsoar:plane"      = "ondemand"
     "siemsoar:zone"       = "workload" # the only zone SOAR is allowed to contain
-    criticality           = "high"
+    criticality           = "High"
     owner                 = "lab"
     "iac:security_groups" = aws_security_group.sensor.id # desired state compared by restore validation
   }
