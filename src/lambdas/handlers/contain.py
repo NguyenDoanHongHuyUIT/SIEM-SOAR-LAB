@@ -46,9 +46,8 @@ def _revoke_user_sessions(case, event, store):
 
 
 def _stop_decided(case, event) -> bool:
-    """True when this execution stopped the instance (enrich decided it, MarkInstanceStopped recorded it)."""
-    decided = state_of(event).get("steps", {}).get("enrich", {}).get("out", {}).get("stop_instance")
-    return bool(case.get("instance_stopped") or decided)
+    """True when this execution stopped the instance (the approver chose it, MarkInstanceStopped recorded it)."""
+    return bool(case.get("instance_stopped")) or state_of(event).get("approval", {}).get("decision") == "approve_and_stop"
 
 
 def _checks_ec2(case, event, info) -> dict:

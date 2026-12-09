@@ -8,6 +8,7 @@ from botocore.exceptions import ClientError
 
 from . import aws, faults, slack
 from .config import settings
+from .schema import severity_summary
 from .ssm import get_param
 
 log = logging.getLogger("notify")
@@ -62,12 +63,17 @@ def close_card(case: dict, text: str) -> bool:
 
 def approval_email(case: dict, gate: str) -> str:
     cid, prefix = case["case_id"], settings().name_prefix
-    verbs = ("approve | dismiss" if case.get("response_plan", {}).get("type", "none") != "none"
-             else "acknowledge | dismiss") if gate == "approval" else "restore_tp | restore_fp"
+    plan = case.get("response_plan", {}).get("type", "none")
+    verbs = ("restore_tp | restore_fp" if gate != "approval" else "acknowledge | dismiss" if plan == "none"
+             else "approve | approve_and_stop | dismiss" if plan == "ec2_isolate" else "approve | dismiss")
+    criticality = (case.get("enrichment") or {}).get("criticality") or "Unknown"
+    quoted = f"AWS recommendation ({case.get('severity')}): {case['recommendation']}\n" if gate == "approval" and case.get(
+        "recommendation") else ""
+    states = f"Approving states: {case['approve_statement']}\n" if gate == "approval" and case.get("approve_statement") else ""
     return (
         f"{case['title']}\nCase: {cid}\nStatus: {case.get('status')}\nSource: {case['source']} "
         f"rule={case['rule_id']}\nResource: {case['resource'].get('type')} {case['resource'].get('id')}\n"
-        f"Risk: {case.get('risk_score')}/100  Plan: {case.get('response_plan', {}).get('type')}\n\n"
+        f"Severity: {severity_summary(case)}  Asset criticality: {criticality}  Plan: {plan}\n{quoted}{states}\n"
         f"Fallback decision channel (needs AWS credentials, so it is not forgeable from email):\n"
         f"  python -m tools.soarctl decide {cid} --gate {gate} --decision <{verbs}> --approver <your Slack member id>\n"
         f"  (interactive: you retype the case id; only listed approvers are accepted)\n"

@@ -93,6 +93,15 @@ def test_containment_happens_only_after_approval_and_preflight():
     assert reach_approve == ["Preflight"]
 
 
+def test_stopping_is_the_approvers_choice_never_a_severity_or_score():
+    assert [c["Next"] for c in STATES["ApprovalChoice"]["Choices"] if c["StringEquals"] == "approve_and_stop"] == ["Preflight"]
+    gate = STATES["ShouldStopInstance"]
+    assert STATES["RevokeSessions"]["Next"] == "ShouldStopInstance" and gate["Default"] == "AuditStopSkipped"
+    assert gate["Choices"][0]["And"] == [{"Variable": "$.config.dry_run", "BooleanEquals": False},
+                                         {"Variable": "$.approval.decision", "StringEquals": "approve_and_stop"}]
+    assert "risk" not in json.dumps(gate).lower() and "stop_instance" not in json.dumps(STATES["ApprovalChoice"])
+
+
 def test_single_call_containment_steps_are_sdk_integrations_not_lambdas():
     """Managed first (proposal 4.4): one API call = one SDK integration. Guards against moving them back to Lambda."""
     assert STATES["StopInstance"]["Resource"] == "arn:aws:states:::aws-sdk:ec2:stopInstances"

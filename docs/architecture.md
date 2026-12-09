@@ -42,7 +42,7 @@ sequenceDiagram
     I->>D: tạo case NEW
     I->>W: StartExecution(name = case_id)
   end
-  W->>W: Enrich: risk score, tồn tại tài nguyên?
+  W->>W: Kiểm tra tài nguyên, phạm vi cách ly và thẻ criticality
   W->>H: Thẻ Slack (chỉ case_id|gate|decision) + SNS. Task token lưu server-side
   H->>D: click → HMAC + allow-list + transition NOTIFIED→APPROVED (điều kiện) + consume token (1 lần)
   H->>W: SendTaskSuccess
@@ -88,7 +88,7 @@ hai kênh quyết định (Slack + CLI) đồng thời chỉ có một kết qu�
 
 | pk | sk | Nội dung |
 |---|---|---|
-| `CASE#<id>` | `META` | case: nguồn, rule, tài nguyên, severity, risk, plan, thời điểm từng bước, `containment_seconds`, `evidence_seconds`, `verdict` |
+| `CASE#<id>` | `META` | case: nguồn, rule, tài nguyên, severity gốc, severity_id OCSF, plan, thời điểm từng bước, `containment_seconds`, `evidence_seconds`, `verdict` |
 | `CASE#<id>` | `AUDIT#<ts>#<n>` | audit (ai, làm gì, khi nào, chi tiết) – chỉ ghi thêm |
 | `CASE#<id>` | `TOKEN#approval|restore` | task token Step Functions, `used`, TTL (không bao giờ gửi cho Slack) |
 | `DEDUP#<key>` | `LOCK` | khóa cửa sổ dedup → `case_id` |
@@ -111,7 +111,7 @@ GSI: `resource-index (resource_id, created_at)`, `status-index (status, created_
 * **Log Step Functions** không chứa payload (`include_execution_data=false`).
 
 ## 5b. Chính sách là dữ liệu
-`src/lambdas/siemsoar/policy.toml` (đóng gói cùng Lambda, nạp và **kiểm tra** lúc khởi động bằng `tomllib`) chứa mọi phán đoán có thể thay đổi: thang severity của GuardDuty/Wazuh, finding nào được kèm response nào (theo `resourceType`/`userType`), ánh xạ ATT&CK (lấy từ MITRE CTID qua `guardduty_attack.json`, ghi đè cục bộ phải có `basis` + `reason`), trường ngữ cảnh lấy từ alert gốc (đường dẫn có thứ tự: `data.src_ip` rồi `data.srcip` …), khóa dedup, thứ tự phân giải agent→instance (`instance_id`, `private_ip`, `name_tag`; chỉ nhận khi **đúng một** kết quả) và trọng số rủi ro. Đổi nguồn dữ liệu hay chính sách = sửa file này, không sửa code; test kiểm file hợp lệ và mọi ID ATT&CK còn hiệu lực.
+`src/lambdas/siemsoar/policy.toml` (đóng gói cùng Lambda, nạp và **kiểm tra** lúc khởi động bằng `tomllib`) chứa mọi phán đoán có thể thay đổi: thang severity của GuardDuty/Wazuh, finding nào được kèm response nào (theo `resourceType`/`userType`), ánh xạ ATT&CK (lấy từ MITRE CTID qua `guardduty_attack.json`, ghi đè cục bộ phải có `basis` + `reason`), trường ngữ cảnh lấy từ alert gốc (đường dẫn có thứ tự: `data.src_ip` rồi `data.srcip` …), khóa dedup, thứ tự phân giải agent→instance (`instance_id`, `private_ip`, `name_tag`; chỉ nhận khi **đúng một** kết quả). Người duyệt chọn cách ly EC2 hoặc cách ly kèm dừng máy. Quyết định được ghi vào case. Đổi nguồn dữ liệu hay chính sách = sửa file này, không sửa code; test kiểm file hợp lệ và mọi ID ATT&CK còn hiệu lực.
 
 ### Tham số vận hành: quyết định thiết kế, không phải số đo
 Các giá trị dưới đây không có nguồn công bố. Chúng là lựa chọn của người vận hành, đặt trong Terraform
@@ -123,8 +123,6 @@ Các giá trị dưới đây không có nguồn công bố. Chúng là lựa ch
 | `restore_timeout_seconds` | 86400 | Tài nguyên bị cách ly chờ quyết định khôi phục tối đa 1 ngày rồi giữ nguyên trạng thái an toàn | Robustness `mid-failure` |
 | `dedup_window_seconds` | 3600 | Alert cùng khóa trong 1 giờ gộp vào một case đang mở | `alert_duplication_reduction` |
 | `breaker_limit` / `breaker_window_seconds` | 3 / 3600 | Quá 3 lần cách ly mỗi giờ thì nghi rule nhiễu: tự động dừng, chờ người | Test `circuit_breaker` |
-| `stop_risk_threshold` | 85 | Chỉ stop máy khi rủi ro rất cao; SG stateful không cắt kết nối cũ (xem limitations) | Case lab: risk 65 → không stop |
-| `[risk]`, `[severity]` trong `policy.toml` | `basis = "analyst"` | Xếp thứ tự xử lý, không quyết định có hành động hay không | FP/TP đo được, `rulesctl tune` |
 | Máy manager `t3a.xlarge`, đĩa 50 GB | 4 vCPU, 16 GiB | Đạt khuyến nghị Wazuh all-in-one cho 1–25 agent (4 vCPU, 8 GiB, 50 GB; [quickstart](https://documentation.wazuh.com/current/quickstart.html)). `t3.large` (2 vCPU) thấp hơn khuyến nghị, dù lab đo không quá tải | CloudWatch CPU/credit, `free`, PSI, `events_dropped` của analysisd |
 | Máy sensor `t3.small` | 2 vCPU, 2 GiB | Đo trên lab: Suricata dùng khoảng 560 MB, còn khoảng 1 GB trống, không mất gói (`capture.kernel_drops`), không OOM. Không có khuyến nghị cấu hình chính thức để đối chiếu | như trên |
 | `settle_seconds` của kịch bản | 90–300 s (host/mạng), 1800 s (Stratus) | Thời gian runner chờ trước khi kết luận | `window_headroom` trong báo cáo (lab: phát hiện host muộn nhất < 1 s sau khi chạy xong) |

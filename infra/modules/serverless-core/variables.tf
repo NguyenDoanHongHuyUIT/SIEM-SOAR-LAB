@@ -43,12 +43,6 @@ variable "breaker_window_seconds" {
   default = 3600
 }
 
-variable "stop_risk_threshold" {
-  type        = number
-  default     = 85
-  description = "EC2 instances are also stopped when the case risk score is at least this value."
-}
-
 variable "dry_run" {
   type        = bool
   default     = false
@@ -64,10 +58,10 @@ variable "iam_target_prefix" {
 variable "min_guardduty_severity" {
   type    = number
   default = 1
-  # GuardDuty severity bands (AWS docs): Low 1.0-3.9, Medium 4.0-6.9, High 7.0-8.9. Several findings the lab relies on
+  # GuardDuty severity bands (AWS docs): Low 1.0-3.9, Medium 4.0-6.9, High 7.0-8.9, Critical 9.0-10.0. Several findings the lab relies on
   # are Low, e.g. Stealth:IAMUser/CloudTrailLoggingDisabled (the Stratus scenario) and the sample findings; a threshold
-  # of 4 silently dropped them before they reached the SOAR. A single-tenant lab account takes every finding (the risk
-  # score and the human gate still order and filter the work). tests/unit/test_policy.py checks expected findings.
+  # of 4 silently dropped them before they reached the SOAR. A single-tenant lab account takes every finding (the human
+  # gate still filters the work). tests/unit/test_policy.py checks expected findings.
   description = "GuardDuty findings below this severity never become cases."
 }
 

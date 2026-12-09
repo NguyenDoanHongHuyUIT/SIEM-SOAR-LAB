@@ -45,24 +45,40 @@ def test_the_mapping_file_is_the_pinned_ctid_release_and_is_what_refdata_would_r
 
 @pytest.mark.parametrize("mutate,message", [
     (lambda d: d.update(version=2), "version"),
-    (lambda d: d["risk"].update(severity_weight=0), "severity_weight"),
-    (lambda d: d["risk"].update(default_criticality="urgent"), "default_criticality"),
-    (lambda d: d["severity"].update(bands=[[20, "low"], [80, "critical"]]), "descend"),
+    (lambda d: d["guardduty"]["levels"][0].update(ocsf_severity_id=42), "unknown ocsf_severity_id"),
+    (lambda d: d["guardduty"]["levels"][0].update(minimum=9.5, maximum=9.0), "minimum <= maximum"),
+    (lambda d: d["guardduty"]["levels"][0].pop("recommendation"), "recommendation"),
+    (lambda d: d.update(ocsf={**d["ocsf"], "severity_id": [[1, "Low"]]}), "0 .Unknown."),
     (lambda d: d["guardduty"]["plans"][0].update(plan="delete_account"), "unknown plan"),
     (lambda d: d["guardduty"]["mitre"].pop("mapping_file"), "mapping_file"),
     (lambda d: d["guardduty"]["mitre"].update(overrides=[{"prefix": "X:Y/Z", "techniques": ["T1110"], "basis": "analyst"}]),
      "basis and reason"),
     (lambda d: d["guardduty"]["mitre"].update(overrides=[
-        {"prefix": "X:Y/Z", "techniques": ["T1110"], "basis": "analyst", "reason": "r"}] * 2), "duplicate prefix"),
+        {"prefix": "X:Y/Z", "techniques": ["T1110"], "basis": "operator-policy"}]), "basis and reason"),
+    (lambda d: d["guardduty"]["mitre"].update(overrides=[
+        {"prefix": "X:Y/Z", "techniques": ["T1110"], "basis": "operator-policy", "reason": "r"}] * 2), "duplicate prefix"),
     (lambda d: d["resolution"].update(wazuh_agent=["guess"]), "subset"),
     (lambda d: d["dedup"].update(wazuh=["nonsense"]), "dedup.wazuh"),
     (lambda d: d["entities"]["wazuh"].update(src_ip=[]), "paths needed"),
+    (lambda d: d["guardduty"].pop("basis"), "guardduty: basis"),
+    (lambda d: d["guardduty"]["levels"][1].update(basis="analyst"), r"guardduty.levels\[1\]: basis"),
+    (lambda d: d["guardduty"]["plans"][0].pop("reason"), "reason is required"),
+    (lambda d: d["ocsf"].update(source="ftp://x"), "ocsf: source must be an https URL"),
+    (lambda d: d["entities"]["integers"].pop("basis"), "entities.integers: basis"),
+    (lambda d: d["wazuh"]["response"].update(basis="vendor"), "wazuh.response: source"),
 ])
 def test_policy_validation_rejects_mistakes(mutate, message):
     doc = _policy()
     mutate(doc)
     with pytest.raises(pol.PolicyError, match=message):
         pol.validate(doc)
+
+
+def test_guardduty_bands_cover_the_published_range_without_overlap():
+    levels = sorted(pol.policy()["guardduty"]["levels"], key=lambda lv: lv["minimum"])
+    assert [(lv["caption"], lv["minimum"], lv["maximum"]) for lv in levels] == [
+        ("Low", 1.0, 3.9), ("Medium", 4.0, 6.9), ("High", 7.0, 8.9), ("Critical", 9.0, 10.0)]
+    assert [lv["offer_response"] for lv in levels] == [False, True, True, True]
 
 
 # ------------------------------------------------------------------ parsing helpers
@@ -146,7 +162,7 @@ def test_every_mapped_finding_type_is_a_name_aws_publishes():
 def test_a_local_override_wins_over_the_ctid_table(monkeypatch):
     doc = _policy()
     doc["guardduty"]["mitre"]["overrides"] = [{"prefix": "UnauthorizedAccess:EC2/SSH", "techniques": ["T1021.004"],
-                                               "basis": "analyst", "reason": "test"}]
+                                               "basis": "operator-policy", "reason": "test"}]
     monkeypatch.setattr(schema, "policy", lambda: doc)
     assert schema.gd_mitre("UnauthorizedAccess:EC2/SSHBruteForce") == ["T1021.004"]
     assert schema.gd_mitre("UnauthorizedAccess:EC2/RDPBruteForce") == ["T1110"]
@@ -175,15 +191,6 @@ def test_dedup_key_fields_come_from_policy(monkeypatch):
     doc["dedup"]["suricata"] = ["rule_id", "resource_id"]  # operator decides one case per rule and sensor
     monkeypatch.setattr(schema, "policy", lambda: doc)
     assert schema.normalize_event(other)["dedup_key"] == schema.normalize_event(ev.SURICATA)["dedup_key"]
-
-
-def test_severity_scales_and_risk_weights_come_from_policy(monkeypatch):
-    assert schema.severity_label(85) == "critical" and schema.severity_label(10) == "info"
-    doc = _policy()
-    doc["risk"]["severity_weight"] = 1.0
-    monkeypatch.setattr(schema, "policy", lambda: doc)
-    assert schema.compute_risk(50, "low") == 50            # weight 1.0 and a 0-point criticality
-    assert schema.compute_risk(50, "no-such-class") == 58  # unknown criticality -> the policy default (medium = 8)
 
 
 # ------------------------------------------------------------------ agent -> instance resolution (enrichment)
@@ -268,7 +275,7 @@ def _gd_shape_has(path: str) -> bool:
 
 
 def test_every_guardduty_entity_path_exists_in_the_aws_finding_model():
-    for name, paths in pol.policy()["entities"]["guardduty"].items():
+    for name, paths in pol.entity_paths("guardduty").items():
         for path in paths:
             assert _gd_shape_has(path), f"entities.guardduty.{name}: `{path}` is not a field of the GuardDuty Finding"
     assert not _gd_shape_has("service.action.networkConnectionAction.remoteIpDetails.noSuchField")

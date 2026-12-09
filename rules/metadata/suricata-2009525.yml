@@ -3,7 +3,6 @@ engine: suricata
 source: et-open
 rule_id: 2009525
 wazuh_rule_id: 110102
-level: 10
 name: Malware user agent (ET MALWARE Sality - Fake Opera User-Agent)
 state: shadow
 response: none

@@ -3,7 +3,6 @@ engine: suricata
 source: et-open
 rule_id: 2034567
 wazuh_rule_id: 110103
-level: 4
 name: curl to a bare IP address (ET HUNTING, kept as a measured false-positive example)
 state: shadow
 response: none

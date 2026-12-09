@@ -29,7 +29,6 @@ class Settings:
     restore_timeout: int
     breaker_limit: int
     breaker_window: int
-    stop_risk_threshold: int
     dry_run: bool
     iam_target_prefix: str
     protected_tag: str
@@ -41,7 +40,6 @@ class Settings:
         return {
             "approval_timeout": self.approval_timeout,
             "restore_timeout": self.restore_timeout,
-            "stop_risk_threshold": self.stop_risk_threshold,
             "breaker_limit": self.breaker_limit,
             "breaker_window": self.breaker_window,
             "dry_run": self.dry_run,
@@ -60,7 +58,6 @@ def settings() -> Settings:
         restore_timeout=_int("RESTORE_TIMEOUT_SECONDS", 86400),
         breaker_limit=_int("BREAKER_LIMIT", 3),
         breaker_window=_int("BREAKER_WINDOW_SECONDS", 3600),
-        stop_risk_threshold=_int("STOP_RISK_THRESHOLD", 85),
         dry_run=_env("DRY_RUN", "true").strip().lower() != "false",  # fail safe: only an explicit "false" acts
         iam_target_prefix=_env("IAM_TARGET_PREFIX", "lab-"),
         protected_tag=_env("PROTECTED_TAG", "siemsoar:protected"),

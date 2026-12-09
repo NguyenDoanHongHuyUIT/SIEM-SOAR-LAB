@@ -45,6 +45,36 @@ def _edit_meta(root, name, fn):
     p.write_text(yaml.safe_dump(data))
 
 
+def test_lint_refuses_a_hand_typed_level_on_suricata_metadata(scratch):
+    _edit_meta(scratch, "suricata-2009582.yml", lambda d: d.update(level=8))
+    assert any("remove `level`" in e for e in rulesctl.lint(scratch))
+
+
+def test_lint_accepts_wazuh_level_16_and_refuses_17(scratch):
+    path = next(iter((scratch / "wazuh").glob("*.xml")))
+    text = path.read_text()
+    assert 'level="12"' in text
+    path.write_text(text.replace('level="12"', 'level="16"', 1))
+    assert not any("level must be" in e for e in rulesctl.lint(scratch))
+    path.write_text(text.replace('level="12"', 'level="17"', 1))
+    assert any("level must be 0-16" in e for e in rulesctl.lint(scratch))
+
+
+def test_a_new_higher_level_official_child_of_the_suricata_rule_fails_lint(scratch):
+    """analysisd tries child rules highest level first: one the mapping rules do not hang under would pre-empt them."""
+    official = {"86601": {"level": 3, "parents": [86600]}, "99999": {"level": 9, "parents": [86601]}}
+    assert any("pre-empt the mapping rules" in e and "99999" in e for e in rulesctl._mapping_parent_problems(official))
+    assert rulesctl._mapping_parent_problems({**official, "99999": {"level": 2, "parents": [86601]}}) == []
+
+
+def test_level_3_mapping_rules_reach_the_integration():
+    """A level 3 alert is logged (log_alert_level default 3, not overridden) and the integration selects by group only."""
+    additions = (ROOT / "wazuh" / "ossec_manager_additions.xml").read_text()
+    assert "<level>" not in additions and "log_alert_level" not in additions
+    assert "siemsoar_active,siemsoar_enforce" in additions
+    assert "log_alert_level" not in (ROOT / "wazuh" / "bootstrap_manager.sh").read_text()
+
+
 def test_lint_requires_metadata_for_every_rule(scratch):
     (scratch / "metadata" / "wazuh-100121.yml").unlink()
     assert any("no metadata file" in e for e in rulesctl.lint(scratch))
@@ -155,7 +185,8 @@ def test_build_injects_lifecycle_groups_and_manifest(tmp_path):
     assert "siemsoar_shadow" in " ".join(rules[100101].groups)
     assert 110101 in rules and "siemsoar_shadow" in " ".join(rules[110101].groups)  # generated suricata mapping rule
     mapping = rules[110101].element
-    assert mapping.findtext("if_sid") == "86601" and mapping.findtext("field") == "^2009582$"
+    assert mapping.findtext("if_sid") == "86601, 99915, 99916, 99917, 99918" and mapping.findtext("field") == "^2009582$"
+    assert {rules[r].level for r in (110101, 110102, 110103)} == {3}  # like vendor rule 86601, not hand-typed
     assert rules[110103].element.find("mitre") is None  # no technique claimed -> no empty <mitre/>
     states = [m["state"] for m in rulesctl.load_metadata().values()]
     assert manifest["summary"] == {s: states.count(s) for s in rulesctl.STATES} and sum(manifest["summary"].values()) == len(states)

@@ -13,7 +13,7 @@ from tests import asl_runner
 from tests.fixtures import events as ev
 
 R = "ap-southeast-1"
-CFG = {"approval_timeout": 60, "restore_timeout": 60, "stop_risk_threshold": 85, "breaker_limit": 3,
+CFG = {"approval_timeout": 60, "restore_timeout": 60, "breaker_limit": 3,
        "breaker_window": 3600, "dry_run": False}
 
 
@@ -36,7 +36,7 @@ class Lab:
             iam.add_role_to_instance_profile(InstanceProfileName=self.role, RoleName=self.role)
             kw["IamInstanceProfile"] = {"Name": self.role}
         tag_list = {"Name": "lab-host", "siemsoar:zone": "workload", "iac:security_groups": self.sg,
-                    "criticality": "high", **(tags or {})}
+                    "criticality": "High", **(tags or {})}
         res = ec2.run_instances(ImageId="ami-12345678", MinCount=1, MaxCount=1, SubnetId=subnet,
                                 SecurityGroupIds=[self.sg], TagSpecifications=[{
                                     "ResourceType": "instance",
@@ -121,7 +121,7 @@ def test_ec2_isolation_actually_cuts_network_and_revokes_sessions(store, sfn):
     assert store.get_case(cid)["verdict"] == "true_positive"
 
 
-def test_high_risk_stops_instance_and_restore_starts_it(store, sfn):
+def test_approve_and_stop_stops_the_instance_after_isolation_and_restore_starts_it(store, sfn):
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
     states = []
@@ -131,8 +131,9 @@ def test_high_risk_stops_instance_and_restore_starts_it(store, sfn):
             states.append(response.describe_instance(lab.iid)["state"])
         gates_cb(gate, data, token)
 
-    gates_cb = gates("approve", "restore_tp")
-    asl_runner.run(cid, {**CFG, "stop_risk_threshold": 70}, cb)
+    gates_cb = gates("approve_and_stop", "restore_tp")
+    _, _, visited = asl_runner.run(cid, CFG, cb)
+    assert visited.index("RevokeSessions") < visited.index("StopInstance")  # after snapshot, isolation, revocation
     assert states[0] in {"stopped", "stopping"}
     assert response.describe_instance(lab.iid)["state"] in {"pending", "running"}
 
@@ -310,7 +311,7 @@ def test_recover_restarts_an_instance_that_containment_stopped(store, sfn, monke
     from tools import soarctl
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
-    asl_runner.run(cid, {**CFG, "stop_risk_threshold": 70}, gates("approve", "timeout"))
+    asl_runner.run(cid, CFG, gates("approve_and_stop", "timeout"))
     case = store.get_case(cid)
     assert case["status"] == "FAILED" and case["instance_stopped"]
     assert response.describe_instance(lab.iid)["state"] in {"stopping", "stopped"}
@@ -459,6 +460,25 @@ def test_iam_rotation_works_when_user_already_has_two_keys(store, sfn, iam_user)
     assert outcome == "Succeed" and iam_user not in response.list_keys("lab-alice")
 
 
+def test_critical_finding_becomes_a_case_with_a_plan_and_can_be_stopped(store, sfn):
+    """The bug this replaces: severity above 8.9 was rejected, so Critical findings (9.0-10.0) never became cases."""
+    lab = Lab()
+    cid = start(store, ev.guardduty_instance(lab.iid, sev=9.0, fid="gd-critical"))
+    case = store.get_case(cid)
+    assert case["severity_id"] == 5 and case["severity"] == "Critical" and case["severity_native"] == 9.0
+    assert case["response_plan"]["type"] == "ec2_isolate"
+    outcome, _, visited = asl_runner.run(cid, CFG, gates("approve_and_stop", "restore_tp"))
+    assert outcome == "Succeed" and "StopInstance" in visited
+
+
+def test_asset_criticality_only_from_an_exact_ocsf_caption(store, sfn):
+    for tag, shown in (("Very High", "Very High"), ("high", "Unknown"), ("urgent", "Unknown")):
+        lab = Lab(tags={"criticality": tag})
+        cid = start(store, ev.guardduty_instance(lab.iid, fid=f"gd-{tag}"))
+        asl_runner.run(cid, CFG, gates("dismiss"))
+        assert store.get_case(cid)["enrichment"]["criticality"] == shown, tag
+
+
 # ------------------------------------------------------------------ SDK-integration steps (no Lambda): audit + dry-run
 def _audit_detail(store, cid, action):
     return next(a["detail"] for a in store.list_audit(cid) if a["action"] == action)
@@ -467,14 +487,14 @@ def _audit_detail(store, cid, action):
 def test_stop_instance_sdk_step_writes_audit_and_case_flag(store, sfn):
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
-    asl_runner.run(cid, {**CFG, "stop_risk_threshold": 70}, gates("approve", "restore_tp"))
+    asl_runner.run(cid, CFG, gates("approve_and_stop", "restore_tp"))
     assert _audit_detail(store, cid, "contain:stop_instance") == {"stopped": True}
     assert store.get_case(cid)["instance_stopped"] is True  # written by dynamodb:updateItem, read by restore
 
 
-def test_low_risk_skips_stop_and_audits_the_decision(store, sfn):
+def test_approve_alone_never_stops_the_instance_however_severe_the_finding(store, sfn):
     lab = Lab()
-    cid = start(store, ev.guardduty_instance(lab.iid, sev=4.0))
+    cid = start(store, ev.guardduty_instance(lab.iid, sev=9.5))  # Critical: the level no longer stops anything by itself
     asl_runner.run(cid, CFG, gates("approve", "restore_tp"))
     assert _audit_detail(store, cid, "contain:stop_instance")["stopped"] is False
     assert not store.get_case(cid).get("instance_stopped")
@@ -484,7 +504,7 @@ def test_low_risk_skips_stop_and_audits_the_decision(store, sfn):
 def test_dry_run_skips_sdk_calls_but_still_audits(store, sfn, iam_user):
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
-    asl_runner.run(cid, {**CFG, "dry_run": True, "stop_risk_threshold": 70}, gates("approve", "restore_fp"))
+    asl_runner.run(cid, {**CFG, "dry_run": True}, gates("approve_and_stop", "restore_fp"))
     assert response.describe_instance(lab.iid)["state"] in {"pending", "running"}
     assert _audit_detail(store, cid, "contain:stop_instance") == {"stopped": False, "dry_run": True}
     kid = start(store, ev.guardduty_key(key=iam_user, fid="gd-dry"))
@@ -579,7 +599,7 @@ def test_failure_at_stop_instance_is_contained_and_says_the_instance_still_runs(
     _sdk_step(monkeypatch, "stopInstances", _boom("ec2 down"))
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
-    asl_runner.run(cid, {**CFG, "stop_risk_threshold": 70}, gates("approve"))
+    asl_runner.run(cid, CFG, gates("approve_and_stop"))
     safe, level = _reached(store, cid)
     assert level == "full" and safe.startswith("resource left CONTAINED") and "instance running" in safe
 
@@ -637,13 +657,13 @@ def test_failure_restarting_the_instance_reports_it_is_still_stopped(store, sfn,
     monkeypatch.setattr(response, "set_instance_running", _boom("ec2 down"))
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
-    asl_runner.run(cid, {**CFG, "stop_risk_threshold": 70}, gates("approve", "restore_fp"))
+    asl_runner.run(cid, CFG, gates("approve_and_stop", "restore_fp"))
     safe, level = _reached(store, cid)
     assert lab.sgs() == [lab.sg] and level == "partial" and "instance stopped" in safe
 
 
 def test_failure_while_the_api_is_unreadable_falls_back_to_the_audit_trail(store, sfn, monkeypatch):
-    """Low risk: the stop step is audited as skipped, and must not be listed among the completed steps."""
+    """Approved without a stop: the stop step is audited as skipped, and must not be listed among the completed steps."""
     from handlers import case_ops
     monkeypatch.setattr(case_ops, "_observe_ec2", _boom("api down"))
     monkeypatch.setattr(response, "has_revoke_policy", lambda role: False)  # VerifyContainment fails
@@ -747,7 +767,7 @@ def test_verify_refuses_an_instance_that_did_not_stop(store, sfn, monkeypatch):
     _sdk_step(monkeypatch, "stopInstances", lambda resource, params: {})  # accepted, but the instance keeps running
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
-    asl_runner.run(cid, {**CFG, "stop_risk_threshold": 70}, gates("approve"))
+    asl_runner.run(cid, CFG, gates("approve_and_stop"))
     _assert_not_verified(store, cid, "instance_stopped")
 
 
@@ -762,7 +782,7 @@ def test_verify_refuses_a_role_session_revocation_that_is_not_in_place(store, sf
 def test_verify_lists_every_check_it_made(store, sfn):
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
-    asl_runner.run(cid, {**CFG, "stop_risk_threshold": 70}, gates("approve", "restore_tp"))
+    asl_runner.run(cid, CFG, gates("approve_and_stop", "restore_tp"))
     detail = _audit_detail(store, cid, "status:ISOLATED")
     assert detail["verification"] == "ok" and detail["checks"] == {
         "network_isolated": True, "evidence_snapshots": True, "role_sessions_revoked": True, "instance_stopped": True}
@@ -807,7 +827,7 @@ def test_verify_restore_requires_the_instance_to_run_again(store, sfn, monkeypat
                         lambda iid, running, dry=False: {"instance_id": iid, "changed": True})
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sev=8.9))
-    asl_runner.run(cid, {**CFG, "stop_risk_threshold": 70}, gates("approve", "restore_tp"))
+    asl_runner.run(cid, CFG, gates("approve_and_stop", "restore_tp"))
     case = store.get_case(cid)
     assert case["status"] == "FAILED" and case["failure_error"] == "VerificationFailed"
     assert "instance stopped" in case["failure_cause"]

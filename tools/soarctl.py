@@ -3,6 +3,7 @@
   python -m tools.soarctl list [--status NOTIFIED]
   python -m tools.soarctl show <case_id>
   python -m tools.soarctl decide <case_id> --gate approval --decision approve     # Slack-less fallback channel
+  python -m tools.soarctl decide <case_id> --gate approval --decision approve_and_stop   # ec2_isolate: also stop the host
   python -m tools.soarctl decide <case_id> --gate approval --decision dismiss --reason benign_admin
   python -m tools.soarctl recover <case_id> --approver U012 --reason "..."         # FAILED case, host contained
   python -m tools.soarctl feedback > feedback.json                                  # feed `rulesctl tune`
@@ -137,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
     _env(args.prefix)
 
     from siemsoar.decisions import DecisionRejected, apply_decision
+    from siemsoar.schema import severity_summary
     from siemsoar.store import CaseNotFound, CaseStore
 
     if args.cmd == "lab":
@@ -150,7 +152,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "list":
         for c in sorted(store.list_cases(args.status), key=lambda c: c["created_at"]):
             print(f"{c['case_id']}  {c['status']:<10} {c['source']:<9} {c['rule_id'][:38]:<38} "
-                  f"risk={c.get('risk_score', '?'):<4} {c['resource_id']}")
+                  f"{severity_summary(c)}  {c['resource_id']}")
         return 0
     if args.cmd == "show":
         try:

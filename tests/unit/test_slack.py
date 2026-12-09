@@ -29,9 +29,10 @@ def test_parse_interaction():
     assert slack.parse_interaction(body) == payload
 
 
-CASE = {"case_id": "C-1", "title": "T", "source": "guardduty", "rule_id": "r", "severity_label": "high",
+CASE = {"case_id": "C-1", "title": "T", "source": "guardduty", "rule_id": "r", "severity_id": 4, "severity": "High",
+        "severity_native": 8.0, "enrichment": {"criticality": "High"},
         "resource": {"type": "ec2_instance", "id": "i-1"}, "response_plan": {"type": "ec2_isolate"},
-        "mitre": ["T1110"], "risk_score": 77}
+        "mitre": ["T1110"]}
 
 
 def test_cards_hold_only_case_id_gate_decision_never_token():
@@ -39,7 +40,7 @@ def test_cards_hold_only_case_id_gate_decision_never_token():
     blob = json.dumps(blocks)
     assert "SECRET-TOKEN" not in blob
     values = [b["value"] for blk in blocks if blk["type"] == "actions" for b in blk["elements"]]
-    assert values == ["C-1|approval|approve", "C-1|approval|dismiss"]
+    assert values == ["C-1|approval|approve", "C-1|approval|approve_and_stop", "C-1|approval|dismiss"]
     restore = [b["value"] for blk in slack.card_blocks(CASE, "restore") if blk["type"] == "actions"
                for b in blk["elements"]]
     assert restore == ["C-1|restore|restore_tp", "C-1|restore|restore_fp"]
@@ -71,3 +72,61 @@ def test_every_button_has_its_own_action_id():
                     ids = [e["action_id"] for e in block["elements"]]
                     assert len(ids) == len(set(ids)), (plan, gate, ids)
                     assert all(len(e["value"].split("|")) == 3 for e in block["elements"])
+
+
+def _text(blocks):
+    return json.dumps(blocks)
+
+
+def _buttons(blocks):
+    return [b for blk in blocks if blk["type"] == "actions" for b in blk["elements"]]
+
+
+def test_iam_plan_offers_approve_without_a_stop_button():
+    case = {**CASE, "response_plan": {"type": "iam_key_disable"}}
+    assert [b["value"] for b in _buttons(slack.card_blocks(case, "approval"))] == [
+        "C-1|approval|approve", "C-1|approval|dismiss"]
+
+
+def test_card_shows_vendor_native_severity_ocsf_caption_and_asset_criticality():
+    text = _text(slack.card_blocks(CASE, "approval"))
+    assert "8.0 (OCSF: High)" in text and "*Asset criticality:* High" in text
+    assert "Risk" not in text and "/100" not in text
+    no_tag = {k: v for k, v in CASE.items() if k != "enrichment"}
+    assert "*Asset criticality:* Unknown" in _text(slack.card_blocks(no_tag, "approval"))
+
+
+def test_card_shows_the_et_label_for_suricata():
+    suricata = {**CASE, "source": "suricata", "severity_id": 99, "severity": "Major", "severity_native": "Major",
+                "response_plan": {"type": "none"}}
+    assert "Major (OCSF: Other)" in _text(slack.card_blocks(suricata, "approval"))
+
+
+def test_approval_card_quotes_aws_recommendation_and_medium_states_it():
+    from siemsoar.policy import policy
+    levels = {lv["caption"]: lv for lv in policy()["guardduty"]["levels"]}
+    medium = {**CASE, "severity_id": 3, "severity": "Medium", "severity_native": 5.0,
+              "recommendation": levels["Medium"]["recommendation"], "approve_statement": levels["Medium"]["approve_statement"]}
+    blocks = slack.card_blocks(medium, "approval")
+    assert levels["Medium"]["recommendation"] in _text(blocks)
+    for button in _buttons(blocks):
+        if button["value"].endswith(("approve", "approve_and_stop")):
+            assert "could not confirm the activity is authorized" in button["text"]["text"]
+            assert len(button["text"]["text"]) <= 75 and "could not confirm" in button["confirm"]["text"]["text"]
+    plain = _buttons(slack.card_blocks(CASE, "approval"))
+    assert plain[0]["text"]["text"] == "Approve containment" and "stop" in plain[1]["text"]["text"]
+
+
+def test_old_cases_with_a_numeric_severity_still_render():
+    old = {"case_id": "C-OLD", "title": "T", "source": "guardduty", "rule_id": "r", "severity": 89.9, "severity_label": "critical",
+           "risk_score": 77, "resource": {"type": "ec2_instance", "id": "i-1"}, "response_plan": {"type": "ec2_isolate"}}
+    assert "critical (legacy score 89.9/100)" in _text(slack.card_blocks(old, "approval"))
+    from siemsoar.notifier import approval_email
+    assert "critical (legacy score 89.9/100)" in approval_email(old, "approval")
+
+
+def test_approval_email_offers_the_stop_decision_and_the_recommendation():
+    from siemsoar.notifier import approval_email
+    body = approval_email({**CASE, "recommendation": "Quoted text.", "approve_statement": "could not confirm"}, "approval")
+    assert "approve | approve_and_stop | dismiss" in body and "Quoted text." in body and "Approving states: could not confirm" in body
+    assert "Risk" not in body and "Asset criticality: High" in body

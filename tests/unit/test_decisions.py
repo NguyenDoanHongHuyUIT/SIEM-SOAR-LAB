@@ -85,3 +85,48 @@ def test_transient_step_functions_failure_can_be_retried(store, sfn):
         apply_decision(store, cid, "approval", "approve", "slack:U1")
     with pytest.raises(DecisionRejected):  # and a different decision never overrides it
         apply_decision(store, cid, "approval", "dismiss", "slack:U1")
+
+
+def test_approve_and_stop_moves_state_and_reaches_the_workflow(store, sfn):
+    cid = _notified_case(store)
+    out = apply_decision(store, cid, "approval", "approve_and_stop", "slack:U1")
+    case = store.get_case(cid)
+    assert out["decision"] == "approve_and_stop" and case["status"] == "APPROVED"
+    assert case["approval_decision"] == "approve_and_stop" and sfn.success == [("TASK-TOKEN", {**out})]
+
+
+def test_approve_and_stop_is_only_for_an_instance_isolation(store, sfn):
+    key = _notified_case(store, ev.guardduty_key())
+    with pytest.raises(DecisionRejected, match="only for an instance isolation"):
+        apply_decision(store, key, "approval", "approve_and_stop", "slack:U1")
+    none = _notified_case(store, ev.SURICATA, token="T2")
+    with pytest.raises(DecisionRejected, match="use acknowledge"):
+        apply_decision(store, none, "approval", "approve_and_stop", "slack:U1")
+    assert store.has_open_token(key, "approval") and store.has_open_token(none, "approval")
+
+
+def test_second_click_of_the_other_approve_button_is_rejected(store, sfn):
+    cid = _notified_case(store)
+    apply_decision(store, cid, "approval", "approve", "slack:U1")
+    with pytest.raises(DecisionRejected):
+        apply_decision(store, cid, "approval", "approve_and_stop", "slack:U2")
+    assert len(sfn.success) == 1 and sfn.success[0][1]["decision"] == "approve"
+
+
+def test_retry_after_a_transient_failure_must_repeat_the_same_approve_variant(store, sfn):
+    """Both variants move the case to APPROVED; only the retry of the variant recorded with the status may resume it."""
+    cid = _notified_case(store)
+    sfn.fail_success = 1
+    with pytest.raises(DecisionRejected):
+        apply_decision(store, cid, "approval", "approve", "slack:U1")
+    with pytest.raises(DecisionRejected, match="already handled"):
+        apply_decision(store, cid, "approval", "approve_and_stop", "slack:U2")
+    assert sfn.success == [] and store.has_open_token(cid, "approval")
+    assert apply_decision(store, cid, "approval", "approve", "slack:U1")["decision"] == "approve"
+
+
+def test_retry_resumes_a_case_approved_before_the_decision_was_recorded(store, sfn):
+    """A case left APPROVED by the previous release has no approval_decision: it can only have been a plain approve."""
+    cid = _notified_case(store)
+    store.transition(cid, Status.APPROVED, actor="slack:U1", approver="slack:U1")
+    assert apply_decision(store, cid, "approval", "approve", "slack:U1")["decision"] == "approve"
