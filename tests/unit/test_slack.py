@@ -102,6 +102,21 @@ def test_card_shows_the_et_label_for_suricata():
     assert "Major (OCSF: Other)" in _text(slack.card_blocks(suricata, "approval"))
 
 
+def test_review_context_is_shared_without_exposing_raw_data():
+    from siemsoar.explanation import decision_context
+    from siemsoar.notifier import approval_email
+
+    case = {**CASE, "sample": True, "dry_run": True, "raw": {"secret": "private-log"},
+            "origin": {"basis": "Matched policy", "policy_sha256": "b" * 64,
+                       "evidence": {"sha256": "a" * 64, "truncated": True}},
+            "plan_note": "protected target", "response_plan": {"type": "none"}}
+    context = decision_context(case)
+    assert all(value in context for value in ("DRY RUN", "SAMPLE FINDING", "Matched policy", "protected target", "partial"))
+    assert context in approval_email(case, "approval") and "private-log" not in context
+    assert {"type": "section", "text": {"type": "plain_text", "text": context}} in slack.card_blocks(case, "approval")
+    assert "unavailable" in decision_context(CASE)
+
+
 def test_approval_card_quotes_aws_recommendation_and_medium_states_it():
     from siemsoar.policy import policy
     levels = {lv["caption"]: lv for lv in policy()["guardduty"]["levels"]}

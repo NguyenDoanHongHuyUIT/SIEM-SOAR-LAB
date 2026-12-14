@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from .explanation import decision_context
 from .schema import severity_summary
 
 log = logging.getLogger("slack")
@@ -78,6 +79,7 @@ def card_blocks(case: dict, gate: str) -> list[dict]:
         {"type": "header", "text": {"type": "plain_text", "text": f"{case['title']}"[:150]}},
         {"type": "section", "text": {"type": "mrkdwn", "text": f"*Case* `{cid}`\n{_facts(case)}"}},
     ]
+    blocks.append({"type": "section", "text": {"type": "plain_text", "text": decision_context(case)}})
     if case.get("description"):
         blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": case["description"][:280]}]})
     if gate == "approval" and case.get("recommendation"):  # AWS's per-level text, verbatim (policy guardduty.levels)
