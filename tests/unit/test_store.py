@@ -17,6 +17,19 @@ def test_create_and_get(store):
         store.get_case("nope")
 
 
+def test_audit_follows_all_pages(store, monkeypatch):
+    key = {"pk": "CASE#C-1", "sk": "AUDIT#1"}
+
+    def query(**kwargs):
+        if "ExclusiveStartKey" not in kwargs:
+            return {"Items": [{"action": "first"}], "LastEvaluatedKey": key}
+        assert kwargs["ExclusiveStartKey"] == key
+        return {"Items": [{"action": "second"}]}
+
+    monkeypatch.setattr(store.table, "query", query)
+    assert [row["action"] for row in store.list_audit("C-1")] == ["first", "second"]
+
+
 def test_transition_guard_and_audit(store):
     store.create_case(_case())
     store.transition("C-1", Status.NOTIFIED)

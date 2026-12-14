@@ -180,6 +180,7 @@ def test_build_injects_lifecycle_groups_and_manifest(tmp_path):
     manifest = rulesctl.build(tmp_path, "deadbee", commit_time="2026-10-06T10:00:00+00:00")
     xml = (tmp_path / "deadbee" / "wazuh" / "siemsoar_rules.xml").read_text()
     rules = rulesctl.parse_wazuh_xml(xml)
+    assert all("siemsoar_rev_deadbee" in rules[rid].groups for rid in (100100, 110101))
     # first import: every rule enters in shadow (lifecycle gate); the response plan is still carried for later
     assert "siemsoar_shadow" in " ".join(rules[100100].groups) and "resp_ec2_isolate" in " ".join(rules[100100].groups)
     assert "siemsoar_shadow" in " ".join(rules[100101].groups)

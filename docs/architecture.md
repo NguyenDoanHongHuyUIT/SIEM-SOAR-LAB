@@ -48,7 +48,7 @@ sequenceDiagram
   H->>W: SendTaskSuccess
   W->>R: Preflight (scope, tag, DryRun IAM, circuit breaker)
   W->>R: Lưu pre-action state (S3, ghi một lần, sha256)
-  W->>R: Snapshot → SG cô lập (không ingress; egress chỉ 1514 tới Wazuh manager) → revoke session → (stop nếu rủi ro cao)
+  W->>R: Snapshot → SG cô lập → thu hồi phiên → dừng EC2 nếu đã chọn approve_and_stop
   W->>R: Verify bằng API → ISOLATED
   W->>H: Cổng 2: Restore (TP: đã khắc phục / FP)
   W->>R: Validate (không alert mới, không drift) → Restore → Verify → RESTORED

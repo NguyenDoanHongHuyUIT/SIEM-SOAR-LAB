@@ -151,9 +151,15 @@ class CaseStore:
             ConditionExpression="attribute_not_exists(sk)")
 
     def list_audit(self, case_id: str) -> list[dict]:
-        res = self.table.query(KeyConditionExpression="pk = :p AND begins_with(sk, :a)",
-                               ExpressionAttributeValues={":p": f"CASE#{case_id}", ":a": "AUDIT#"})
-        return from_ddb(res.get("Items", []))
+        query = {"KeyConditionExpression": "pk = :p AND begins_with(sk, :a)",
+                 "ExpressionAttributeValues": {":p": f"CASE#{case_id}", ":a": "AUDIT#"}, "ConsistentRead": True}
+        rows = []
+        while True:
+            page = self.table.query(**query)
+            rows.extend(page.get("Items", []))
+            if not page.get("LastEvaluatedKey"):
+                return from_ddb(rows)
+            query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
     # ---- dedup & idempotency ------------------------------------------------------
     def first_delivery(self, source_id: str, ttl: int = 86400) -> bool:
@@ -195,7 +201,7 @@ class CaseStore:
             if not _cond_failed(err):
                 raise
 
-    def bump_alert(self, case_id: str, event_time: str, source_id: str) -> int:
+    def bump_alert(self, case_id: str, event_time: str, source_id: str, *, origin: dict | None = None) -> int:
         """Merge an alert into an open case. `merged_at` keeps when each merged alert arrived (same clock as
         created_at), so a later detection is attributable to the run that caused it instead of looking like a miss."""
         now = iso()
@@ -206,7 +212,8 @@ class CaseStore:
             ExpressionAttributeValues={":one": 1, ":t": event_time, ":u": now, ":empty": [], ":now": [now]},
             ConditionExpression="attribute_exists(pk)", ReturnValues="ALL_NEW")
         count = int(res["Attributes"]["alert_count"])
-        self.audit(case_id, "alert_deduplicated", "system", {"source_id": source_id, "alert_count": count})
+        self.audit(case_id, "alert_deduplicated", "system",
+                   {"source_id": source_id, "alert_count": count, "event_time": event_time, "origin": origin})
         return count
 
     # ---- approval tokens ----------------------------------------------------------

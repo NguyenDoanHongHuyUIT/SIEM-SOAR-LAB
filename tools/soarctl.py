@@ -2,6 +2,7 @@
 
   python -m tools.soarctl list [--status NOTIFIED]
   python -m tools.soarctl show <case_id>
+  python -m tools.soarctl explain <case_id>
   python -m tools.soarctl decide <case_id> --gate approval --decision approve     # Slack-less fallback channel
   python -m tools.soarctl decide <case_id> --gate approval --decision approve_and_stop   # ec2_isolate: also stop the host
   python -m tools.soarctl decide <case_id> --gate approval --decision dismiss --reason benign_admin
@@ -119,13 +120,16 @@ def main(argv: list[str] | None = None) -> int:
     ls.add_argument("--status")
     sh = sub.add_parser("show")
     sh.add_argument("case_id")
+    explain = sub.add_parser("explain", help="recorded rationale, evidence references and decision history")
+    explain.add_argument("case_id")
+    explain.add_argument("--verify-bucket", help="read evidence from this S3 bucket and compare recorded SHA-256 digests")
     dc = sub.add_parser("decide")
     dc.add_argument("case_id")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
     dc.add_argument("--decision", required=True)
     dc.add_argument("--approver", required=True, help="your Slack member id (must be in /<prefix>/slack/approver_ids)")
-    dc.add_argument("--reason", help="why it is a false positive (dismiss / restore_fp), e.g. benign_admin, test, "
-                                     "duplicate or free text; kept in the audit and fed to `feedback`")
+    dc.add_argument("--reason", help="decision rationale recorded in the audit (up to 200 characters). "
+                                     "For dismiss / restore_fp it also feeds feedback.")
     rc = sub.add_parser("recover")
     rc.add_argument("case_id")
     rc.add_argument("--approver", required=True, help="your Slack member id (must be in /<prefix>/slack/approver_ids)")
@@ -154,14 +158,23 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{c['case_id']}  {c['status']:<10} {c['source']:<9} {c['rule_id'][:38]:<38} "
                   f"{severity_summary(c)}  {c['resource_id']}")
         return 0
-    if args.cmd == "show":
+    if args.cmd in {"show", "explain"}:
         try:
             case = store.get_case(args.case_id)
         except CaseNotFound:
             print("case not found", file=sys.stderr)
             return 1
         case.pop("raw", None)
-        print(json.dumps({"case": case, "audit": store.list_audit(args.case_id)}, indent=2, default=str))
+        audit = store.list_audit(args.case_id)
+        if args.cmd == "explain":
+            from siemsoar.explanation import decision_record, verify_evidence
+            result = decision_record(case, audit)
+            if args.verify_bucket and not verify_evidence(result, args.verify_bucket):
+                print(json.dumps(result, indent=2, default=str))
+                return 2
+        else:
+            result = {"case": case, "audit": audit}
+        print(json.dumps(result, indent=2, default=str))
         return 0
     if args.cmd == "decide":
         tty = sys.stdin.isatty()

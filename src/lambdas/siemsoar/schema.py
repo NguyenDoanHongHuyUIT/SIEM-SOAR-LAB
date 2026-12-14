@@ -252,6 +252,16 @@ def normalize_guardduty(detail: dict) -> dict:
     kind, resource_id, facts = _gd_resource(rtype, res)
     resource: dict[str, Any] = {"type": kind, "id": resource_id, "region": region, "account": account}
     offer_response = level is not None and level["offer_response"]
+    plan = _gd_plan(rtype, facts, sample) if offer_response else _plan()
+    if level is None:
+        reason = "Missing or unclassified GuardDuty severity. Review only."
+    elif not offer_response:
+        reason = f"Lab policy offers no containment for GuardDuty {level['caption']}."
+    elif plan["type"] == PLAN_NONE:
+        reason = "Temporary credentials cannot be disabled." if facts.get("temporary") else (
+            "Resource type or identifiers did not match a supported GuardDuty response.")
+    else:
+        reason = f"GuardDuty {level['caption']} and {rtype} matched the lab response policy."
     # the activity that produced THIS delivery: for a recurring finding (service.count > 1) it is eventLastSeen, not the
     # first occurrence hours earlier (lab 2026-10-19: root usage first seen 04:06, cases at 07:30-09:30 measured 4.4 h)
     event_time = _event_time(service.get("eventLastSeen") or service.get("eventFirstSeen") or detail.get("createdAt"),
@@ -273,7 +283,9 @@ def normalize_guardduty(detail: dict) -> dict:
         "event_time": event_time,
         "resource": resource,
         "mitre": gd_mitre(ftype),
-        "response_plan": _gd_plan(rtype, facts, sample) if offer_response else _plan(),
+        "response_plan": plan,
+        "plan_basis": reason,
+        "severity_source": (level or policy()["guardduty"])["source"],
         "dedup_key": _dedup_key("guardduty", "gd", {"rule_id": ftype, "resource_id": resource_id,
                                                     "resource_type": kind, "source": "guardduty"}),
         "sample": sample,
