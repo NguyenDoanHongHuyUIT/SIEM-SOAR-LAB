@@ -209,12 +209,12 @@ def _gd_severity(detail: dict) -> tuple[dict, dict | None]:
     return {"severity_id": level["ocsf_severity_id"], "severity": level["caption"], "severity_native": value}, level
 
 
-def _gd_plan(rtype: str, facts: dict, sample: bool) -> dict:
+def _gd_plan(rtype: str, facts: dict) -> dict:
     """First policy entry for this resource type whose preconditions hold; otherwise no plan."""
     for entry in policy()["guardduty"]["plans"]:
         if entry["resource_type"] != rtype:
             continue
-        if entry["plan"] == PLAN_EC2 and (INSTANCE_ID_RE.match(facts["instance_id"]) or sample):
+        if entry["plan"] == PLAN_EC2 and INSTANCE_ID_RE.match(facts["instance_id"]):
             return _plan(PLAN_EC2, {"instance_id": facts["instance_id"]})
         if entry["plan"] == PLAN_IAM:
             if (facts["user_name"] and facts["access_key_id"] and not facts.get("temporary")
@@ -252,8 +252,10 @@ def normalize_guardduty(detail: dict) -> dict:
     kind, resource_id, facts = _gd_resource(rtype, res)
     resource: dict[str, Any] = {"type": kind, "id": resource_id, "region": region, "account": account}
     offer_response = level is not None and level["offer_response"]
-    plan = _gd_plan(rtype, facts, sample) if offer_response else _plan()
-    if level is None:
+    plan = _gd_plan(rtype, facts) if offer_response and not sample else _plan()
+    if sample:
+        reason = "GuardDuty sample finding. Review only, no resource action."
+    elif level is None:
         reason = "Missing or unclassified GuardDuty severity. Review only."
     elif not offer_response:
         reason = f"Lab policy offers no containment for GuardDuty {level['caption']}."
@@ -273,21 +275,21 @@ def normalize_guardduty(detail: dict) -> dict:
     return {
         "source": "guardduty",
         "source_id": finding_id,
-        "delivery_id": f"{finding_id}@{version}",
+        "delivery_id": ("sample:" if sample else "") + f"{finding_id}@{version}",
         "rule_id": ftype,
         "title": detail.get("title", ftype),
         "description": detail.get("description", ""),
         **severity,
         "recommendation": level["recommendation"] if level else None,
-        "approve_statement": level.get("approve_statement") if level else None,
+        "approve_statement": level.get("approve_statement") if level and not sample else None,
         "event_time": event_time,
         "resource": resource,
         "mitre": gd_mitre(ftype),
         "response_plan": plan,
         "plan_basis": reason,
         "severity_source": (level or policy()["guardduty"])["source"],
-        "dedup_key": _dedup_key("guardduty", "gd", {"rule_id": ftype, "resource_id": resource_id,
-                                                    "resource_type": kind, "source": "guardduty"}),
+        "dedup_key": _dedup_key("guardduty", "gd-sample" if sample else "gd",
+                                {"rule_id": ftype, "resource_id": resource_id, "resource_type": kind, "source": "guardduty"}),
         "sample": sample,
         "run_id": None,
         "extra": entities or None,

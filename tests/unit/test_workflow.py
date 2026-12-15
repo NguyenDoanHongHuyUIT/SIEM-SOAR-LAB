@@ -156,6 +156,18 @@ def test_approval_timeout_expires_case(store, sfn):
     assert store.get_case(cid)["status"] == "EXPIRED" and lab.sgs() == [lab.sg]
 
 
+def test_sample_with_matching_workload_stays_review_only(store, sfn):
+    from handlers import preflight
+    from siemsoar.errors import PreflightFailed
+
+    lab = Lab()
+    cid = start(store, ev.guardduty_instance(lab.iid, sample=True))
+    _notify_only(store, cid, "sample")
+    assert lab.sgs() == [lab.sg]
+    with pytest.raises(PreflightFailed, match="sample"):
+        preflight.handler({"case_id": cid})
+
+
 def test_sample_finding_without_real_resource_is_acknowledge_only(store, sfn):
     cid = start(store, ev.guardduty_instance("i-99999999999999999", sample=True))
     outcome, _, visited = asl_runner.run(cid, CFG, gates("acknowledge"))

@@ -27,7 +27,10 @@ def test_guardduty_access_key_maps_to_iam_plan():
 def test_guardduty_sample_flag_and_fake_instance_id():
     a = schema.normalize_event(ev.guardduty_instance("i-99999999", sample=True))
     assert a["sample"] is True
-    assert a["response_plan"]["type"] == "ec2_isolate"  # downgraded later by enrichment if missing
+    assert a["response_plan"]["type"] == "none" and "sample" in a["plan_basis"]
+    event = ev.guardduty_key()
+    event["detail"]["service"]["additionalInfo"] = {"sample": "true"}
+    assert schema.normalize_event(event)["response_plan"]["type"] == "none"
 
 
 def test_guardduty_unknown_resource_has_no_plan():

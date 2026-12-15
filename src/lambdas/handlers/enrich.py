@@ -98,7 +98,9 @@ def handler(event, context=None):
         else:
             resolution_note = how
     enrichment, note, exists = {}, resolution_note, True
-    if plan["type"] == PLAN_EC2:
+    if case.get("sample"):
+        plan, note, exists = NOTIFY_ONLY, "Review only", None
+    elif plan["type"] == PLAN_EC2:
         enrichment, plan, exists, note = _enrich_ec2(case, plan)
     elif plan["type"] == PLAN_IAM:
         enrichment, plan, exists, note = _enrich_iam(case, plan)

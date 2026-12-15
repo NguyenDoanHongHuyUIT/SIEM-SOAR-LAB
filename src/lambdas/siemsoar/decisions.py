@@ -35,6 +35,8 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
         raise DecisionRejected("no pending approval for this case (already decided or expired)")
 
     if gate == "approval":
+        if case.get("sample"):
+            plan = "none"
         if decision not in APPROVAL_DECISIONS:
             raise DecisionRejected(f"unknown decision {decision!r}")
         if decision in APPROVING and plan == "none":
