@@ -125,7 +125,7 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <option value="lab">Thực nghiệm</option><option value="sample">Mẫu thử ($samples)</option>
 <option value="simulation">Gắn với mô phỏng ($simulated)</option>
 <option value="unknown">Chưa xác minh ($unknown)</option></optgroup>
-<optgroup label="Bằng chứng"><option value="diff">Chênh lệch S3 ($differences)</option></optgroup>
+<optgroup label="Bằng chứng"><option value="diff">Chênh lệch S3 ($differences)</option><option value="title">Khác tiêu đề ($title_changes)</option></optgroup>
 <optgroup label="Kết luận"><option value="threat">Người duyệt · true_positive</option><option value="benign">Người duyệt · benign</option>
 <option value="false_alarm">Người duyệt · false_positive</option><option value="unverified">Chưa có kết luận</option></optgroup></select>
 <select id="state" aria-label="Trạng thái"><option value="">Mọi trạng thái</option></select>
@@ -225,7 +225,7 @@ function review(reset=true){
  const hits=rows.filter(row=>{
   row.hidden=true;
   const d=row.dataset;
-  const matches=!origin || (origin==='diff' && d.diff==='1') || d.origin===origin || d.verdict===origin ||
+  const matches=!origin || (origin==='title' && d.title==='1') || (origin==='diff' && d.diff==='1') || d.origin===origin || d.verdict===origin ||
     (origin==='lab' && ['sample','simulation'].includes(d.origin));
   return matches && (!state||d.state===state)&&(!grade||d.grade===grade)&&(group==='all'||d.group===group)
    && (row.querySelector('button').dataset.id+' '+row.textContent).toLowerCase().includes(query);

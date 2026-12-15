@@ -78,9 +78,13 @@ def source_panel(c):
     if check.get("title"):
         label += " · " + ("Đúng phiên bản S3" if check.get("versioned") else "Bản S3 hiện có")
         label += " · " + ("SHA-256 khớp" if check.get("digest_verified") else "Chưa xác minh SHA-256")
+    if check.get("time_mismatch"):
+        label += " · Khác eventLastSeen"
     fields = {"S3 · title / description / signature": check.get("title"), "case.title": c.get("title"),
               "event_time": c.get("event_time"), "severity_native": c.get("severity_native"),
               "severity": c.get("severity"), "severity_id": c.get("severity_id")}
+    if check.get("s3_last_seen") or check.get("case_last_seen"):
+        fields.update({"case.extra.last_seen": check.get("case_last_seen"), "S3 · eventLastSeen": check.get("s3_last_seen")})
     rows = "".join(f'<dt>{k}</dt><dd>{text(v)}</dd>' for k, v in fields.items())
     return f'<details><summary>Cảnh báo mở hồ sơ · {label}</summary><dl>{rows}</dl></details>'
 
@@ -146,7 +150,12 @@ def flow_stats(cases):
 
 
 def differs(c):
-    return (c.get("source_check") or {}).get("state", "").endswith("_mismatch")
+    check = c.get("source_check") or {}
+    return check.get("state", "").endswith("_mismatch") or bool(check.get("time_mismatch"))
+
+
+def title_diff(c):
+    return (c.get("source_check") or {}).get("state") == "title_mismatch"
 
 
 def review(c, score):
@@ -179,7 +188,8 @@ def review(c, score):
         badge += "<em>Chạy thử</em>"
     when = next((e["time"] for e in c["trace"]["timeline"] if e["action"] == "case_created"), None)
     return (f'<tr data-grade="{status}" data-state="{text(state)}" data-group="{group(state)}"'
-            f' data-diff="{int(differs(c))}" data-origin="{a["kind"]}" data-verdict="{a["verdict"]}">'
+            f' data-diff="{int(differs(c))}" data-title="{int(title_diff(c))}"'
+            f' data-origin="{a["kind"]}" data-verdict="{a["verdict"]}">'
             f'<th><button class="incident" data-id="{text(c["case_id"])}">{text(title)}</button>{badge}'
             f'<small>{text(name)} · <time>{text(when)}</time></small>'
             f'<div class="trace" hidden><h3>{text(title)}</h3><p>{text(name)} · {text(c["rule_id"])}'
@@ -219,6 +229,7 @@ def render_dashboard(m: dict, *, live=False) -> str:
         aws_checked=("Đọc AWS lúc " + activity.stamp(checked) if checked else "Không có dữ liệu trạng thái AWS"),
         walkthrough=walkthrough, flow=flow_stats(cases), samples=m["origins"]["sample"], simulated=m["origins"]["simulation"],
         unknown=m["origins"]["unknown"], differences=sum(map(differs, cases)),
+        title_changes=sum(map(title_diff, cases)),
         recovery=restore_table(cases), cohorts=cohort_table(m["detection_quality"]["benign_cohorts"]),
         plans=d["plans_checked"], matching=d["plans_matching"], wrong=d["wrong_targets"],
         pending=sum(group(c["status"]) == "open" for c in cases),

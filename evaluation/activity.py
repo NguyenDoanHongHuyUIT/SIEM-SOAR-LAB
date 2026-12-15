@@ -63,7 +63,10 @@ def services(operations):
 
 
 def title(case):
-    return (case.get("source_check") or {}).get("title") or case.get("title") or f'rule_id · {case["rule_id"]}'
+    check = case.get("source_check") or {}
+    if check.get("versioned") and check.get("digest_verified") and not check.get("time_mismatch"):
+        return check.get("title") or case.get("title") or f'rule_id · {case["rule_id"]}'
+    return case.get("title") or f'rule_id · {case["rule_id"]}'
 
 
 def recent(cases):

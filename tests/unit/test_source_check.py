@@ -47,6 +47,16 @@ def test_no_title_from_unrelated_evidence(change, state):
     assert activity.title(case) == CASE["title"]
 
 
+def test_latest_finding_cannot_replace_title_from_an_earlier_occurrence():
+    case = {**CASE, "source": "guardduty", "extra": {"last_seen": "earlier"}}
+    client = Mock()
+    data = {"id": "id", "type": "100110", "title": "Other", "service": {"eventLastSeen": "later"}}
+    client.get_object.return_value = {"Body": BytesIO(json.dumps(data).encode())}
+    reader(client, "test")([case])
+    assert case["source_check"]["time_mismatch"]
+    assert activity.title(case) == CASE["title"]
+
+
 def test_denied_probe_and_evidence_do_not_disclose_or_fabricate(monkeypatch):
     client = Mock()
     error = ClientError({"Error": {"Code": "AccessDenied", "Message": "private"}}, "read")

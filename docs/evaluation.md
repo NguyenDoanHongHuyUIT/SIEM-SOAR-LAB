@@ -151,7 +151,8 @@ tài nguyên. Giữ báo cáo trong phạm vi nội bộ.
 Cần quyền đọc đối tượng và phiên bản tương ứng, có thể phát sinh phí. Bộ nhớ đệm giữ tối đa 512 kết quả theo khóa,
 phiên bản, SHA-256 và nguồn trong tiến trình. Khởi động lại để đọc lại bản không ghim phiên bản. Nếu có mã băm,
 phải khớp trước khi dùng tiêu đề. So khớp ID sự kiện và luật trước khi hiển thị. Khi tiêu đề khác, giữ cả hai.
-Nếu không thể đối chiếu, trang dùng `case.title` hoặc hiển thị rõ `rule_id`. Bản không ghim phiên bản chỉ chứng minh
+Chỉ ưu tiên tiêu đề S3 khi có phiên bản, SHA-256 khớp và không có xung đột eventLastSeen.
+Với hồ sơ còn lại, trang dùng `case.title` hoặc hiển thị rõ `rule_id`. Bản không ghim phiên bản chỉ chứng minh
 giá trị đọc được khi truy vấn. Báo cáo không truy vấn lại từng cảnh báo gộp.
 Thống kê luật vẫn dùng quy tắc ghép thực nghiệm theo cửa sổ. Điểm đề xuất dùng điều kiện chặt hơn ở bảng dưới.
 
