@@ -5,12 +5,17 @@ from wsgiref.simple_server import make_server
 
 from evaluation.dashboard import render_dashboard
 from evaluation.evaluate import compute_metrics, in_scope, read_history
+from evaluation.operations import PROBES, collect
 
 
-def snapshot(table, metadata, since):
+def snapshot(table, metadata, since, operations=None, check=None):
     cases, runs = in_scope(*read_history(table), since)
+    if check:
+        check(cases)
     metrics = compute_metrics(cases, runs, metadata)
     metrics["scope"]["since"] = since
+    if operations:
+        metrics["operations"] = operations()
     return render_dashboard(metrics, live=True)
 
 
@@ -51,11 +56,26 @@ def main():
     parser.add_argument("--since")
     args = parser.parse_args()
     in_scope([], [], args.since)
+    from siemsoar import aws
+    from siemsoar.config import settings
     from siemsoar.store import CaseStore
 
+    from evaluation.source_check import reader
     from tools.rulesctl import load_metadata
     table, metadata = CaseStore().table, load_metadata()
-    with make_server("127.0.0.1", args.port, application(args.port, lambda: snapshot(table, metadata, args.since))) as server:
+    clients = {name: aws.fast_client(name) for name in PROBES}
+    cached, expires = None, 0
+
+    def operations():
+        nonlocal cached, expires
+        if time.monotonic() >= expires or cached is None:
+            cached = collect(clients, settings().name_prefix)
+            expires = time.monotonic() + 120
+        return cached
+
+    check = reader(aws.fast_client('s3'), settings().evidence_bucket) if settings().evidence_bucket else None
+    app = application(args.port, lambda: snapshot(table, metadata, args.since, operations, check))
+    with make_server("127.0.0.1", args.port, app) as server:
         print(f"http://127.0.0.1:{args.port}/", flush=True)
         server.serve_forever()
 

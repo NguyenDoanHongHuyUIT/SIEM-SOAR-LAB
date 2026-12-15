@@ -22,6 +22,10 @@ RUN = {"run_id": "run-a", "kind": "fixture", "target": "lab-1", "malicious": Tru
     ({}, {"execution_error": "error"}, "invalid_run"),
     ({}, {"target": None}, "time_only"),
     ({}, {"expect": []}, "unexpected_rule"),
+    ({"run_id": "run-a"}, {"expect": RUN["expect"] * 2}, "unexpected_rule"),
+    ({"run_id": "run-a", "source": "guardduty"}, {}, "unexpected_rule"),
+    ({"run_id": "run-a", "source_check": {"state": "digest_mismatch"}}, {}, "evidence_conflict"),
+    ({"run_id": "run-a", "resource_id": "other"}, {}, "target_conflict"),
     ({"verdict": None}, {"kind": "guardduty_sample"}, "no_link"),
 ])
 def test_explain_origin_without_converting_lab_verdict_to_real_threat(case, run, basis):
@@ -29,6 +33,7 @@ def test_explain_origin_without_converting_lab_verdict_to_real_threat(case, run,
     a = ev.attribution(c, [r])
     assert a["basis"] == basis and a["verdict"] != "threat"
     score = ev.decision_quality([c], [r], {"C-1": "tp"})
+    assert (a["kind"] == "simulation") == (basis == "event_id")
     if a["kind"] == "simulation":
         assert score["scored"] == 1 and a["scenario"] == "check"
     else:
@@ -64,7 +69,7 @@ def test_verdict_needs_explicit_review_and_no_test_evidence():
 
 
 def test_origin_counts_and_escaped_scenario_in_both_reports():
-    m = ev.compute_metrics([CASE], [{**RUN, "scenario": "<unsafe>"}])
+    m = ev.compute_metrics([{**CASE, "run_id": "run-a"}], [{**RUN, "scenario": "<unsafe>"}])
     assert m["origins"] == {"simulation": 1, "sample": 0, "unknown": 0}
     html = render_dashboard(m)
     assert "1 liên kết mô phỏng" in ev.render_markdown(m)

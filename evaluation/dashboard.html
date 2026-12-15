@@ -89,10 +89,23 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
  #decisions .filters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
  #query,#origin{grid-column:1/-1;width:100%;max-width:none}#decisions select{width:100%}
  .diagram div{padding:10px 6px}.incident{font-size:14px}}
+#architecture .panes{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px}
+.service,.activity{padding:12px 0;border:0;border-top:1px solid var(--line);border-radius:0}
+.service{display:grid;grid-template-columns:1fr auto;gap:4px}.service small{grid-column:1/-1}
+.indicator{font-size:13px;font-weight:600}.warn{color:#a63e10}.idle{color:#536577}
+.activity{display:block;text-align:left;width:100%}.activity b{font-family:Consolas,monospace;color:var(--accent)}
+.activity small:last-child{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.feed{max-height:490px;overflow:auto}.example{color:var(--accent);font-weight:600}
+.journey li span{display:block;font-size:12px;color:var(--muted)}.journey{padding-left:22px}
+.incident,.trace h3,.trace dd,.journey b,.activity b{white-space:pre-wrap}
+.trace dd{margin:0 0 8px}.trace dt{font-size:12px;color:var(--muted)}
+.steps li,.incident,.trace,.activity,#reviews td{overflow-wrap:anywhere}
+.steps li{font:13px Consolas,monospace}.steps strong{display:block;font:700 22px "Segoe UI",sans-serif}
+@media(max-width:780px){#architecture .panes{display:block}.service{grid-template-columns:1fr}.feed{max-height:320px}}
 </style>
 <header><div class="bar"><div class="brand">
 <svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#0b655c" d="M18 1 34 7V18Q33 31 18 39Q3 31 2 18V7Z"/><path d="M7 20h6l4-9 4 16 3-7h5" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>SIEM / SOAR</div>
-<nav aria-label="Chức năng"><button data-view="incidents" aria-pressed="true">Sự cố</button><button data-view="analysis">Đánh giá</button><button data-view="rules">Luật phát hiện</button><button data-view="architecture">Kiến trúc</button></nav>
+<nav aria-label="Chức năng"><button data-view="architecture" aria-pressed="true">Vận hành</button><button data-view="incidents">Sự cố</button><button data-view="analysis">Đánh giá</button><button data-view="rules">Luật phát hiện</button></nav>
 <output id="fresh">$mode_label</output></div></header>
 <dialog id="detail" aria-labelledby="caseName"><div class="top"><b id="caseName"></b><form method="dialog"><button>Đóng</button></form></div><div id="history"></div></dialog>
 <main>
@@ -112,8 +125,9 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <option value="lab">Thực nghiệm</option><option value="sample">Mẫu thử ($samples)</option>
 <option value="simulation">Gắn với mô phỏng ($simulated)</option>
 <option value="unknown">Chưa xác minh ($unknown)</option></optgroup>
-<optgroup label="Kết luận"><option value="threat">Đã xác nhận đe dọa</option><option value="benign">Đã xác nhận lành tính</option>
-<option value="false_alarm">Đã xác nhận báo sai</option><option value="unverified">Chưa có kết luận</option></optgroup></select>
+<optgroup label="Bằng chứng"><option value="diff">Chênh lệch S3 ($differences)</option><option value="title">Khác tiêu đề ($title_changes)</option></optgroup>
+<optgroup label="Kết luận"><option value="threat">Người duyệt · true_positive</option><option value="benign">Người duyệt · benign</option>
+<option value="false_alarm">Người duyệt · false_positive</option><option value="unverified">Chưa có kết luận</option></optgroup></select>
 <select id="state" aria-label="Trạng thái"><option value="">Mọi trạng thái</option></select>
 <select id="grade" aria-label="Kết quả đánh giá"><option value="">Mọi đánh giá</option><option value="bad">Đề xuất sai</option><option value="ok">Đề xuất đúng</option><option value="na">Chưa chấm</option></select>
 </div>
@@ -130,7 +144,7 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 </div>
 <section><h2>Phạm vi đánh giá</h2>
 <p><b>$samples mẫu thử · $simulated gắn với mô phỏng · $unknown chưa xác minh nguồn gốc</b></p>
-<p>Không tìm thấy lượt thử phù hợp chưa đủ để kết luận đây là đe dọa. Nhãn mô phỏng có thể dựa trên đối chiếu gián tiếp. Chọn sự cố để xem căn cứ.</p>
+<p>Không tìm thấy lượt thử phù hợp chưa đủ để kết luận đây là đe dọa. Chỉ gắn mô phỏng khi mã lượt thử, nguồn và luật khớp duy nhất. Chọn sự cố để xem căn cứ.</p>
 <p>$runs lượt thử · $measured trong $total sự cố được phân tích. Đã loại $excluded sự cố mẫu, thử luồng hoặc lượt lỗi.</p>
 <details><summary>Cách đọc kết quả</summary>
 <p>Chỉ chấm khi có phương án kỳ vọng ghi trước. Đích có thể khớp do cách ghép sự cố với lượt thử. Có $wrong trường hợp đúng phương án nhưng sai đích. Dấu — nghĩa là chưa đủ dữ liệu.</p>
@@ -142,6 +156,7 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <div class="scroll"><table><thead><tr><th>Case</th><th>Trạng thái</th><th>Phương án</th><th>Xác minh</th></tr></thead><tbody>$recovery</tbody></table></div></section>
 </div>
 <div id="rules" class="view" hidden>
+<p>Thống kê thực nghiệm có thể ghép theo máy và thời gian. Không dùng các số này để xác nhận nguồn của từng sự cố.</p>
 <section><h2>Hiệu quả từng luật</h2>
 <details><summary>Giải thích chỉ số</summary><p>TP là phát hiện đúng, FP là báo sai, FN là bỏ sót. F1 kết hợp Precision và Recall. Dấu — chỉ dữ liệu chưa đủ hoặc không áp dụng. Các khoảng bên dưới tỷ lệ có mức tin cậy 95%.</p></details>
 <div class="filters"><button aria-pressed="true" data-layer="siem">Cảnh báo SIEM</button>
@@ -155,8 +170,15 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <p>Mỗi luật tính tối đa một lần trong một lượt lành tính đã quan sát. Số sau dấu × là số lượt phát cảnh báo. So sánh cùng kịch bản trước khi chỉnh luật.</p>
 <div class="scroll"><table><thead><tr><th>Kịch bản</th><th>Bản ghi nhận</th><th>Lượt</th><th>Luật báo sai</th><th>Luật đúng kỳ vọng</th></tr></thead><tbody>$cohorts</tbody></table></div></details></section>
 </div><div id="architecture" class="view" hidden>
-<section><h2>Từ cảnh báo đến quyết định</h2>
-<p>Sơ đồ luồng xử lý · Trạng thái dịch vụ AWS không được giám sát tại đây.</p>
+<div class="panes">
+<section><h2>Trạng thái dịch vụ</h2>
+<p>$aws_checked</p>
+$services
+<small>Trạng thái từng dịch vụ chưa chứng minh một cảnh báo đã đi hết luồng.</small></section>
+<section><h2>Nhật ký gần nhất</h2><p>Chọn hành động để xem hồ sơ và bằng chứng.</p>
+<div class="feed">$recent</div>$walkthrough</section>
+</div>
+<section><details><summary>Kiến trúc · Cảnh báo đi qua những đâu?</summary>
 <div class="diagram">
 <div><b>GuardDuty</b><small>Cảnh báo AWS</small></div>
 <div><b>Wazuh + Suricata</b><small>Máy chủ và mạng · chỉ chuyển luật active</small></div>
@@ -165,7 +187,7 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <div><b>Chỉ xem xét</b><small>Ghi nhận hoặc bỏ qua. Không can thiệp tài nguyên.</small></div>
 <div><b>Cần phê duyệt</b><small>Slack hoặc CLI → kiểm tra lại → lưu trạng thái → ngăn chặn → duyệt khôi phục → xác minh</small></div>
 </div>
-<p>Luật shadow dừng ở SIEM. DynamoDB lưu sự cố và nhật ký. S3 lưu bằng chứng. Dashboard chỉ đọc dữ liệu.</p>
+<p>Luật shadow dừng ở SIEM. DynamoDB lưu sự cố và nhật ký. S3 lưu bằng chứng. Dashboard chỉ đọc dữ liệu.</p></details>
 </section>
 <section><h2>Các bước đã ghi nhận</h2>
 <ol class="steps">$flow</ol>
@@ -173,8 +195,8 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 </section></div></main>
 <script>
 const el=id=>document.getElementById(id), all=selector=>document.querySelectorAll(selector);
-let view='incidents', group='all', layer='siem', page=1;
-const size=6, titles={incidents:'Danh sách sự cố',analysis:'Đánh giá phản ứng',rules:'Luật phát hiện',architecture:'Kiến trúc và luồng xử lý'};
+let view='architecture', group='all', layer='siem', page=1;
+const size=6, titles={incidents:'Danh sách sự cố',analysis:'Đánh giá phản ứng',rules:'Luật phát hiện',architecture:'Luồng xử lý và trạng thái hệ thống'};
 function choose(attr,key){
  for(const b of all('button[data-'+attr+']'))b.setAttribute('aria-pressed',String(b.dataset[attr]===key));
 }
@@ -203,7 +225,7 @@ function review(reset=true){
  const hits=rows.filter(row=>{
   row.hidden=true;
   const d=row.dataset;
-  const matches=!origin || d.origin===origin || d.verdict===origin ||
+  const matches=!origin || (origin==='title' && d.title==='1') || (origin==='diff' && d.diff==='1') || d.origin===origin || d.verdict===origin ||
     (origin==='lab' && ['sample','simulation'].includes(d.origin));
   return matches && (!state||d.state===state)&&(!grade||d.grade===grade)&&(group==='all'||d.group===group)
    && (row.querySelector('button').dataset.id+' '+row.textContent).toLowerCase().includes(query);
@@ -218,7 +240,7 @@ function review(reset=true){
  el('empty').hidden=hits.length>0;
 }
 function bind(){
- for(const t of all('time')){
+ for(const t of all('time:not(.raw)')){
   const date=new Date(t.textContent);
   if(!Number.isNaN(date.valueOf()))t.textContent=date.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'});
  }
@@ -237,6 +259,8 @@ function bind(){
    el('detail').showModal();
   };
  }
+ for(const b of all('[data-case]'))b.onclick=()=>Array.from(el('reviewsBody').rows)
+  .find(row=>row.querySelector('button').dataset.id===b.dataset.case)?.click();
  for(const [id,label] of states)el('state').add(new Option(label,id));
  el('origin').onchange=el('query').oninput=el('grade').onchange=()=>review();
  el('state').onchange=()=>{group='all';review()};

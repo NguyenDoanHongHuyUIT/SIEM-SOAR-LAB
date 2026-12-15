@@ -76,8 +76,9 @@ def attribute(case: dict, runs: list[dict]) -> tuple[dict | None, dict | None]:
     if len(owners) != 1:
         return None, None
     run = owners[0]
-    exp = next((e for e in run.get("expect", []) if str(e["rule_id"]) == str(case["rule_id"])
-                and e["source"] == case["source"]), None)
+    matches = [e for e in run.get("expect", []) if str(e["rule_id"]) == str(case["rule_id"])
+               and e["source"] == case["source"]]
+    exp = matches[0] if len(matches) == 1 else None
     return run, exp
 
 
@@ -512,7 +513,10 @@ def attribution(case: dict, runs: list[dict]) -> dict:
     linked = False
     if case.get("sample"):
         kind, basis = "sample", "provider_sample"
-        linked = bool(run and exp and run.get("kind") == "guardduty_sample" and not execution_failed(run))
+        linked = bool(case.get("run_id") and run and exp and run.get("kind") == "guardduty_sample"
+                      and not execution_failed(run) and not run.get("observation_error"))
+    elif (case.get("source_check") or {}).get("state") in {"reference_mismatch", "digest_mismatch"}:
+        kind, basis = "unknown", "evidence_conflict"
     elif actor and case.get("run_id") and actor.group(1) != case["run_id"]:
         kind, basis = "unknown", "conflict"
     elif not run:
@@ -521,15 +525,21 @@ def attribution(case: dict, runs: list[dict]) -> dict:
     elif execution_failed(run) or run.get("observation_error"):
         kind, basis = "unknown", "invalid_run"
     elif case.get("run_id"):
-        kind, basis, linked = "simulation", "event_id", True
+        targets = {case.get("resource_id"), (case.get("resource") or {}).get("agent_name")} - {None, ""}
+        if not exp:
+            kind, basis = "unknown", "unexpected_rule"
+        elif targets and run.get("target") and run["target"] not in targets:
+            kind, basis = "unknown", "target_conflict"
+        else:
+            kind, basis, linked = "simulation", "event_id", True
     elif actor:
-        kind, basis, linked = "simulation", "runner_action", True
+        kind, basis = "unknown", "runner_action"
     elif not run.get("target"):
         kind, basis = "unknown", "time_only"
     elif not exp:
         kind, basis = "unknown", "unexpected_rule"
     else:
-        kind, basis, linked = "simulation", "unique_target" if run.get("target_unique") else "target_window", True
+        kind, basis = "unknown", "unique_target" if run.get("target_unique") else "target_window"
 
     verdict = "unverified"
     if kind == "simulation":
@@ -548,9 +558,12 @@ def attribution(case: dict, runs: list[dict]) -> dict:
 
 
 def case_review(case: dict, label: str | None, runs: list[dict]) -> dict:
-    """Export only review metadata. Never copy event payloads, resource IDs or response parameters."""
+    """Titles may contain identifiers. Omit raw payloads and response parameters."""
     origin = case.get("origin") or {}
     return {"case_id": case["case_id"], "source": case["source"], "rule_id": case["rule_id"],
+            "title": case.get("title") if isinstance(case.get("title"), str) else None,
+            "source_check": case.get("source_check") or {}, "event_time": case.get("event_time"),
+            "severity_native": case.get("severity_native"), "severity_id": case.get("severity_id"),
             "trace": trace(case, dry_run(case)), "attribution": attribution(case, runs),
             "status": case["status"], "label": label, "severity": case.get("severity"),
             "requested": origin.get("requested_plan"), "effective": plan_of(case),
@@ -1067,6 +1080,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"warning: baseline from CloudTrail unavailable: {measured['error']}", file=sys.stderr)
         baseline = measured.get("rows", [])
     cases, runs = in_scope(cases, runs, args.since)
+    if not args.offline and os.environ.get("EVIDENCE_BUCKET"):
+        from evaluation.source_check import reader
+        reader(aws.fast_client("s3"), os.environ["EVIDENCE_BUCKET"])(cases)
     deployments = deployments_in_scope(deployments, args.since)
     from simulation import catalog
     from tools import refdata

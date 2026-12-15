@@ -3,6 +3,8 @@ from html import escape
 from pathlib import Path
 from string import Template
 
+from evaluation import activity
+
 REASONS = {
     "missing_expectation": "Thiếu phương án kỳ vọng trước khi chạy",
     "missing_proposal": "Thiếu phương án SOAR",
@@ -15,8 +17,6 @@ REASONS = {
 LABELS = {"shadow_violation": "Vi phạm shadow", "unplanned": "Ngoài dự kiến", "robustness": "Thử khả năng chịu lỗi",
           "sample": "Mẫu thử", "pipeline_only": "Chỉ thử luồng", "invalid_run": "Lượt thử lỗi",
           "unlabelled": "Chưa gán nhãn", "canary": "Canary", "fp_human": "Người duyệt báo sai"}
-PLANS = {"ec2_isolate": "Cô lập EC2", "none": "Chỉ xem xét", "iam_key_disable": "Vô hiệu hóa khóa IAM",
-         "unknown": "Chưa rõ"}
 TIMES = {"approval_wait_s": "Chờ duyệt", "time_to_containment_s": "Duyệt đến ngăn chặn",
          "case_to_containment_s": "Mở case đến ngăn chặn", "time_to_restore_s": "Khôi phục"}
 
@@ -53,39 +53,40 @@ RECOVERY = {"verified": "Đã xác minh", "legacy": "Xác minh theo nhật ký c
             "simulation": "Chạy thử", "conflict": "Cần kiểm tra kết quả", "incomplete": "Chưa hoàn tất"}
 
 
-STATES = {"NEW": "Mới", "NOTIFIED": "Đã thông báo", "APPROVED": "Đã duyệt",
-          "ISOLATING": "Đang cô lập", "ISOLATED": "Đã cô lập", "RESTORING": "Đang khôi phục",
-          "RESTORED": "Đã khôi phục", "DISMISSED": "Đã bỏ qua", "ACKNOWLEDGED": "Đã ghi nhận",
-          "FAILED": "Xử lý lỗi", "EXPIRED": "Hết hạn"}
-TITLES = {"UnauthorizedAccess:EC2/SSHBruteForce": "Nhiều lần thử đăng nhập SSH",
-          "Recon:EC2/PortProbeUnprotectedPort": "Dò cổng mạng trên EC2",
-          "Stealth:IAMUser/CloudTrailLoggingDisabled": "CloudTrail bị tắt ghi nhật ký",
-          "Policy:IAMUser/RootCredentialUsage": "Sử dụng tài khoản gốc AWS",
-          "Backdoor:EC2/C&CActivity.B": "Kết nối nghi vấn từ EC2",
-          "100110": "Tạo tài khoản người dùng"}
-SOURCES = {"guardduty": "GuardDuty", "wazuh": "Wazuh", "suricata": "Suricata"}
-
-
 def group(state):
     if state in {"FAILED", "EXPIRED"}:
         return "issues"
     if state in {"ACKNOWLEDGED", "DISMISSED", "RESTORED"}:
         return "closed"
-    return "open"
+    return "open" if state in {"NEW", "NOTIFIED", "APPROVED", "ISOLATING", "ISOLATED", "RESTORING"} else "unknown"
 
 
 def trace_panel(case):
     t = case["trace"]
-    rows = "".join(
-        f'<li><small>{text(e["time"])} · {text(e["role"])} · {text(e["channel"])}</small>{text(e["action"])}</li>'
-        for e in t["timeline"])
-    match = {None: "Thiếu mốc mở case", True: "Khớp lịch sử", False: "Lệch số cảnh báo"}[t["history_matches"]]
-    return (f'<b>Căn cứ ban đầu</b><p>{text(t["basis"] or "Hồ sơ không lưu lý do gốc")}</p>'
-            f'<b>Phạm vi</b><p>{text(t["scope"])} · Mức quan trọng {text(t["criticality"])}</p>'
-            f'<details><summary>Thông tin kỹ thuật</summary><p>Phiên bản luật · {text(t["revision"])}</p>'
-            f'<p>SHA-256 chính sách · {text(t["policy"])}</p></details>'
-            f'<details><summary>Nhật ký · {text(t["alerts"])} cảnh báo · {match}</summary>'
-            f'<ol>{rows or "<li>Chưa có nhật ký</li>"}</ol></details>')
+    match = {None: "Chưa đối chiếu", True: "Khớp số lượng", False: "Lệch số lượng"}[t["history_matches"]]
+    return (f'<b>origin.basis</b><p>{text(t["basis"])}</p>'
+            f'<p>resource_exists · {text(t.get("resource_exists"))} · criticality · {text(t["criticality"])}</p>'
+            f'<p>rule_revision · {text(t["revision"])}</p><p>policy_sha256 · {text(t["policy"])}</p>'
+            f'<p>alert_count · {text(t["alerts"])} · {match}</p>')
+
+
+def source_panel(c):
+    check = c.get("source_check") or {}
+    labels = {"match": "Khớp ID, luật và tiêu đề", "title_mismatch": "ID và luật khớp, tiêu đề khác",
+              "reference_mismatch": "Tham chiếu, ID hoặc luật không khớp", "digest_mismatch": "SHA-256 không khớp"}
+    label = labels.get(check.get("state"), "Chưa đối chiếu S3")
+    if check.get("title"):
+        label += " · " + ("Đúng phiên bản S3" if check.get("versioned") else "Bản S3 hiện có")
+        label += " · " + ("SHA-256 khớp" if check.get("digest_verified") else "Chưa xác minh SHA-256")
+    if check.get("time_mismatch"):
+        label += " · Khác eventLastSeen"
+    fields = {"S3 · title / description / signature": check.get("title"), "case.title": c.get("title"),
+              "event_time": c.get("event_time"), "severity_native": c.get("severity_native"),
+              "severity": c.get("severity"), "severity_id": c.get("severity_id")}
+    if check.get("s3_last_seen") or check.get("case_last_seen"):
+        fields.update({"case.extra.last_seen": check.get("case_last_seen"), "S3 · eventLastSeen": check.get("s3_last_seen")})
+    rows = "".join(f'<dt>{k}</dt><dd>{text(v)}</dd>' for k, v in fields.items())
+    return f'<details><summary>Cảnh báo mở hồ sơ · {label}</summary><dl>{rows}</dl></details>'
 
 
 def restore_table(cases):
@@ -93,8 +94,8 @@ def restore_table(cases):
     for c in cases:
         result = c["trace"]["recovery"]
         if result:
-            rows.append(f'<tr><th>{text(c["case_id"])}</th><td>{text(STATES.get(c["status"], c["status"]))}</td>'
-                        f'<td>{PLANS.get(c["effective"], "—")}</td><td>{RECOVERY[result]}</td></tr>')
+            rows.append(f'<tr><th>{text(c["case_id"])}</th><td>{text(c["status"])}</td>'
+                        f'<td>{text(c["effective"])}</td><td>{RECOVERY[result]}</td></tr>')
     return "".join(rows) or '<tr><td colspan="4">Chưa ghi nhận lượt khôi phục.</td></tr>'
 
 
@@ -110,19 +111,22 @@ def cohort_table(groups):
 
 ORIGINS = {"sample": "Mẫu thử", "simulation": "Gắn với mô phỏng", "unknown": "Chưa xác minh"}
 BASIS = {
-    "provider_sample": "GuardDuty đánh dấu đây là dữ liệu mẫu.",
-    "event_id": "Mã lượt thử trong cảnh báo khớp với hồ sơ thử nghiệm.",
+    "provider_sample": "Hồ sơ có cờ sample.",
+    "event_id": "Mã lượt thử, nguồn và mã luật khớp duy nhất với hồ sơ thử nghiệm.",
     "runner_action": "Trình mô phỏng đã xử lý sự cố này. Chưa đủ để kết luận ai tạo sự kiện ban đầu.",
     "target_window": "Suy luận từ cùng tài nguyên, khoảng thời gian và luật dự kiến.",
     "unique_target": "Khớp tài nguyên dành riêng cho lượt thử và luật dự kiến.",
     "ambiguous": "Nhiều lượt thử cùng khớp.",
     "invalid_run": "Lượt thử hoặc bước thu thập dữ liệu gặp lỗi.",
     "time_only": "Chỉ trùng thời gian. Không có tài nguyên đích để đối chiếu.",
-    "unexpected_rule": "Luật không nằm trong danh sách dự kiến của lượt thử.",
+    "unexpected_rule": "Không tìm được duy nhất một kỳ vọng khớp nguồn và mã luật.",
+    "evidence_conflict": "Tham chiếu hoặc mã băm bằng chứng không khớp.",
+    "target_conflict": "Tài nguyên ghi trong hồ sơ khác đích của lượt thử.",
     "no_link": "Chưa tìm thấy lượt thử phù hợp trong phạm vi báo cáo.",
     "conflict": "Mã lượt thử trong cảnh báo khác mã trong nhật ký duyệt.",
 }
-VERDICTS = {"threat": "Đã xác nhận đe dọa", "benign": "Đã xác nhận lành tính", "false_alarm": "Đã xác nhận báo sai",
+VERDICTS = {"threat": "Người duyệt · true_positive", "benign": "Người duyệt · benign",
+            "false_alarm": "Người duyệt · false_positive",
             "test": "Dữ liệu thử nghiệm", "benign_test": "Kịch bản lành tính", "unverified": "Chưa có kết luận"}
 
 
@@ -135,15 +139,23 @@ def attribution_panel(a):
 
 def flow_stats(cases):
     """Observed stages, counted once per case. Never infer an approval from notification alone."""
-    stages = {"case_created": "Mở hồ sơ", "enriched": "Bổ sung bối cảnh", "status:NOTIFIED": "Đã thông báo",
-              "status:APPROVED": "Đã duyệt", "status:ISOLATED": "Đã ngăn chặn", "status:RESTORED": "Đã khôi phục"}
+    stages = ("case_created", "enriched", "status:NOTIFIED", "status:APPROVED", "status:ISOLATED", "status:RESTORED")
     counts = dict.fromkeys(stages, 0)
     for c in cases:
         if c["dry_run"] or c["attribution"]["kind"] == "sample":
             continue
-        for action in {e["action"] for e in c["trace"]["timeline"]} & stages.keys():
+        for action in {e["action"] for e in c["trace"]["timeline"]} & set(stages):
             counts[action] += 1
-    return "".join(f'<li><strong>{counts[k]}</strong>{label}</li>' for k, label in stages.items())
+    return "".join(f'<li><strong>{counts[k]}</strong>{k}</li>' for k in stages)
+
+
+def differs(c):
+    check = c.get("source_check") or {}
+    return check.get("state", "").endswith("_mismatch") or bool(check.get("time_mismatch"))
+
+
+def title_diff(c):
+    return (c.get("source_check") or {}).get("state") == "title_mismatch"
 
 
 def review(c, score):
@@ -160,30 +172,34 @@ def review(c, score):
         reason = "Ngoài nhóm chấm điểm"
     status = {True: "ok", False: "bad", None: "na"}[score.get("correct")]
     evidence = "Có mã băm" if c["evidence_digest"] else "Thiếu mã băm"
-    requested, effective, expected = (PLANS.get(k, "—") for k in
+    requested, effective, expected = (text(k) for k in
                                       (c["requested"], c["effective"], score.get("expected_plan")))
     target = {True: "Đích khớp", False: "Đích khác", None: "Chưa đối chiếu đích"}[score.get("target_matches")]
     state = c["status"]
-    title = TITLES.get(str(c["rule_id"]), c["rule_id"])
-    name = SOURCES.get(c["source"], c["source"])
+    title = activity.title(c)
+    name = c["source"]
     a = c["attribution"]
     badge = f'<em class="{a["kind"]}">{ORIGINS[a["kind"]]}</em>'
     if a["verdict"] in {"benign", "threat", "false_alarm"}:
         badge += f'<em>{VERDICTS[a["verdict"]]}</em>'
+    if differs(c):
+        badge += "<em class=bad>Chênh lệch S3</em>"
     if c["dry_run"]:
         badge += "<em>Chạy thử</em>"
     when = next((e["time"] for e in c["trace"]["timeline"] if e["action"] == "case_created"), None)
     return (f'<tr data-grade="{status}" data-state="{text(state)}" data-group="{group(state)}"'
+            f' data-diff="{int(differs(c))}" data-title="{int(title_diff(c))}"'
             f' data-origin="{a["kind"]}" data-verdict="{a["verdict"]}">'
             f'<th><button class="incident" data-id="{text(c["case_id"])}">{text(title)}</button>{badge}'
             f'<small>{text(name)} · <time>{text(when)}</time></small>'
             f'<div class="trace" hidden><h3>{text(title)}</h3><p>{text(name)} · {text(c["rule_id"])}'
             f' · {text(c["severity"])} · {text(state)}</p>{attribution_panel(a)}'
             f'<b>Đề xuất</b><p>{effective} · {evidence}</p>'
-            f'<b>Đánh giá</b><p class="{status}">{reason}</p>'
+            f'{source_panel(c)}<details><summary>Đối chiếu đề xuất và bằng chứng</summary>'
+            f'<p class="{status}">{reason}</p>'
             f'<p>Yêu cầu ban đầu · {requested}<br>Kỳ vọng · {expected}<br>{target}</p>'
-            f'{trace_panel(c)}</div></th><td>{effective}</td>'
-            f'<td><span class="pill {group(state)}">{text(STATES.get(state, state))}</span></td>'
+            f'{trace_panel(c)}</details>{activity.journey(c)}</div></th><td>{effective}</td>'
+            f'<td><span class="pill {group(state)}">{text(state)}</span></td>'
             f'<td class="arrow" aria-hidden="true">›</td></tr>')
 
 
@@ -193,6 +209,11 @@ def render_dashboard(m: dict, *, live=False) -> str:
     cases = sorted(m["case_review"], key=lambda c: c["case_id"], reverse=True)
     cases.sort(key=lambda c: group(c["status"]) != "open")
     rows = "".join(review(c, grades.get(c["case_id"], {})) for c in cases)
+    operations = m.get("operations") or {}
+    checked = operations.get("checked")
+    example = next((c for c in cases if c["trace"]["recovery"] in {"legacy", "verified"}), None)
+    walkthrough = (f'<button class="example" data-case="{text(example["case_id"])}">'
+                   'Xem một ca đã khôi phục →</button>' if example else "")
     times = []
     for key, name in TIMES.items():
         stat = m[key]
@@ -204,8 +225,11 @@ def render_dashboard(m: dict, *, live=False) -> str:
     return template.substitute(
         window=f'Từ <time>{text(m["scope"]["since"])}</time>' if m["scope"].get("since") else "Toàn bộ lịch sử",
         mode="live" if live else "offline", mode_label="Trực tuyến · 30 giây" if live else "Báo cáo ngoại tuyến",
-        flow=flow_stats(cases), samples=m["origins"]["sample"], simulated=m["origins"]["simulation"],
-        unknown=m["origins"]["unknown"],
+        services=activity.services(operations), recent=activity.recent(cases),
+        aws_checked=("Đọc AWS lúc " + activity.stamp(checked) if checked else "Không có dữ liệu trạng thái AWS"),
+        walkthrough=walkthrough, flow=flow_stats(cases), samples=m["origins"]["sample"], simulated=m["origins"]["simulation"],
+        unknown=m["origins"]["unknown"], differences=sum(map(differs, cases)),
+        title_changes=sum(map(title_diff, cases)),
         recovery=restore_table(cases), cohorts=cohort_table(m["detection_quality"]["benign_cohorts"]),
         plans=d["plans_checked"], matching=d["plans_matching"], wrong=d["wrong_targets"],
         pending=sum(group(c["status"]) == "open" for c in cases),
