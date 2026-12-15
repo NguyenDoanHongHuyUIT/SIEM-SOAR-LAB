@@ -2,7 +2,7 @@
 <html lang="vi" data-mode="$mode"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>SIEM / SOAR · Sự cố</title>
+<title>SIEM / SOAR · Vận hành</title>
 <style>
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -89,19 +89,38 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
  #decisions .filters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
  #query,#origin{grid-column:1/-1;width:100%;max-width:none}#decisions select{width:100%}
  .diagram div{padding:10px 6px}.incident{font-size:14px}}
-#architecture .panes{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px}
-.service,.activity{padding:12px 0;border:0;border-top:1px solid var(--line);border-radius:0}
-.service{display:grid;grid-template-columns:1fr auto;gap:4px}.service small{grid-column:1/-1}
-.indicator{font-size:13px;font-weight:600}.warn{color:#a63e10}.idle{color:#536577}
-.activity{display:block;text-align:left;width:100%}.activity b{font-family:Consolas,monospace;color:var(--accent)}
-.activity small:last-child{white-space:pre;overflow:hidden;text-overflow:ellipsis}
-.feed{max-height:490px;overflow:auto}.example{color:var(--accent);font-weight:600}
+main,header>div{width:min(1250px,94%)}
+.top{margin:14px 0}h1{font-size:21px}h2{font-size:16px}
+.services{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));background:white;border:1px solid var(--line);border-radius:10px}
+.service{padding:11px 14px;color:var(--muted);font-size:13px;border-right:1px solid var(--line)}
+.service:last-child{border:0}.indicator{display:block;color:var(--ink);font-size:14px;font-weight:600}
+.indicator:before{content:"";display:inline-block;width:7px;height:7px;background:#8c9ba9;border-radius:50%;margin-right:7px}
+.indicator.ok:before{background:#059373}.indicator.warn:before{background:#db6116}
+#logs{padding:0;overflow:hidden}.logbar{display:flex;align-items:center;gap:12px;padding:12px 15px;flex-wrap:wrap}
+#logQuery{width:300px;max-width:100%;padding:6px 10px;margin-left:auto}
+.feed{height:clamp(370px,calc(100vh - 345px),720px);overflow:auto;scrollbar-gutter:stable}
+.activity,.logHead{display:grid;grid-template-columns:145px 162px minmax(180px,23%) minmax(0,1fr);gap:10px;align-items:center;
+ width:100%;padding:9px 14px;border:0;border-radius:0;border-bottom:1px solid #e9eef2;text-align:left;font-size:13px}
+.logHead{position:sticky;top:0;background:#edf3f6;color:var(--muted);font-weight:600}
+.activity time,.activity b{font:13px Consolas,monospace}.activity b{color:var(--accent);font-weight:600}
+.activity time,.activity span:first-of-type{color:var(--muted)}
+.activity span:last-child{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+#noLogs{padding:16px}.metrics{display:flex;gap:10px 24px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.metrics b{color:var(--ink);margin-left:5px}.metrics+.metrics{margin-top:8px}
+#reviews th,#reviews td{padding:8px 14px}.incident{font-size:14px}
+@media(max-width:1050px){.services{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:780px){
+ .services{grid-template-columns:repeat(2,minmax(0,1fr))}.service{padding:5px 9px}
+ .indicator{font-size:13px}.activity{grid-template-columns:1fr 1fr;gap:4px;padding:9px}
+ .activity b,.activity span:last-child{grid-column:1/-1}.activity span:first-of-type{text-align:right}
+ .logHead{display:block;font-size:12px;padding:4px 9px}.logHead span:not(:first-child){display:none}
+ #logQuery{width:100%}.logbar{gap:6px;padding:8px}.feed{height:55vh}
+}
 .journey li span{display:block;font-size:12px;color:var(--muted)}.journey{padding-left:22px}
 .incident,.trace h3,.trace dd,.journey b,.activity b{white-space:pre-wrap}
 .trace dd{margin:0 0 8px}.trace dt{font-size:12px;color:var(--muted)}
 .steps li,.incident,.trace,.activity,#reviews td{overflow-wrap:anywhere}
 .steps li{font:13px Consolas,monospace}.steps strong{display:block;font:700 22px "Segoe UI",sans-serif}
-@media(max-width:780px){#architecture .panes{display:block}.service{grid-template-columns:1fr}.feed{max-height:320px}}
 </style>
 <header><div class="bar"><div class="brand">
 <svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#0b655c" d="M18 1 34 7V18Q33 31 18 39Q3 31 2 18V7Z"/><path d="M7 20h6l4-9 4 16 3-7h5" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>SIEM / SOAR</div>
@@ -109,7 +128,7 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <output id="fresh">$mode_label</output></div></header>
 <dialog id="detail" aria-labelledby="caseName"><div class="top"><b id="caseName"></b><form method="dialog"><button>Đóng</button></form></div><div id="history"></div></dialog>
 <main>
-<div class="top"><h1 id="title">Danh sách sự cố</h1><small>Cập nhật <time>$generated</time> · $window</small></div>
+<div class="top"><h1 id="title">Sự cố</h1><small>Cập nhật <time>$generated</time> · $window</small></div>
 <div id="incidents" class="view">
 <div class="grid" aria-label="Lọc nhóm sự cố">
 <button data-group="all" aria-pressed="true">Tất cả<strong>$total</strong></button>
@@ -119,7 +138,7 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 </div>
 <section id="decisions">
 <div class="filters">
-<input type="search" id="query" placeholder="Tìm tên sự cố, mã hoặc nguồn…" aria-label="Tìm sự cố">
+<input type="search" id="query" placeholder="Tìm sự cố…" aria-label="Tìm sự cố">
 <select id="origin" aria-label="Nguồn gốc hoặc kết luận">
 <option value="">Mọi nguồn gốc</option><optgroup label="Nguồn gốc">
 <option value="lab">Thực nghiệm</option><option value="sample">Mẫu thử ($samples)</option>
@@ -133,56 +152,47 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <select id="state" aria-label="Trạng thái"><option value="">Mọi trạng thái</option></select>
 <select id="grade" aria-label="Kết quả đánh giá"><option value="">Mọi đánh giá</option><option value="bad">Đề xuất sai</option><option value="ok">Đề xuất đúng</option><option value="na">Chưa chấm</option></select>
 </div>
-<table id="reviews"><thead><tr><th>Sự cố</th><th>Đề xuất của SOAR</th><th>Trạng thái</th><th></th></tr></thead><tbody id="reviewsBody">$reviews</tbody></table>
+<table id="reviews"><thead><tr><th>Sự cố</th><th>SOAR</th><th>Trạng thái</th><th></th></tr></thead><tbody id="reviewsBody">$reviews</tbody></table>
 <div id="empty" hidden>Không có sự cố phù hợp. <button id="clear">Xóa bộ lọc</button></div>
 <footer><output id="count"></output><div><button id="prev">Trước</button><span id="page"></span><button id="next">Sau</button></div></footer>
 </section></div>
 <div id="analysis" class="view" hidden>
 <div class="grid">
 <article>Đề xuất đúng<strong>$accuracy</strong><small>$correct / $scored đã chấm</small><small>$certainty</small></article>
-<article>Đúng phương án<strong>$matching / $plans</strong><small>Chưa tính tài nguyên đích</small></article>
-<article>Đúng tài nguyên<strong>$matches / $checked</strong><small>Chỉ tính khi biết đích</small></article>
-<article>Thiếu kỳ vọng<strong>$missing</strong><small>Chưa thể chấm đề xuất</small></article>
+<article>Đúng phương án<strong>$matching / $plans</strong><small>Theo loại</small></article>
+<article>Đúng tài nguyên<strong>$matches / $checked</strong><small>Đã đối chiếu</small></article>
+<article>Thiếu kỳ vọng<strong>$missing</strong><small>Chưa chấm</small></article>
 </div>
-<section><h2>Phạm vi đánh giá</h2>
-<p>Chuỗi cảnh báo · $complete hồ sơ khớp toàn bộ · $incomplete thiếu bằng chứng · $conflicts có chênh lệch.</p>
-<p>Chấm đề xuất khi kỳ vọng được lưu riêng trước lượt thử và khớp bản kết quả. Việc đối chiếu bằng chứng được báo cáo riêng.</p>
-<p><b>$samples mẫu thử · $simulated gắn với mô phỏng · $unknown chưa xác minh nguồn gốc</b></p>
-<p>Không tìm thấy lượt thử phù hợp chưa đủ để kết luận đây là đe dọa. Chỉ gắn mô phỏng khi mã lượt thử, nguồn và luật khớp duy nhất. Chọn sự cố để xem căn cứ.</p>
-<p>$runs lượt thử · $measured trong $total sự cố được phân tích. Đã loại $excluded sự cố mẫu, thử luồng hoặc lượt lỗi.</p>
-<details><summary>Cách đọc kết quả</summary>
-<p>Chỉ chấm khi có phương án kỳ vọng ghi trước. Đích có thể khớp do cách ghép sự cố với lượt thử. Có $wrong trường hợp đúng phương án nhưng sai đích. Dấu — nghĩa là chưa đủ dữ liệu.</p>
-<p>Phạm vi · $since. Có $failures sự cố xử lý lỗi. Mã băm trong hồ sơ chưa xác nhận nội dung bằng chứng.</p></details></section>
-<section id="time"><h2>Thời gian phản ứng</h2><p>Đơn vị giây. Mỗi bước có cỡ mẫu riêng. Thời gian từ khi mở case bao gồm cả thời gian chờ người duyệt.</p>
+<section>
+<div class="metrics"><b>Hồ sơ</b><span>Đã đo <b>$measured / $total</b></span><span>Loại <b>$excluded</b></span><span>Mẫu <b>$samples</b></span><span>Mô phỏng <b>$simulated</b></span><span>Chưa xác minh <b>$unknown</b></span></div>
+<div class="metrics"><b>Bằng chứng</b><span>Khớp <b>$complete</b></span><span>Thiếu <b>$incomplete</b></span><span>Chênh lệch <b>$conflicts</b></span><span>Sai đích <b>$wrong</b></span></div>
+</section>
+<section id="time"><h2>Thời gian phản ứng (s)</h2>
 <div class="scroll"><table><thead><tr><th>Giai đoạn</th><th>Số mẫu</th><th>Trung vị</th><th>P95</th><th>Lớn nhất</th></tr></thead><tbody>$times</tbody></table></div></section>
 <section id="recovery"><h2>Kiểm chứng khôi phục</h2>
-<p>Kết quả tại thời điểm xử lý. Kiểm chứng cũ cần nhật ký xác nhận thành công và bằng chứng đã tắt chế độ chạy thử. Trạng thái RESTORED đơn lẻ chưa đủ.</p>
 <div class="scroll"><table><thead><tr><th>Case</th><th>Trạng thái</th><th>Phương án</th><th>Xác minh</th></tr></thead><tbody>$recovery</tbody></table></div></section>
 </div>
 <div id="rules" class="view" hidden>
-<p>Thống kê thực nghiệm có thể ghép theo máy và thời gian. Không dùng các số này để xác nhận nguồn của từng sự cố.</p>
-<section><h2>Hiệu quả từng luật</h2>
-<details><summary>Giải thích chỉ số</summary><p>TP là phát hiện đúng, FP là báo sai, FN là bỏ sót. F1 kết hợp Precision và Recall. Dấu — chỉ dữ liệu chưa đủ hoặc không áp dụng. Các khoảng bên dưới tỷ lệ có mức tin cậy 95%.</p></details>
-<div class="filters"><button aria-pressed="true" data-layer="siem">Cảnh báo SIEM</button>
+<section><div class="filters"><button aria-pressed="true" data-layer="siem">Cảnh báo SIEM</button>
 <button aria-pressed="false" data-layer="soar">Case SOAR</button>
 <input id="find" type="search" placeholder="Tìm mã luật" aria-label="Tìm mã luật"></div>
-<p id="siemNote">$unseen lượt chưa quan sát. Cần lượt lành tính khi luật đã triển khai để đo Precision.</p>
-<p id="soarNote" hidden>FP gồm cả báo sai do người duyệt ghi nhận và vi phạm shadow. Luật shadow không được kỳ vọng tạo case.</p>
+<small id="siemNote">Chưa quan sát · $unseen lượt</small>
+<small id="soarNote" hidden>Ghép thực nghiệm · FP gồm phản hồi và vi phạm shadow</small>
 <div class="scroll"><table><thead><tr><th>Luật</th><th>TP</th><th>FP</th><th>FN</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead>
 <tbody id="siem">$detection</tbody><tbody id="soar" hidden>$cases</tbody></table></div><p id="noRule" hidden>Không tìm thấy luật phù hợp.</p></section>
 <section id="noise"><details><summary>Báo động giả theo phiên bản luật</summary>
-<p>Mỗi luật tính tối đa một lần trong một lượt lành tính đã quan sát. Số sau dấu × là số lượt phát cảnh báo. So sánh cùng kịch bản trước khi chỉnh luật.</p>
 <div class="scroll"><table><thead><tr><th>Kịch bản</th><th>Bản ghi nhận</th><th>Lượt</th><th>Luật báo sai</th><th>Luật đúng kỳ vọng</th></tr></thead><tbody>$cohorts</tbody></table></div></details></section>
 </div><div id="architecture" class="view" hidden>
-<div class="panes">
-<section><h2>Trạng thái dịch vụ</h2>
-<p>$aws_checked</p>
-$services
-<small>Trạng thái từng dịch vụ chưa chứng minh một cảnh báo đã đi hết luồng.</small></section>
-<section><h2>Nhật ký gần nhất</h2><p>Chọn hành động để xem hồ sơ và bằng chứng.</p>
-<div class="feed">$recent</div>$walkthrough</section>
-</div>
-<section><details><summary>Kiến trúc · Cảnh báo đi qua những đâu?</summary>
+<div class="services">$services</div>
+<section id="logs">
+<div class="logbar"><b>Log</b><output id="logCount"></output><small>$aws_checked</small>
+<input id="logQuery" type="search" placeholder="Tìm log, nguồn, case…" aria-label="Tìm log"></div>
+<div class="feed" id="feed">
+<div class="logHead"><span>Giờ (UTC+7)</span><span>Nguồn</span><span>Action</span><span>Cảnh báo / Case</span></div>
+$recent<p id="noLogs" hidden>Không khớp</p></div>
+</section>
+<section><details><summary>Luồng xử lý</summary>
+<ol class="steps">$flow</ol><small>Hồ sơ / bước · trừ sample và dry-run</small>
 <div class="diagram">
 <div><b>GuardDuty</b><small>Cảnh báo AWS</small></div>
 <div><b>Wazuh + Suricata</b><small>Máy chủ và mạng · chỉ chuyển luật active</small></div>
@@ -191,16 +201,11 @@ $services
 <div><b>Chỉ xem xét</b><small>Ghi nhận hoặc bỏ qua. Không can thiệp tài nguyên.</small></div>
 <div><b>Cần phê duyệt</b><small>Slack hoặc CLI → kiểm tra lại → lưu trạng thái → ngăn chặn → duyệt khôi phục → xác minh</small></div>
 </div>
-<p>Luật shadow dừng ở SIEM. DynamoDB lưu sự cố và nhật ký. S3 lưu bằng chứng. Dashboard chỉ đọc dữ liệu.</p></details>
-</section>
-<section><h2>Các bước đã ghi nhận</h2>
-<ol class="steps">$flow</ol>
-<p>Đếm mỗi sự cố một lần tại từng bước có nhật ký, gồm mô phỏng, trừ mẫu thử và chạy thử không tác động tài nguyên. Các nhánh có thể kết thúc sớm nên không dùng tỷ lệ giữa hai bước để chấm độ chính xác.</p>
-</section></div></main>
+</details></section></div></main>
 <script>
 const el=id=>document.getElementById(id), all=selector=>document.querySelectorAll(selector);
 let view='architecture', group='all', layer='siem', page=1;
-const size=6, titles={incidents:'Danh sách sự cố',analysis:'Đánh giá phản ứng',rules:'Luật phát hiện',architecture:'Luồng xử lý và trạng thái hệ thống'};
+const size=6, titles={incidents:'Sự cố',analysis:'Đánh giá phản ứng',rules:'Luật phát hiện',architecture:'Vận hành'};
 function choose(attr,key){
  for(const b of all('button[data-'+attr+']'))b.setAttribute('aria-pressed',String(b.dataset[attr]===key));
 }
@@ -243,7 +248,19 @@ function review(reset=true){
  el('prev').disabled=page<=1; el('next').disabled=page>=last;
  el('empty').hidden=hits.length>0;
 }
+function filterLogs(){
+ const q=el('logQuery').value.trim().toLowerCase(), rows=all('.activity');
+ let count=0;
+ for(const row of rows){
+  row.hidden=!!q&&!(row.dataset.case+' '+row.textContent+' '+row.querySelector('time').title).toLowerCase().includes(q);
+  if(!row.hidden)count++;
+ }
+ el('logCount').value=q?count+' / '+rows.length:rows.length;
+ el('noLogs').hidden=count>0||!rows.length;
+}
 function bind(){
+ el('logQuery').oninput=()=>{filterLogs();el('feed').scrollTop=0};
+ filterLogs();
  for(const t of all('time:not(.raw)')){
   const date=new Date(t.textContent);
   if(!Number.isNaN(date.valueOf()))t.textContent=date.toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh',dateStyle:'short',timeStyle:'short'});
@@ -280,13 +297,14 @@ async function refresh(){
   if(!response.ok)throw Error();
   const doc=new DOMParser().parseFromString(await response.text(),'text/html');
   if(el('detail').open||document.hidden)return;
-  const values=['state','query','grade','find','origin'].map(id=>[id,el(id).value]);
+  const scroll=el('feed').scrollTop;
+  const values=['logQuery','state','query','grade','find','origin'].map(id=>[id,el(id).value]);
   const focus=document.activeElement.id, opened=Array.from(all('main details'),d=>d.open);
   for(const part of ['header','main'])document.querySelector(part).replaceWith(doc.querySelector(part));
   bind();
   for(const [id,value] of values)el(id).value=value;
   all('main details').forEach((d,i)=>d.open=!!opened[i]);
-  openView(view);show(layer);review(false);
+  openView(view);show(layer);review(false);filterLogs();el('feed').scrollTop=scroll;
   if(focus)el(focus)?.focus({preventScroll:true});
  }catch{
   el('fresh').className='error';

@@ -1,15 +1,9 @@
 """Human-readable operational views built from recorded events, never from assumed workflow steps."""
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from html import escape
 
-SERVICES = {
-    "guardduty": ("GuardDuty", "Phát hiện hoạt động bất thường trong tài khoản AWS."),
-    "ec2": ("Wazuh và Suricata", "Thu thập sự kiện máy chủ và mạng. Chỉ kiểm tra trạng thái EC2 của lab."),
-    "events": ("EventBridge", "Hai luật chuyển cảnh báo từ GuardDuty và Wazuh tới Lambda."),
-    "lambda": ("Lambda ingest", "Chuẩn hóa, lọc bản gửi trùng và tạo hoặc gộp hồ sơ."),
-    "stepfunctions": ("Step Functions", "Điều phối kiểm tra, chờ duyệt, ngăn chặn và khôi phục."),
-    "cloudwatch": ("CloudWatch", "Theo dõi lỗi Lambda, quy trình thất bại và hàng đợi gửi lỗi."),
-}
+SERVICES = {"guardduty": "GuardDuty", "ec2": "EC2 lab", "events": "EventBridge",
+            "lambda": "Lambda ingest", "stepfunctions": "Step Functions", "cloudwatch": "CloudWatch"}
 
 
 def stamp(value):
@@ -59,20 +53,16 @@ def journey(case):
         items.append(f'<li><b>{event_title(event)}</b><small>{stamp(event["time"])} · {detail}</small>'
                      f'{link_detail(event.get("link"))}<span>{lag}</span></li>')
     warning = "<p class=bad>Chạy thử · các bước mô phỏng không xác nhận thay đổi trên AWS.</p>" if case["dry_run"] else ""
-    return (f'<h4>Quá trình xử lý</h4>{warning}<small>Thời gian cộng dồn từ khi mở hồ sơ. '
-            'Kênh nhận yêu cầu gửi chưa xác nhận người nhận đã đọc.</small>'
+    return (f'<h4>Log · Δt từ lúc mở</h4>{warning}'
             f'<ol class="journey">{"".join(items)}</ol>')
 
 
 def services(operations):
     cards = []
     readings = operations.get("services", {})
-    for key, (name, note) in SERVICES.items():
+    for key, name in SERVICES.items():
         tone, value = readings.get(key, ("na", "Chưa kiểm tra"))
-        if key == "ec2" and tone == "idle":
-            note = "EC2 đã dừng. Chưa kiểm tra tiến trình Wazuh và Suricata."
-        cards.append(f'<div class="service"><b>{name}</b><span class="indicator {escape(tone)}">{escape(value)}</span>'
-                     f'<small>{note}</small></div>')
+        cards.append(f'<div class="service">{name}<span class="indicator {escape(tone)}">{escape(value)}</span></div>')
     return "".join(cards)
 
 
@@ -83,11 +73,30 @@ def title(case):
     return case.get("title") or f'rule_id · {case["rule_id"]}'
 
 
+def log_stamp(value):
+    try:
+        ts = datetime.fromisoformat(value)
+        if ts.tzinfo:
+            return ts.astimezone(timezone(timedelta(hours=7))).strftime("%d/%m/%y %H:%M:%S")
+    except (TypeError, ValueError):
+        pass
+    return escape(str(value or "—"))
+
+
 def recent(cases):
-    entries = [(e["time"], i, c, e) for c in cases for i, e in enumerate(c["trace"]["timeline"]) if e.get("time")]
-    entries.sort(key=lambda row: (row[0], row[1]), reverse=True)
+    entries = [(e.get("time") or "", i, c, e) for c in cases for i, e in enumerate(c["trace"]["timeline"])]
+    def order(row):
+        try:
+            stamp = datetime.fromisoformat(row[0])
+            if stamp.tzinfo:
+                return stamp.timestamp(), row[1]
+        except ValueError:
+            pass
+        return float("-inf"), row[1]
+
+    entries.sort(key=order, reverse=True)
     rows = []
-    for when, _, case, event in entries[:8]:
+    for when, _, case, event in entries:
         name = title(case)
         source = case["source"]
         if event.get("action") == "alert_deduplicated":
@@ -99,6 +108,6 @@ def recent(cases):
         elif case["attribution"]["kind"] == "simulation":
             source += " · Mô phỏng"
         rows.append(f'<button class="activity" data-case="{escape(case["case_id"])}">'
-                    f'<small>{stamp(when)} · {escape(source)}</small><b>{event_title(event)}</b>'
-                    f'<small>{escape(str(name))} ›</small></button>')
-    return "".join(rows) or "<p>Chưa ghi nhận hoạt động trong phạm vi này.</p>"
+                    f'<time class="raw" title="{escape(when)}">{log_stamp(when)}</time><span>{escape(source)}</span>'
+                    f'<b>{event_title(event)}</b><span title="{escape(str(name))}">{escape(str(name))}</span></button>')
+    return "".join(rows) or "<p>Chưa có log</p>"
