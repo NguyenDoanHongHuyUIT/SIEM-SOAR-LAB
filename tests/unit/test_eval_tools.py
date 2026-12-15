@@ -382,6 +382,7 @@ def test_decision_quality_uses_recorded_expectations_and_actual_plan_parameters(
     score = result["decision_quality"]
     assert (score["correct"], score["scored"], score["target_matches"], score["target_checked"]) == (1, 3, 1, 2)
     assert [row["correct"] for row in score["cases"]] == [True, False, False, None]
+    assert [row["reason"] for row in score["cases"]] == ["match", "target_mismatch", "plan_mismatch", "missing_target"]
     assert "1/3 (33.3%)" in ev.render_markdown(result)
     old = ev.compute_metrics([case], [{**run, "expect": RUNS[0]["expect"]}], scenarios={"host-useradd": run})
     assert old["decision_quality"]["accuracy"] is None and old["decision_quality"]["target_matches"] == 1
@@ -1176,7 +1177,7 @@ def test_a_shadow_rule_has_no_case_layer_recall():
     assert (q["shadow_ok"], q["shadow_missed"], q["tp"], q["fn"], q["recall"]) == (3, 1, 0, 0, None)
     assert m["detection_quality"]["rules"]["100121"]["fn"] == 1  # the miss is still scored, on the SIEM layer
     row = next(line for line in ev.render_markdown(m).splitlines() if line.startswith("| 100121 | 0 "))
-    assert "| 3 / 1 / 0 | 0 |" in row and row.endswith("| n/a (shadow) |")
+    assert "| 3 / 1 / 0 | 0 |" in row and row.endswith("| n/a (shadow) | n/a |")
 
 
 def test_siem_observation_helpers():

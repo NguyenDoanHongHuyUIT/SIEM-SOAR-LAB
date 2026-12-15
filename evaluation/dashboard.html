@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Đánh giá SIEM / SOAR</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f7;color:#142e40;font:15px/1.55 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1240px;margin:auto;padding:24px 4%}header{background:#102e43;color:white}
+nav,.filters,.top{display:flex;align-items:center;flex-wrap:wrap;gap:14px}.top{justify-content:space-between}
+nav a{color:#a4eee2;text-decoration:none;border-bottom:1px solid #609389}h1{font-size:clamp(24px,4vw,38px);margin:14px 0}
+header span{color:#a4eee2;letter-spacing:2px;font-weight:700}header p{color:#daecf2;margin:0 0 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+article,section{background:white;border:1px solid #d6e2e6;border-radius:14px;padding:20px;min-width:0}
+section{margin:20px 0}article:first-child{border-top:4px solid #00796e}strong{display:block;font-size:30px}
+small,p,output,.na{color:#526876}small{display:block;font-weight:400;font-size:13px}
+h2{margin:0;font-size:21px}p{margin:6px 0 14px}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid #dfebef;text-align:left;padding:12px 10px;vertical-align:top;min-width:50px}
+thead{background:#edf5f6}tbody tr:hover{background:#f4fbfa}tbody th{min-width:160px;overflow-wrap:anywhere}
+meter{display:block;width:96px;height:12px;accent-color:#04796d}meter::-webkit-meter-optimum-value{background:#04796d}
+input,select,button{padding:10px 12px;color:inherit;background:white;border:1px solid #9aafb9;border-radius:8px;font:inherit;max-width:100%}
+button{cursor:pointer}button[aria-pressed=true]{background:#12495b;color:white}.filters{margin:14px 0}.ok{color:#00695c}.bad{color:#ad3024}
+#reviews{min-width:850px;table-layout:fixed}#reviews th:first-child{width:24%}td{overflow-wrap:anywhere}
+@media print{nav,.filters{display:none}.scroll{overflow:visible}table,#reviews{font-size:10px;min-width:0}tr{break-inside:avoid}}
+</style>
+<header><div><div class="top"><span>SIEM / SOAR LAB</span> Báo cáo tạo lúc $generated</div>
+<h1>Chất lượng phát hiện và phản ứng</h1><p>Phạm vi · $since &nbsp; / &nbsp; $runs lượt thử</p>
+<nav><a href="#rules">Luật phát hiện</a><a href="#decisions">Đối chiếu quyết định</a><a href="#time">Thời gian phản ứng</a></nav>
+</div></header>
+<main>
+<div class="grid">
+<article>Độ chính xác đề xuất<strong>$accuracy</strong><small>$correct đúng / $scored đã chấm</small><small>$certainty</small></article>
+<article>Case được phân tích<strong>$measured / $total</strong><small>Loại $excluded case mẫu, thử luồng hoặc lượt lỗi</small></article>
+<article>Tài nguyên đích khớp<strong>$matches / $checked</strong><small>Chỉ tính khi có thể đối chiếu đích</small></article>
+<article>Thiếu phương án kỳ vọng<strong>$missing</strong><small>Trong các đề xuất đủ điều kiện đối chiếu</small></article>
+</div>
+<section id="rules"><h2>Hiệu quả từng luật</h2>
+<p>TP là phát hiện đúng, FP là báo sai, FN là bỏ sót. F1 kết hợp Precision và Recall. Dấu — chỉ dữ liệu chưa đủ hoặc không áp dụng. Các khoảng bên dưới tỷ lệ có mức tin cậy 95%.</p>
+<div class="filters"><button aria-pressed="true" data-layer="siem">Cảnh báo SIEM</button>
+<button aria-pressed="false" data-layer="soar">Case SOAR</button>
+<input id="find" type="search" placeholder="Tìm mã luật" aria-label="Tìm mã luật"></div>
+<p id="siemNote">$unseen lượt chưa quan sát. Cần lượt lành tính khi luật đã triển khai để đo Precision.</p>
+<p id="soarNote" hidden>FP gồm cả báo sai do người duyệt ghi nhận và vi phạm shadow. Luật shadow không được kỳ vọng tạo case.</p>
+<div class="scroll"><table><thead><tr><th>Luật</th><th>TP</th><th>FP</th><th>FN</th><th>Precision</th><th>Recall</th><th>F1</th></tr></thead>
+<tbody id="siem">$detection</tbody><tbody id="soar" hidden>$cases</tbody></table></div><p id="noRule" hidden>Không tìm thấy luật phù hợp.</p></section>
+<section id="decisions"><h2>Đối chiếu quyết định</h2>
+<p>So sánh đề xuất sau kiểm tra phạm vi với kỳ vọng đã lưu trước lượt thử. Đích khớp có thể do cách ghép case theo tài nguyên. Mã băm chỉ cho biết có thông tin đối chiếu, chưa xác nhận nội dung bằng chứng.</p>
+<div class="filters"><input type="search" id="query" placeholder="Tìm case, nguồn, luật…" aria-label="Tìm case">
+<select id="grade" aria-label="Kết quả chấm"><option value="">Mọi kết quả</option><option value="bad">Sai</option><option value="ok">Đúng</option><option value="na">Chưa chấm</option></select><output id="count"></output></div>
+<div class="scroll"><table id="reviews"><thead><tr><th>Case và bằng chứng</th><th>Nguồn và luật</th><th>Yêu cầu ban đầu</th><th>Kỳ vọng</th><th>Kết quả và lượt thử</th></tr></thead><tbody id="reviewsBody">$reviews</tbody></table></div>
+</section>
+<section id="time"><h2>Thời gian phản ứng</h2><p>Đơn vị giây. Mỗi bước có cỡ mẫu riêng. Thời gian từ khi mở case bao gồm cả thời gian chờ người duyệt.</p>
+<div class="scroll"><table><thead><tr><th>Giai đoạn</th><th>Số mẫu</th><th>Trung vị</th><th>P95</th><th>Lớn nhất</th></tr></thead><tbody>$times</tbody></table></div></section>
+</main>
+<script>
+const el=id=>document.getElementById(id), buttons=document.querySelectorAll('[data-layer]');
+function filter(body,search,grade=""){
+ let n=0;
+ const q=el(search).value.trim().toLowerCase();
+ for(const row of el(body).rows){
+   row.hidden=!row.textContent.toLowerCase().includes(q)||!!(grade && row.dataset.grade!==grade);
+   if(!row.hidden)n++;
+ }
+ return n;
+}
+function show(layer){
+ for(const b of buttons){
+   const k=b.dataset.layer;
+   b.setAttribute('aria-pressed',String(k===layer));
+   el(k).hidden=el(k+'Note').hidden=k!==layer;
+ }
+ el('noRule').hidden=filter(layer,'find')>0;
+}
+for(const b of buttons)b.onclick=()=>show(b.dataset.layer);
+el('find').oninput=()=>show(el('siem').hidden?'soar':'siem');
+function review(){
+ el('count').value=filter('reviewsBody','query',el('grade').value)+' / $total case';
+}
+el('query').oninput=el('grade').onchange=review;
+review();
+</script></html>

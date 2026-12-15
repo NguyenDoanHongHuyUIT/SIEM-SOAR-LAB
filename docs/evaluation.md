@@ -3,7 +3,7 @@
 Quy trình: chạy kịch bản lặp lại → mỗi lượt có `run_id`, **máy mục tiêu**, kỹ thuật, độc hại/lành tính và kỳ vọng (ground truth)
 lưu ở `RUN#<id>` → runner đọc **mọi alert SIEMSOAR** Wazuh sinh trên máy mục tiêu trong cửa sổ chạy (`run.siem_alerts`, mọi trạng thái
 vòng đời) → `evaluate` ghép case với lượt chạy (theo `run_id` nếu log mang được nó, nếu không theo **máy mục tiêu + cửa sổ thời gian**;
-hai lượt chồng lấn trên cùng máy thì case bị coi là mơ hồ, không gán) → xuất `reports/<ts>/metrics.{json,md}`.
+hai lượt chồng lấn trên cùng máy thì case bị coi là mơ hồ, không gán) → xuất `reports/<ts>/metrics.{json,md}` và `dashboard.html`.
 
 ```bash
 python -m simulation.runner run-all --repeat 5         # lặp để có phân bố
@@ -89,3 +89,22 @@ Baseline = GuardDuty gửi email mặc định + người tự cách ly bằng A
 | Isolation và restore có xác minh | `verify` bằng API; `restore.validate` (hash evidence, drift, alert mới) |
 | Lỗi kết thúc ở trạng thái an toàn | `robust-mid-failure`; test fail-safe |
 | Audit đủ để đối chiếu | bảng audit mỗi case + `export_evidence` (MANIFEST sha256) |
+
+
+## Đọc dashboard
+
+Mở `dashboard.html` trong thư mục báo cáo sau khi chạy `python -m evaluation.evaluate`.
+Dùng `--since` với thời điểm bắt đầu phiên theo ISO 8601 để tách phiên mới khỏi lịch sử.
+Chế độ `--offline cases.json runs.json` cũng xuất HTML. Trang chạy tại máy, không gửi dữ liệu ra ngoài.
+Đây là ảnh chụp dữ liệu tại thời điểm tạo báo cáo. Chạy lại lệnh để cập nhật. Giữ tệp nội bộ vì có mã case và mã lượt thử.
+
+- Chọn **Cảnh báo SIEM** hoặc **Case SOAR** để xem riêng hai tầng. Tìm mã luật để so sánh trên cùng bộ lọc.
+  F1 tính từ số đếm gốc theo công thức `2TP / (2TP + FP + FN)`. Nếu Precision hoặc Recall chưa đo được thì F1
+  để trống. Tầng case cộng báo sai do người duyệt và vi phạm shadow vào FP. Tầng SIEM cần lượt lành tính khi luật đã triển khai.
+- Trong **Đối chiếu quyết định**, lọc **Sai** để tìm đề xuất sai phương án hoặc sai đích.
+  Chọn **Chưa chấm** để xem lý do. So sánh yêu cầu ban đầu, phương án sau kiểm tra phạm vi và kỳ vọng đã ghi trước.
+  Các bộ lọc chỉ tác động tới bảng tương ứng. Số liệu tổng quan luôn giữ nguyên phạm vi báo cáo.
+- Dùng `python -m tools.soarctl explain <case_id> --verify-bucket <bucket>` để đối chiếu bằng chứng thực tế.
+  Dashboard chỉ báo có mã băm. Việc xác minh cần đọc đúng phiên bản bằng chứng từ S3.
+- Sáu tình huống GuardDuty tổng hợp trong `tests/unit/test_dashboard.py` kiểm tra chính sách ban đầu và tham số đích.
+  Chúng không chạy hành động trên AWS và không đóng góp vào điểm chính xác thực nghiệm.

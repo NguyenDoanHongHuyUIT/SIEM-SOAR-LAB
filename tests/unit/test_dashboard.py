@@ -1,0 +1,63 @@
+import json
+
+import pytest
+from siemsoar.schema import normalize_event
+
+from evaluation import evaluate as ev
+from evaluation.dashboard import render_dashboard
+from tests.fixtures.events import guardduty_instance, guardduty_key
+
+
+def test_f1_uses_raw_counts_and_needs_both_rates():
+    def run(malicious, detected):
+        return {"malicious": malicious, "expect": [{"source": "wazuh", "rule_id": "1"}] if malicious else [],
+                "siem_alerts": [{"rule_id": "1"}] if detected else []}
+
+    positive = run(True, True)
+    missed = run(True, False)
+    false_alarm = run(False, True)
+    for runs, expected in [
+        ([positive], None),
+        ([false_alarm], None),
+        ([missed, false_alarm], 0),
+        ([positive, missed, missed, false_alarm], .4),
+    ]:
+        assert ev.detection_quality(runs, {"wazuh-1": {"rule_id": "1"}})["rules"]["1"]["f1"] == expected
+    row = {"tp": 2, "fp": 0, "human_fp": 1, "shadow_violation": 1, "fn": 1, "precision": .5, "recall": .667}
+    assert ev._with_intervals(row, ("fp", "human_fp", "shadow_violation"))["f1"] == .571
+
+
+def test_dashboard_escapes_untrusted_fields_and_excludes_raw_data():
+    case = {"case_id": "C-test", "source": "guardduty", "rule_id": "</td><script>alert(1)</script>",
+            "status": "DISMISSED", "sample": True, "origin": {"evidence": {"key": "private-key", "sha256": "digest"}},
+            "extra": {"secret": "private-key"}, "response_plan": {"type": "none", "params": {"key": "private-key"}}}
+    m = ev.compute_metrics([case], [])
+    dashboard = render_dashboard(m)
+    assert "<script>alert" not in dashboard and "&lt;script&gt;" in dashboard
+    assert "private-key" not in dashboard and "private-key" not in json.dumps(m["case_review"])
+    assert "Mẫu thử" in dashboard and "Có mã băm" in dashboard and "Chưa đủ dữ liệu" in dashboard
+
+
+def test_dashboard_offline(tmp_path):
+    data = tmp_path / "empty.json"
+    data.write_text("[]")
+    assert ev.main(["--offline", str(data), str(data), "--out", str(tmp_path)]) == 0
+    report = next(tmp_path.glob("*/dashboard.html"))
+    assert "Chưa có luật" in report.read_text(encoding="utf-8")
+    assert report.with_name("metrics.md").exists() and report.with_name("metrics.json").exists()
+
+
+@pytest.mark.parametrize(("event", "expected", "params"), [
+    (guardduty_instance(sev=2), "none", {}),
+    (guardduty_instance(sev=5), "ec2_isolate", {"instance_id": "i-0abc1234def567890"}),
+    (guardduty_instance(sev=8), "ec2_isolate", {"instance_id": "i-0abc1234def567890"}),
+    (guardduty_instance(instance_id="invalid"), "none", {}),
+    (guardduty_key(key="example-key"), "iam_key_disable", {"user_name": "lab-alice", "access_key_id": "example-key"}),
+    (guardduty_key(key="ASIA" + "A" * 16), "none", {}),
+])
+def test_initial_policy_with_synthetic_alerts(event, expected, params):
+    # Policy regression only. Never add synthetic examples to the operational accuracy denominator.
+    alert = normalize_event(event)
+    assert alert["response_plan"]["type"] == expected
+    assert alert["response_plan"].get("params", {}) == params
+    assert alert["plan_basis"]

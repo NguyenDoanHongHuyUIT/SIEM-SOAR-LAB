@@ -221,8 +221,11 @@ def clopper_pearson(k: int, n: int, confidence: float = 0.95) -> tuple[float, fl
     return round(lower, 3), round(upper, 3)
 
 
-def _with_intervals(b: dict, fp_key: str = "fp") -> dict:
+def _with_intervals(b: dict, fp_key: str | tuple[str, ...] = "fp") -> dict:
     fp = b[fp_key] if isinstance(fp_key, str) else sum(b[k] for k in fp_key)
+    # Use raw counts, never rounded rates. A missing denominator is not a measured zero.
+    b["f1"] = (round(2 * b["tp"] / (2 * b["tp"] + fp + b["fn"]), 3)
+               if b["precision"] is not None and b["recall"] is not None else None)
     b["recall_ci95"] = clopper_pearson(b["tp"], b["tp"] + b["fn"])
     b["precision_ci95"] = clopper_pearson(b["tp"], b["tp"] + fp)
     return b
@@ -492,6 +495,16 @@ def plan_of(case: dict) -> str:
     return (case.get("response_plan") or {}).get("type") or UNKNOWN_PLAN
 
 
+def case_review(case: dict, label: str | None) -> dict:
+    """Export only review metadata. Never copy event payloads, resource IDs or response parameters."""
+    origin = case.get("origin") or {}
+    return {"case_id": case["case_id"], "source": case["source"], "rule_id": case["rule_id"],
+            "status": case["status"], "label": label, "severity": case.get("severity"),
+            "requested": origin.get("requested_plan"), "effective": plan_of(case),
+            "evidence_digest": bool((origin.get("evidence") or {}).get("sha256")),
+            "dry_run": dry_run(case), "notified": bool(case.get("notified_at"))}
+
+
 def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
     """One proposal per notified case. Expectations must have been recorded before the run."""
     rows = []
@@ -512,13 +525,20 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
             target = f"{params['user_name']}/{params['access_key_id']}"
         target_ok = target == run["target"] if target and run.get("target") else None
         correct = None
-        if expected is not None and actual != UNKNOWN_PLAN:
+        if expected is None:
+            reason = "missing_expectation"
+        elif actual == UNKNOWN_PLAN:
+            reason = "missing_proposal"
+        else:
             if expected != actual:
-                correct = False
+                correct, reason = False, "plan_mismatch"
+            elif expected == "none":
+                correct, reason = True, "review_only"
             else:
-                correct = True if expected == "none" else target_ok
+                correct = target_ok
+                reason = {None: "missing_target", True: "match", False: "target_mismatch"}[target_ok]
         rows.append({"case_id": cid, "run_id": run["run_id"], "expected_plan": expected, "proposed_plan": actual,
-                     "target_matches": target_ok, "correct": correct})
+                     "target_matches": target_ok, "correct": correct, "reason": reason})
     scored = [row for row in rows if row["correct"] is not None]
     matches = sum(row["correct"] for row in scored)
     return {"cases": rows, "scored": len(scored), "correct": matches,
@@ -640,6 +660,7 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
                                                     if c.get("evidence_seconds") is not None]),
         "time_to_restore_s": summary([c["restore_seconds"] for c in live if c.get("restore_seconds") is not None]),
         "rule_quality": cls["rules"],
+        "case_review": [case_review(c, cls["labels"].get(c["case_id"])) for c in cases],
         "decision_quality": decision_quality(measured_cases, runs, cls["labels"]),
         "detection_quality": detection_quality(runs, rules_meta),
         "pipeline_canary": cls["canary"],
@@ -783,8 +804,8 @@ def render_markdown(m: dict) -> str:
           "Tầng case (SOAR). Rule shadow không được kỳ vọng mở case: recall tầng case là n/a, kết quả của nó nằm ở "
           "cột Shadow và ở tầng phát hiện bên dưới.", "",
           "| Rule | TP | FP | FP (người dismiss) | Vi phạm shadow | FN (phát hiện / pipeline / chưa kiểm) "
-          "| Ngoài dự kiến | Shadow (đã alert / không alert / chưa kiểm) | Chưa gán nhãn | Precision | Recall |",
-          "|---|---|---|---|---|---|---|---|---|---|---|"]
+          "| Ngoài dự kiến | Shadow (đã alert / không alert / chưa kiểm) | Chưa gán nhãn | Precision | Recall | F1 |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for rid, b in sorted(m["rule_quality"].items()):
         prec, rec = _rate(b["precision"], b.get("precision_ci95")), _rate(b["recall"], b.get("recall_ci95"))
         shadow = (b.get("shadow_ok", 0), b.get("shadow_missed", 0), b.get("shadow_unverified", 0))
@@ -793,17 +814,17 @@ def render_markdown(m: dict) -> str:
         tp = f"{b['tp']} ({b['tp_merged']} gộp vào case đang mở)" if b.get("tp_merged") else b["tp"]
         L.append(f"| {rid} | {tp} | {b['fp']} | {b['human_fp']} | {b['shadow_violation']} | {b['fn']} "
                  f"({b['fn_detection']} / {b['fn_pipeline']} / {b['fn_unverified']}) | {b['unplanned']} "
-                 f"| {' / '.join(map(str, shadow))} | {b.get('unlabelled', 0)} | {prec} | {rec} |")
+                 f"| {' / '.join(map(str, shadow))} | {b.get('unlabelled', 0)} | {prec} | {rec} | {_rate(b.get('f1'), None)} |")
     dq = m["detection_quality"]
     L += ["", f"Tầng phát hiện (alert SIEM, mọi trạng thái vòng đời; {dq['benign_runs']} lượt lành tính, "
               f"{dq['unobserved_runs']} lượt chưa quan sát):", "",
-          "| Rule | Trạng thái | TP | FP | FN | Ngoài dự kiến | Lượt lành tính (rule đã deploy) | Precision | Recall |",
-          "|---|---|---|---|---|---|---|---|---|"]
+          "| Rule | Trạng thái | TP | FP | FN | Ngoài dự kiến | Lượt lành tính (rule đã deploy) | Precision | Recall | F1 |",
+          "|---|---|---|---|---|---|---|---|---|---|"]
     for rid, b in sorted(dq["rules"].items()):
         prec, rec = _rate(b["precision"], b.get("precision_ci95")), _rate(b["recall"], b.get("recall_ci95"))
         prec = prec if b["precision"] is not None or not (b["tp"] + b["fp"]) else "chưa đo (0 lượt lành tính)"
         L.append(f"| {rid} | {b['state'] or '?'} | {b['tp']} | {b['fp']} | {b['fn']} | {b['unplanned']} "
-                 f"| {b.get('benign_runs', 0)} | {prec} | {rec} |")
+                 f"| {b.get('benign_runs', 0)} | {prec} | {rec} | {_rate(b.get('f1'), None)} |")
     if dq.get("benign_expected"):
         L += ["", "Hoạt động lành tính được rule nhận đúng như kịch bản khai báo (rule ngoại lệ hoặc rule sức khỏe; "
               "không tính TP/FP): "
@@ -994,7 +1015,9 @@ def main(argv: list[str] | None = None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     (out / "metrics.json").write_text(json.dumps(m, indent=2, default=str), encoding="utf-8")
     (out / "metrics.md").write_text(render_markdown(m), encoding="utf-8")
-    print(f"wrote {out}/metrics.json and metrics.md")
+    from evaluation.dashboard import render_dashboard
+    (out / "dashboard.html").write_text(render_dashboard(m), encoding="utf-8")
+    print(f"wrote {out}/metrics.json, metrics.md and dashboard.html")
     return 0
 
 
