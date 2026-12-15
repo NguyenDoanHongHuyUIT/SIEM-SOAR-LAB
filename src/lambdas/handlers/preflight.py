@@ -17,6 +17,8 @@ def _tags_iam(user: str) -> dict:
 
 def handler(event, context=None):
     store, case = load(event)
+    if case.get("sample"):
+        raise PreflightFailed("sample findings cannot trigger containment")
     cfg, plan = settings(), case["response_plan"]
     dry_run = dry_run_of(event)
     checks: dict = {}

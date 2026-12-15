@@ -69,7 +69,9 @@ def _open_or_merge(alert: dict, store: CaseStore, start: Callable[[str], str]) -
         if existing is None:
             break
         try:
-            closed = is_terminal(store.get_case(existing)["status"])
+            current = store.get_case(existing)
+            # A pre-upgrade sample lock may still use the ordinary finding key.
+            closed = is_terminal(current["status"]) or bool(current.get("sample")) != bool(alert.get("sample"))
         except CaseNotFound:  # lock left behind by an ingest that crashed before create_case
             closed = True
         if closed:

@@ -17,6 +17,18 @@ def test_ingest_creates_case_and_starts_workflow(store, sfn):
     assert case["raw_ref"].startswith("raw/2026-10-06/guardduty-")
 
 
+@pytest.mark.parametrize("sample_first", [True, False])
+def test_sample_and_regular_finding_do_not_share_delivery_or_case(store, sfn, sample_first):
+    first = ingest_handler.handler(ev.guardduty_instance(sample=sample_first))
+    second = ingest_handler.handler(ev.guardduty_instance(sample=not sample_first))
+    assert first["case_id"] != second["case_id"]
+    for sample in [True, False]:
+        assert ingest_handler.handler(ev.guardduty_instance(sample=sample))["action"] == "duplicate_delivery"
+        out = ingest_handler.handler(ev.guardduty_instance(fid="again", sample=sample))
+        assert out["action"] == "deduplicated"
+        assert store.get_case(out["case_id"])["sample"] is sample
+
+
 def test_duplicate_delivery_is_ignored(store, sfn):
     first = ingest_handler.handler(ev.guardduty_instance())
     again = ingest_handler.handler(ev.guardduty_instance())  # same finding id (EventBridge retry)
