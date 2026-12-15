@@ -370,6 +370,34 @@ RUNS = [
 ]
 
 
+def test_decision_quality_uses_recorded_expectations_and_actual_plan_parameters():
+    run = {**RUNS[0], "target": "i-1", "expect": [{**RUNS[0]["expect"][0], "expected_plan": "ec2_isolate"}]}
+    case = _case(1, run_id=run["run_id"], resource_id="i-1", notified_at="2026-10-06T10:00:31Z",
+                 response_plan={"type": "ec2_isolate", "params": {"instance_id": "i-1"}})
+    cases = [case, {**case, "case_id": "C2", "response_plan": {"type": "ec2_isolate", "params": {"instance_id": "i-2"}}},
+             {**case, "case_id": "C3", "response_plan": {"type": "none"}},
+             {**case, "case_id": "C4", "dry_run": True}, {**case, "case_id": "C5", "sample": True},
+             {**case, "case_id": "C6", "response_plan": {"type": "ec2_isolate", "params": {}}}]
+    result = ev.compute_metrics(cases, [run])
+    score = result["decision_quality"]
+    assert (score["correct"], score["scored"], score["target_matches"], score["target_checked"]) == (1, 3, 1, 2)
+    assert [row["correct"] for row in score["cases"]] == [True, False, False, None]
+    assert "1/3 (33.3%)" in ev.render_markdown(result)
+    old = ev.compute_metrics([case], [{**run, "expect": RUNS[0]["expect"]}], scenarios={"host-useradd": run})
+    assert old["decision_quality"]["accuracy"] is None and old["decision_quality"]["target_matches"] == 1
+    assert old["decision_quality"]["missing_expectation"] == 1 and old["decision_quality"]["accuracy_ci95"] is None
+    assert "chưa đủ dữ liệu" in ev.render_markdown(old)
+
+
+def test_decision_quality_checks_both_iam_identifiers_without_exporting_them():
+    run = {**RUNS[0], "target": "lab-user/key-one", "expect": [
+        {"source": "guardduty", "rule_id": "finding", "expected_plan": "iam_key_disable"}]}
+    case = _case(1, source="guardduty", rule="finding", run_id=run["run_id"], notified_at="2026-10-06T10:00:31Z",
+                 response_plan={"type": "iam_key_disable", "params": {"user_name": "lab-user", "access_key_id": "key-two"}})
+    score = ev.compute_metrics([case], [run])["decision_quality"]
+    assert score["accuracy"] == 0 and "key-two" not in json.dumps(score)
+
+
 def test_metrics_ground_truth_labelling():
     cases = [
         _case(1, run_id="run-a-1", alert_count=3, containment_seconds=12.5, evidence_seconds=4.0, restore_seconds=30.0),
