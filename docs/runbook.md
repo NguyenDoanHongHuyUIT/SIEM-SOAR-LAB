@@ -58,8 +58,8 @@ nếu không, lệnh trên máy đó kết thúc **Failed** (không còn báo Su
 Mọi rule vào repo ở **shadow** (đề cương 5.3: rule mới chỉ ghi nhận alert, không tạo case). Vì vậy phiên đầu là phiên **đo**:
 1. `dry_run=true` (mặc định). `python -m simulation.runner run-all --kind atomic --kind ssm_shell` → các test Atomic và
    kịch bản lành tính chạy trên máy lab; runner đọc alert SIEM của từng lượt. Chưa có case Wazuh (rule đang shadow).
-2. `python -m simulation.runner run aws-guardduty-sample` → case từ GuardDuty (tài nguyên mẫu không tồn tại → chỉ cần
-   Acknowledge): kiểm đường EventBridge → case → Slack/email.
+2. `python -m simulation.runner run aws-guardduty-sample` → case mẫu GuardDuty chỉ cho phép ghi nhận hoặc bỏ qua,
+   kể cả khi mã tài nguyên tồn tại. Dùng để kiểm tra EventBridge → case → Slack/email.
 3. `python -m evaluation.evaluate` → bảng **tầng phát hiện**: TP/FN của từng rule shadow và FP đo được từ kịch bản lành tính.
 4. **Promote bằng PR riêng** (kịch bản vòng đời rule): `python -m tools.rulesctl promote wazuh-100110 active` (lệnh tự cập
    nhật cờ `case` trong các kịch bản), mở PR kèm số liệu bước 3, merge → **rules-deploy**.

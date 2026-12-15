@@ -136,3 +136,15 @@ Các giá trị dưới đây không có nguồn công bố. Chúng là lựa ch
 | Human approval | 2 cổng (containment, restore); hết hạn → `EXPIRED`, không làm gì |
 | Fail safe | Lỗi giữa chừng → giữ trạng thái an toàn đã đạt (không tự rollback), `FAILED` + SNS/Slack + alarm CloudWatch |
 | Cost awareness | `labctl` + timer Scheduler, Budgets, PAY_PER_REQUEST, log 14 ngày, không NAT |
+
+
+## Ranh giới giữa thử nghiệm và vận hành
+
+- GuardDuty cung cấp cờ mẫu. Bộ chuẩn hóa giữ nguyên mức nghiêm trọng để kiểm tra thông báo, đặt phương án
+  chỉ xem xét và tách định danh lần gửi cùng khóa gộp. Mã tài nguyên trùng không cho phép gộp hai nhóm.
+- Bước bổ sung bối cảnh không tra cứu mục tiêu của mẫu. Cổng phê duyệt từ chối can thiệp và bước kiểm tra
+  trước hành động chặn lại nếu hồ sơ cũ mang cờ mẫu.
+- Trình chạy thử chỉ tự đóng mẫu GuardDuty phù hợp với lượt tạo mẫu lành tính và luật đã khai báo.
+  Không dùng suy luận dựa trên thời gian hoặc tài nguyên làm quyền quyết định.
+- Dữ liệu sự cố, nhật ký và lượt thử được đối chiếu ở tầng báo cáo chỉ đọc. Việc phân loại lại không thay đổi
+  hồ sơ AWS, không cấp quyền và không gửi quyết định tới Step Functions.

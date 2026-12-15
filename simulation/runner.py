@@ -15,8 +15,8 @@ against pinned public sources before anything runs. Every run gets a run_id and 
                    measured at the SIEM layer, independently of the case pipeline,
   * `observed`     per expectation, whether its rule alerted in the window.
 
-After a benign run, cases opened on the target are closed with the simulation's ground truth (actor
-`sim:ground-truth`) so they do not block later restores; the evaluation never counts those as human feedback.
+Only expected, provider-marked samples can be dismissed automatically after a benign run.
+A time window or resource match is useful for measurement but never authorizes dismissal.
 """
 
 from __future__ import annotations
@@ -424,10 +424,17 @@ class Runner:
         return in_window(parse_siem_alerts(output), run["started_at"], run["ended_at"], run["settle_seconds"])
 
     def close_benign_cases(self, run: dict, cases: list[dict]) -> list[str]:
-        """Dismiss cases opened on the target during a benign run, as the simulation's ground truth (not a human)."""
+        """A matching window alone must never auto-dismiss an operational case."""
+        if run.get("kind") != "guardduty_sample" or run.get("malicious") is not False:
+            return []
         from siemsoar.decisions import DecisionRejected, apply_decision
         closed = []
         for case in cases:
+            if case.get("sample") is not True or case.get("source") != "guardduty":
+                continue
+            if not any(e.get("source") == "guardduty" and e.get("rule_id") == case["rule_id"] and e.get("case", True)
+                       for e in run.get("expect", [])):
+                continue
             if case["status"] == "NOTIFIED" and case_in_run(case, run):
                 try:
                     apply_decision(self.store, case["case_id"], "approval", "dismiss",

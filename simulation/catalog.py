@@ -239,6 +239,14 @@ def case_in_run(case: dict, run: dict) -> bool:
     detonation) needs no end bound: whatever names that target belongs to the run, however late the detector reports
     it. The settle window then only says how long the runner waits before its live verdict."""
     from datetime import timedelta
+    if run.get("kind") == "guardduty_sample":
+        if case.get("sample") is not True or case.get("source") != "guardduty":
+            return False
+        if not any(e.get("source") == "guardduty" and e.get("rule_id") == case.get("rule_id")
+                   for e in run.get("expect", [])):
+            return False
+    elif case.get("sample"):
+        return False
     if case.get("run_id"):
         return case["run_id"] == run.get("run_id")
     if m := SIM_ACTOR_RE.match(str(case.get("approver") or "")):
@@ -262,6 +270,8 @@ def merged_in_run(case: dict, run: dict) -> bool:
     from datetime import timedelta
     start, end = _iso(run.get("started_at")), _iso(run.get("ended_at"))
     target = run.get("target")
+    if case.get("sample") or run.get("kind") == "guardduty_sample":
+        return False
     if not (start and end and target) or case.get("run_id") or case_in_run(case, run):
         return False
     if target not in (case.get("resource_id"), (case.get("resource") or {}).get("agent_name")):

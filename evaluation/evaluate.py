@@ -39,7 +39,7 @@ sys.path.insert(0, str(ROOT / "src" / "lambdas"))
 from siemsoar.util import parse_iso  # noqa: E402
 
 from evaluation.provenance import read_history, trace  # noqa: E402
-from simulation.catalog import case_in_run, merged_in_run  # noqa: E402
+from simulation.catalog import SIM_ACTOR_RE, case_in_run, merged_in_run  # noqa: E402
 
 GROUND_TRUTH_ACTOR = "sim:ground-truth"
 UNKNOWN_PLAN = "unknown"
@@ -505,11 +505,53 @@ def plan_of(case: dict) -> str:
     return (case.get("response_plan") or {}).get("type") or UNKNOWN_PLAN
 
 
-def case_review(case: dict, label: str | None) -> dict:
+def attribution(case: dict, runs: list[dict]) -> dict:
+    """Origin of the opening alert, separate from a response verdict or a simulated operator."""
+    run, exp = attribute(case, runs)
+    actor = SIM_ACTOR_RE.match(str(case.get("approver") or ""))
+    linked = False
+    if case.get("sample"):
+        kind, basis = "sample", "provider_sample"
+        linked = bool(run and exp and run.get("kind") == "guardduty_sample" and not execution_failed(run))
+    elif actor and case.get("run_id") and actor.group(1) != case["run_id"]:
+        kind, basis = "unknown", "conflict"
+    elif not run:
+        candidates = any(case_in_run(case, r) for r in runs)
+        kind, basis = "unknown", "ambiguous" if candidates else "no_link"
+    elif execution_failed(run) or run.get("observation_error"):
+        kind, basis = "unknown", "invalid_run"
+    elif case.get("run_id"):
+        kind, basis, linked = "simulation", "event_id", True
+    elif actor:
+        kind, basis, linked = "simulation", "runner_action", True
+    elif not run.get("target"):
+        kind, basis = "unknown", "time_only"
+    elif not exp:
+        kind, basis = "unknown", "unexpected_rule"
+    else:
+        kind, basis, linked = "simulation", "unique_target" if run.get("target_unique") else "target_window", True
+
+    verdict = "unverified"
+    if kind == "simulation":
+        verdict = "test" if run.get("malicious") else "benign_test" if run.get("malicious") is False else "unverified"
+    elif kind == "sample":
+        verdict = "test"
+    elif (basis == "no_link" and not actor and not case.get("run_id") and not dry_run(case)
+          and not case.get("decided_by_assistant") and str(case.get("approver", "")).startswith(("cli:", "slack:"))
+          and case.get("status") in {"DISMISSED", "RESTORED"}):
+        # Dismissing a case alone is not an explicit confirmation of benign activity.
+        verdict = {"true_positive": "threat", "false_positive": "false_alarm",
+                   "benign": "benign"}.get(case.get("verdict"), "unverified")
+    return {"kind": kind, "basis": basis, "verdict": verdict,
+            "scenario": run.get("scenario") if linked else None, "run_id": run["run_id"] if linked else None,
+            "runner_decision": bool(actor)}
+
+
+def case_review(case: dict, label: str | None, runs: list[dict]) -> dict:
     """Export only review metadata. Never copy event payloads, resource IDs or response parameters."""
     origin = case.get("origin") or {}
     return {"case_id": case["case_id"], "source": case["source"], "rule_id": case["rule_id"],
-            "trace": trace(case, dry_run(case)),
+            "trace": trace(case, dry_run(case)), "attribution": attribution(case, runs),
             "status": case["status"], "label": label, "severity": case.get("severity"),
             "requested": origin.get("requested_plan"), "effective": plan_of(case),
             "evidence_digest": bool((origin.get("evidence") or {}).get("sha256")),
@@ -525,6 +567,8 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
             continue
         run, exp = attribute(case, runs)
         if not run or run.get("canary") or run.get("observation_error"):
+            continue
+        if attribution(case, runs)["kind"] != "simulation":
             continue
         expected = (exp or {}).get("expected_plan")
         actual = plan_of(case)
@@ -650,6 +694,7 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
         a, b = parse_iso(d.get("commit_time")), parse_iso(d.get("deployed_at"))
         if a and b and deployment_outcome(d) == "deployed":
             lead.append((b - a).total_seconds())
+    reviews = [case_review(c, cls["labels"].get(c["case_id"]), runs) for c in cases]
     return {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "scope": {"rules_releases": sorted({r["rules_release"] for r in runs if r.get("rules_release")}),
@@ -675,7 +720,9 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
                                                     if c.get("evidence_seconds") is not None]),
         "time_to_restore_s": summary([c["restore_seconds"] for c in live if c.get("restore_seconds") is not None]),
         "rule_quality": cls["rules"],
-        "case_review": [case_review(c, cls["labels"].get(c["case_id"])) for c in cases],
+        "case_review": reviews,
+        "origins": {k: sum(r["attribution"]["kind"] == k for r in reviews)
+                    for k in ("sample", "simulation", "unknown")},
         "decision_quality": decision_quality(measured_cases, runs, cls["labels"]),
         "detection_quality": detection_quality(runs, rules_meta),
         "pipeline_canary": cls["canary"],
@@ -781,6 +828,9 @@ def render_markdown(m: dict) -> str:
          f"- Trạng thái (mọi case): {json.dumps(n['by_status'])}", "",
          "## Độ trễ phát hiện (Detection latency per source)", "",
          "| Nguồn | alert → case | bắt đầu mô phỏng → case |", "|---|---|---|"]
+    if origins := m.get("origins"):
+        L[1:1] = ["", f"Nguồn cảnh báo mở case · {origins['sample']} mẫu thử · {origins['simulation']} liên kết mô phỏng"
+                  f" · {origins['unknown']} chưa xác minh. Chưa xác minh không đồng nghĩa với tấn công."]
     lat = m["detection_latency_by_source_s"]
     for s in sorted(set(lat["alert_to_case"]) | set(lat["run_start_to_case"])):
         L.append(f"| {s} | {_fmt(lat['alert_to_case'].get(s))} | {_fmt(lat['run_start_to_case'].get(s))} |")

@@ -77,10 +77,22 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
  #decisions .filters,footer{padding:12px}#query{flex-basis:100%}select{min-width:0;flex:1}
  section{padding:12px}.scroll table:not(#reviews){min-width:630px}
 }
+.sample{background:#f0e9ff;color:#6840a3}.simulation{background:#e4f1ff;color:#19558a}
+.origin{border-left:3px solid var(--accent);background:#edf7f4;padding:10px;margin-bottom:12px}
+.origin p:last-child{margin:0}.diagram,.steps{display:grid;gap:12px;margin:14px 0;padding:0}
+.diagram{grid-template-columns:repeat(2,minmax(0,1fr))}.wide{grid-column:1/-1}
+.diagram div,.steps li{padding:14px;border-radius:10px;background:#edf4f8;text-align:center;list-style:none}
+.diagram .wide{background:#e3f4ef;color:#08584c}.diagram .wide:before{content:"↓";display:block}
+.steps{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}.steps strong{color:var(--accent)}
+#origin{max-width:205px}em{display:inline-block}
+@media(max-width:780px){nav{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+ #decisions .filters{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+ #query,#origin{grid-column:1/-1;width:100%;max-width:none}#decisions select{width:100%}
+ .diagram div{padding:10px 6px}.incident{font-size:14px}}
 </style>
 <header><div class="bar"><div class="brand">
 <svg viewBox="0 0 36 40" aria-hidden="true"><path fill="#0b655c" d="M18 1 34 7V18Q33 31 18 39Q3 31 2 18V7Z"/><path d="M7 20h6l4-9 4 16 3-7h5" fill="none" stroke="white" stroke-width="2.4" stroke-linejoin="round"/></svg>SIEM / SOAR</div>
-<nav aria-label="Chức năng"><button data-view="incidents" aria-pressed="true">Sự cố</button><button data-view="analysis">Đánh giá</button><button data-view="rules">Luật phát hiện</button></nav>
+<nav aria-label="Chức năng"><button data-view="incidents" aria-pressed="true">Sự cố</button><button data-view="analysis">Đánh giá</button><button data-view="rules">Luật phát hiện</button><button data-view="architecture">Kiến trúc</button></nav>
 <output id="fresh">$mode_label</output></div></header>
 <dialog id="detail" aria-labelledby="caseName"><div class="top"><b id="caseName"></b><form method="dialog"><button>Đóng</button></form></div><div id="history"></div></dialog>
 <main>
@@ -95,6 +107,13 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <section id="decisions">
 <div class="filters">
 <input type="search" id="query" placeholder="Tìm tên sự cố, mã hoặc nguồn…" aria-label="Tìm sự cố">
+<select id="origin" aria-label="Nguồn gốc hoặc kết luận">
+<option value="">Mọi nguồn gốc</option><optgroup label="Nguồn gốc">
+<option value="lab">Thực nghiệm</option><option value="sample">Mẫu thử ($samples)</option>
+<option value="simulation">Gắn với mô phỏng ($simulated)</option>
+<option value="unknown">Chưa xác minh ($unknown)</option></optgroup>
+<optgroup label="Kết luận"><option value="threat">Đã xác nhận đe dọa</option><option value="benign">Đã xác nhận lành tính</option>
+<option value="false_alarm">Đã xác nhận báo sai</option><option value="unverified">Chưa có kết luận</option></optgroup></select>
 <select id="state" aria-label="Trạng thái"><option value="">Mọi trạng thái</option></select>
 <select id="grade" aria-label="Kết quả đánh giá"><option value="">Mọi đánh giá</option><option value="bad">Đề xuất sai</option><option value="ok">Đề xuất đúng</option><option value="na">Chưa chấm</option></select>
 </div>
@@ -110,6 +129,8 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <article>Thiếu kỳ vọng<strong>$missing</strong><small>Chưa thể chấm đề xuất</small></article>
 </div>
 <section><h2>Phạm vi đánh giá</h2>
+<p><b>$samples mẫu thử · $simulated gắn với mô phỏng · $unknown chưa xác minh nguồn gốc</b></p>
+<p>Không tìm thấy lượt thử phù hợp chưa đủ để kết luận đây là đe dọa. Nhãn mô phỏng có thể dựa trên đối chiếu gián tiếp. Chọn sự cố để xem căn cứ.</p>
 <p>$runs lượt thử · $measured trong $total sự cố được phân tích. Đã loại $excluded sự cố mẫu, thử luồng hoặc lượt lỗi.</p>
 <details><summary>Cách đọc kết quả</summary>
 <p>Chỉ chấm khi có phương án kỳ vọng ghi trước. Đích có thể khớp do cách ghép sự cố với lượt thử. Có $wrong trường hợp đúng phương án nhưng sai đích. Dấu — nghĩa là chưa đủ dữ liệu.</p>
@@ -133,11 +154,27 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <section id="noise"><details><summary>Báo động giả theo phiên bản luật</summary>
 <p>Mỗi luật tính tối đa một lần trong một lượt lành tính đã quan sát. Số sau dấu × là số lượt phát cảnh báo. So sánh cùng kịch bản trước khi chỉnh luật.</p>
 <div class="scroll"><table><thead><tr><th>Kịch bản</th><th>Bản ghi nhận</th><th>Lượt</th><th>Luật báo sai</th><th>Luật đúng kỳ vọng</th></tr></thead><tbody>$cohorts</tbody></table></div></details></section>
-</div></main>
+</div><div id="architecture" class="view" hidden>
+<section><h2>Từ cảnh báo đến quyết định</h2>
+<p>Sơ đồ luồng xử lý · Trạng thái dịch vụ AWS không được giám sát tại đây.</p>
+<div class="diagram">
+<div><b>GuardDuty</b><small>Cảnh báo AWS</small></div>
+<div><b>Wazuh + Suricata</b><small>Máy chủ và mạng · chỉ chuyển luật active</small></div>
+<div class="wide"><b>EventBridge → Lambda</b><small>Chuẩn hóa · loại bản gửi trùng · gộp cảnh báo liên quan</small></div>
+<div class="wide"><b>Step Functions</b><small>Kiểm tra phạm vi tài nguyên · đề xuất phương án · thông báo qua Slack và SNS</small></div>
+<div><b>Chỉ xem xét</b><small>Ghi nhận hoặc bỏ qua. Không can thiệp tài nguyên.</small></div>
+<div><b>Cần phê duyệt</b><small>Slack hoặc CLI → kiểm tra lại → lưu trạng thái → ngăn chặn → duyệt khôi phục → xác minh</small></div>
+</div>
+<p>Luật shadow dừng ở SIEM. DynamoDB lưu sự cố và nhật ký. S3 lưu bằng chứng. Dashboard chỉ đọc dữ liệu.</p>
+</section>
+<section><h2>Các bước đã ghi nhận</h2>
+<ol class="steps">$flow</ol>
+<p>Đếm mỗi sự cố một lần tại từng bước có nhật ký, gồm mô phỏng, trừ mẫu thử và chạy thử không tác động tài nguyên. Các nhánh có thể kết thúc sớm nên không dùng tỷ lệ giữa hai bước để chấm độ chính xác.</p>
+</section></div></main>
 <script>
 const el=id=>document.getElementById(id), all=selector=>document.querySelectorAll(selector);
 let view='incidents', group='all', layer='siem', page=1;
-const size=6, titles={incidents:'Danh sách sự cố',analysis:'Đánh giá phản ứng',rules:'Luật phát hiện'};
+const size=6, titles={incidents:'Danh sách sự cố',analysis:'Đánh giá phản ứng',rules:'Luật phát hiện',architecture:'Kiến trúc và luồng xử lý'};
 function choose(attr,key){
  for(const b of all('button[data-'+attr+']'))b.setAttribute('aria-pressed',String(b.dataset[attr]===key));
 }
@@ -161,11 +198,14 @@ function review(reset=true){
  if(reset)page=1;
  choose('group',group);
  const query=el('query').value.trim().toLowerCase(), grade=el('grade').value, state=el('state').value;
+ const origin=el('origin').value;
  const rows=Array.from(el('reviewsBody').rows);
  const hits=rows.filter(row=>{
   row.hidden=true;
   const d=row.dataset;
-  return (!state||d.state===state)&&(!grade||d.grade===grade)&&(group==='all'||d.group===group)
+  const matches=!origin || d.origin===origin || d.verdict===origin ||
+    (origin==='lab' && ['sample','simulation'].includes(d.origin));
+  return matches && (!state||d.state===state)&&(!grade||d.grade===grade)&&(group==='all'||d.group===group)
    && (row.querySelector('button').dataset.id+' '+row.textContent).toLowerCase().includes(query);
  });
  const last=Math.max(1,Math.ceil(hits.length/size));
@@ -198,11 +238,11 @@ function bind(){
   };
  }
  for(const [id,label] of states)el('state').add(new Option(label,id));
- el('query').oninput=el('grade').onchange=()=>review();
+ el('origin').onchange=el('query').oninput=el('grade').onchange=()=>review();
  el('state').onchange=()=>{group='all';review()};
  el('prev').onclick=()=>{page--;review(false)};
  el('next').onclick=()=>{page++;review(false)};
- el('clear').onclick=()=>{group='all';for(const id of ['state','query','grade'])el(id).value='';review()};
+ el('clear').onclick=()=>{group='all';for(const id of ['state','query','grade','origin'])el(id).value='';review()};
 }
 bind();openView(view);review();show(layer);
 async function refresh(){
@@ -212,7 +252,7 @@ async function refresh(){
   if(!response.ok)throw Error();
   const doc=new DOMParser().parseFromString(await response.text(),'text/html');
   if(el('detail').open||document.hidden)return;
-  const values=['state','query','grade','find'].map(id=>[id,el(id).value]);
+  const values=['state','query','grade','find','origin'].map(id=>[id,el(id).value]);
   const focus=document.activeElement.id, opened=Array.from(all('main details'),d=>d.open);
   for(const part of ['header','main'])document.querySelector(part).replaceWith(doc.querySelector(part));
   bind();
