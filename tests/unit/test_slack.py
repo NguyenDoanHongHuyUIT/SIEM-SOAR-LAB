@@ -132,6 +132,38 @@ def test_approval_card_quotes_aws_recommendation_and_medium_states_it():
     assert plain[0]["text"]["text"] == "Approve containment" and "stop" in plain[1]["text"]["text"]
 
 
+def test_review_shows_only_opening_observations_and_gate_specific_effects():
+    from siemsoar.explanation import decision_record
+    from siemsoar.notifier import approval_email
+
+    case = {**CASE, "alert_count": 2, "extra": {"api_call": "ListBuckets", "remote_ip": "192.0.2.1",
+            "user_agent": "private browser", "url": "private url", "access_key_id": "private key"},
+            "response_plan": {"type": "iam_key_disable"}}
+    blocks = slack.card_blocks(case, "approval")
+    review = blocks[2]["text"]
+    assert review["type"] == "plain_text" and review["text"] in approval_email(case, "approval")
+    assert all(word in review["text"] for word in ("ListBuckets", "192.0.2.1", "merged", "Disable"))
+    assert "private" not in review["text"]
+    assert decision_record(case, [])["opening_observations"] == {"API": "ListBuckets", "Remote IP": "192.0.2.1"}
+    assert "rotates the key" in approval_email(case, "restore")
+    assert "rotates the key" in _text(slack.card_blocks(case, "restore"))
+    assert "Simulation only" in approval_email({**case, "dry_run": True}, "approval")
+    for gate in ("approval", "restore"):
+        buttons = _buttons(slack.card_blocks({**CASE, "dry_run": True}, gate))
+        assert buttons[0]["confirm"]["text"]["text"].startswith("Simulate")
+
+
+def test_review_bounds_untrusted_fields_and_retains_zero_values():
+    from siemsoar.explanation import decision_context
+
+    case = {**CASE, "source": "wazuh", "extra": {"file_path": "/etc/x\n" + "x" * 4000, "user": "alice"}}
+    text = decision_context(case)
+    assert "Account: alice" in text and "/etc/x\n" not in text and len(text) < 3000
+    network = {**CASE, "source": "suricata", "extra": {"dest_port": 0, "signature_id": 123, "user": "private"}}
+    text = decision_context(network)
+    assert "Destination port: 0" in text and "Signature: 123" in text and "private" not in text
+
+
 def test_old_cases_with_a_numeric_severity_still_render():
     old = {"case_id": "C-OLD", "title": "T", "source": "guardduty", "rule_id": "r", "severity": 89.9, "severity_label": "critical",
            "risk_score": 77, "resource": {"type": "ec2_instance", "id": "i-1"}, "response_plan": {"type": "ec2_isolate"}}

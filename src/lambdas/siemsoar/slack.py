@@ -79,9 +79,9 @@ def card_blocks(case: dict, gate: str) -> list[dict]:
         {"type": "header", "text": {"type": "plain_text", "text": f"{case['title']}"[:150]}},
         {"type": "section", "text": {"type": "mrkdwn", "text": f"*Case* `{cid}`\n{_facts(case)}"}},
     ]
-    blocks.append({"type": "section", "text": {"type": "plain_text", "text": decision_context(case)}})
+    blocks.append({"type": "section", "text": {"type": "plain_text", "text": decision_context(case, gate)}})
     if case.get("description"):
-        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": case["description"][:280]}]})
+        blocks.append({"type": "context", "elements": [{"type": "plain_text", "text": case["description"][:280]}]})
     if gate == "approval" and case.get("recommendation"):  # AWS's per-level text, verbatim (policy guardduty.levels)
         blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": (
             f"*AWS recommendation ({case.get('severity')}):*\n> {case['recommendation']}")}})
@@ -104,6 +104,10 @@ def card_blocks(case: dict, gate: str) -> list[dict]:
         actions = [_button("Restore: threat remediated", f"{cid}|restore|restore_tp", "decide_restore_tp", "primary",
                            "Restore original access after remediation?"),
                    _button("Restore: false positive", f"{cid}|restore|restore_fp", "decide_restore_fp")]
+    if case.get("dry_run"):
+        for action in actions:
+            if "confirm" in action:
+                action["confirm"]["text"]["text"] = "Simulate this decision without changing AWS resources?"
     blocks.append({"type": "actions", "block_id": f"{gate}:{cid}", "elements": actions})
     return blocks
 
