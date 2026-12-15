@@ -101,7 +101,7 @@ Chế độ `--offline cases.json runs.json` cũng xuất HTML. Trang chạy t�
 - Chọn **Cảnh báo SIEM** hoặc **Case SOAR** để xem riêng hai tầng. Tìm mã luật để so sánh trên cùng bộ lọc.
   F1 tính từ số đếm gốc theo công thức `2TP / (2TP + FP + FN)`. Nếu Precision hoặc Recall chưa đo được thì F1
   để trống. Tầng case cộng báo sai do người duyệt và vi phạm shadow vào FP. Tầng SIEM cần lượt lành tính khi luật đã triển khai.
-- Trong **Đối chiếu quyết định**, lọc **Sai** để tìm đề xuất sai phương án hoặc sai đích.
+- Trong **Sự cố**, lọc **Đề xuất sai** để tìm đề xuất sai phương án hoặc sai đích.
   Chọn **Chưa chấm** để xem lý do. So sánh yêu cầu ban đầu, phương án sau kiểm tra phạm vi và kỳ vọng đã ghi trước.
   Các bộ lọc chỉ tác động tới bảng tương ứng. Số liệu tổng quan luôn giữ nguyên phạm vi báo cáo.
 - Dùng `python -m tools.soarctl explain <case_id> --verify-bucket <bucket>` để đối chiếu bằng chứng thực tế.
@@ -129,7 +129,7 @@ Bộ lọc thời gian chỉ giới hạn phân tích sau khi đọc. Việc qu�
 đang ghi có thể xuất hiện ở lần cập nhật tiếp theo. Nếu mất kết nối, trang giữ dữ liệu cũ và báo lỗi.
 Bản HTML ngoại tuyến không truy vấn AWS.
 
-- **Đối chiếu quyết định** cho phép lọc theo trạng thái và mở **Xem diễn biến**. Bảng ghi riêng yêu cầu ban đầu,
+- **Sự cố** cho phép lọc theo trạng thái. Chọn một dòng để xem diễn biến và mở **Nhật ký**. Bảng ghi riêng yêu cầu ban đầu,
   phương án sau kiểm tra phạm vi, kỳ vọng và kết quả so sánh đích. Số phương án khớp chưa đảm bảo tài nguyên đích khớp.
   Lịch sử hiển thị hành động, thời điểm, loại tác nhân và kênh. Dùng `soarctl explain` khi cần định danh trong hồ sơ gốc.
   Không dùng chính sách hiện tại để suy đoán lý do bị thiếu trong hồ sơ cũ.
@@ -138,3 +138,11 @@ Bản HTML ngoại tuyến không truy vấn AWS.
 - **Báo động giả** nhóm lượt lành tính theo kịch bản và phiên bản được lưu trên lượt thử. Đếm tối đa một lần mỗi luật
   trong một lượt, tách cảnh báo ngoại lệ đúng kỳ vọng. Đối chiếu số lượt thử và trạng thái triển khai trước khi sửa luật.
   Phiên bản do runner đọc từ S3 có thể khác bản trên máy nếu lần cài đặt bị bỏ qua. Lệnh `soarctl feedback` bỏ qua case mẫu.
+
+
+### Đọc nhanh
+
+- **Sự cố** ưu tiên các hồ sơ đang xử lý. Chọn thẻ tổng hợp để lọc, mở từng dòng để xem đề xuất và bằng chứng.
+  Nhóm lỗi và hết hạn gồm cả sự cố cũ. Thời gian trên danh sách dùng giờ Việt Nam, nhật ký giữ mốc thời gian gốc.
+- **Đánh giá** hiển thị độ chính xác, thời gian xử lý và kết quả khôi phục.
+- **Luật phát hiện** cho phép chuyển giữa SIEM và SOAR. Mở mục báo động giả để so sánh theo phiên bản luật.

@@ -61,3 +61,16 @@ def test_initial_policy_with_synthetic_alerts(event, expected, params):
     assert alert["response_plan"]["type"] == expected
     assert alert["response_plan"].get("params", {}) == params
     assert alert["plan_basis"]
+
+
+def test_compact_views_keep_all_cases_and_escape_unknown_rules():
+    states = ["NEW", "NOTIFIED", "FAILED", "EXPIRED", "ACKNOWLEDGED", "DISMISSED", "RESTORED"]
+    cases = [{"case_id": f"C-{i}", "source": "guardduty", "rule_id": "<unknown>",
+              "status": state, "sample": True} for i, state in enumerate(states)]
+    html = render_dashboard(ev.compute_metrics(cases, []), live=True)
+    assert html.count('class="incident"') == len(cases)
+    assert 'Đang xử lý<strong>2' in html
+    assert 'Lỗi / hết hạn<strong>2' in html
+    assert 'Đã đóng<strong>3' in html
+    assert 'id="analysis" class="view" hidden' in html and 'id="rules" class="view" hidden' in html
+    assert '<unknown>' not in html and '&lt;unknown&gt;' in html
