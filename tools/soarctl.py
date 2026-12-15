@@ -21,6 +21,7 @@ import json
 import os
 import sys
 from collections import defaultdict
+from pathlib import Path
 
 SRC = os.path.join(os.path.dirname(__file__), "..", "src", "lambdas")
 if SRC not in sys.path:
@@ -116,6 +117,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="soarctl")
     ap.add_argument("--prefix", default=os.environ.get("NAME_PREFIX", "siemsoar"))
     sub = ap.add_subparsers(dest="cmd", required=True)
+    checkpoint = sub.add_parser("audit-checkpoint", help="save audit hashes to a new local file")
+    checkpoint.add_argument("path", type=Path)
+    verify = sub.add_parser("audit-verify", help="compare all audit rows with a pinned checkpoint")
+    verify.add_argument("path", type=Path)
+    verify.add_argument("--sha256", required=True, help="trusted digest printed at checkpoint creation")
     ls = sub.add_parser("list")
     ls.add_argument("--status")
     sh = sub.add_parser("show")
@@ -153,6 +159,20 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     store = CaseStore()
+    if args.cmd in {"audit-checkpoint", "audit-verify"}:
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        from tools import audit_checkpoint
+        try:
+            if args.cmd == "audit-checkpoint":
+                report = audit_checkpoint.create(store.table, args.path)
+            else:
+                report = audit_checkpoint.verify(store.table, args.path, args.sha256)
+        except (OSError, ValueError, KeyError, BotoCoreError, ClientError) as err:
+            print(f"audit check failed: {err}", file=sys.stderr)
+            return 1
+        print(json.dumps(report, indent=2))
+        return 2 if report.get("identical") is False else 0
     if args.cmd == "list":
         for c in sorted(store.list_cases(args.status), key=lambda c: c["created_at"]):
             print(f"{c['case_id']}  {c['status']:<10} {c['source']:<9} {c['rule_id'][:38]:<38} "
