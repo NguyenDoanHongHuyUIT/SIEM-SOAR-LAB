@@ -492,6 +492,43 @@ def plan_of(case: dict) -> str:
     return (case.get("response_plan") or {}).get("type") or UNKNOWN_PLAN
 
 
+def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
+    """One proposal per notified case. Expectations must have been recorded before the run."""
+    rows = []
+    for case in cases:
+        cid = case["case_id"]
+        if labels.get(cid) not in {"tp", "fp"} or dry_run(case) or not case.get("notified_at"):
+            continue
+        run, exp = attribute(case, runs)
+        if not run or run.get("canary") or run.get("observation_error"):
+            continue
+        expected = (exp or {}).get("expected_plan")
+        actual = plan_of(case)
+        params = (case.get("response_plan") or {}).get("params") or {}
+        target = None
+        if actual == "ec2_isolate":
+            target = params.get("instance_id")
+        elif actual == "iam_key_disable" and params.get("user_name") and params.get("access_key_id"):
+            target = f"{params['user_name']}/{params['access_key_id']}"
+        target_ok = target == run["target"] if target and run.get("target") else None
+        correct = None
+        if expected is not None and actual != UNKNOWN_PLAN:
+            if expected != actual:
+                correct = False
+            else:
+                correct = True if expected == "none" else target_ok
+        rows.append({"case_id": cid, "run_id": run["run_id"], "expected_plan": expected, "proposed_plan": actual,
+                     "target_matches": target_ok, "correct": correct})
+    scored = [row for row in rows if row["correct"] is not None]
+    matches = sum(row["correct"] for row in scored)
+    return {"cases": rows, "scored": len(scored), "correct": matches,
+            "missing_expectation": sum(row["expected_plan"] is None for row in rows),
+            "accuracy_ci95": clopper_pearson(matches, len(scored)),
+            "accuracy": round(matches / len(scored), 3) if scored else None,
+            "target_checked": sum(row["target_matches"] is not None for row in rows),
+            "target_matches": sum(row["target_matches"] is True for row in rows)}
+
+
 def dry_run(case: dict) -> bool:
     """True when the case's response ran in dry-run: nothing changed in AWS, yet verify reports the containment as
     done (contain._verify accepts dry). Read from `dry_run` on the case when it has one; otherwise from its audit
@@ -603,6 +640,7 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
                                                     if c.get("evidence_seconds") is not None]),
         "time_to_restore_s": summary([c["restore_seconds"] for c in live if c.get("restore_seconds") is not None]),
         "rule_quality": cls["rules"],
+        "decision_quality": decision_quality(measured_cases, runs, cls["labels"]),
         "detection_quality": detection_quality(runs, rules_meta),
         "pipeline_canary": cls["canary"],
         "attack_coverage": attack_coverage(rules_meta, runs, cls["labels"], cases),
@@ -710,6 +748,22 @@ def render_markdown(m: dict) -> str:
     lat = m["detection_latency_by_source_s"]
     for s in sorted(set(lat["alert_to_case"]) | set(lat["run_start_to_case"])):
         L.append(f"| {s} | {_fmt(lat['alert_to_case'].get(s))} | {_fmt(lat['run_start_to_case'].get(s))} |")
+    if decisions := m.get("decision_quality"):
+        scored = decisions["scored"]
+        score = "chưa đủ dữ liệu"
+        if scored:
+            lower, upper = decisions["accuracy_ci95"]
+            score = f"{decisions['correct']}/{scored} ({decisions['accuracy']:.1%}), khoảng tin cậy 95% [{lower:.1%}–{upper:.1%}]"
+        unchecked = len(decisions["cases"]) - scored
+        L += ["", "## Đối chiếu đề xuất phản ứng SOAR", "",
+              f"- Đúng phương án và đích theo kỳ vọng ghi trước khi chạy: {score}.",
+              f"- Có {unchecked} case chưa chấm được, trong đó {decisions['missing_expectation']} case thiếu "
+              "phương án kỳ vọng trong bản ghi lượt chạy.",
+              f"- Đích trong tham số đề xuất khớp mục tiêu của lượt chạy: {decisions['target_matches']}"
+              f"/{decisions['target_checked']}." if decisions["target_checked"] else "- Chưa có đích để đối chiếu.",
+              "- Chỉ xét case đã đến bước thông báo và ghép được với lượt chạy. Phép ghép có thể dùng chính mã tài nguyên, "
+              "nên tỷ lệ khớp đích chỉ đo tính nhất quán trong nhóm này.",
+              "- Chi tiết theo case trong `decision_quality.cases` của metrics.json. Giá trị null là chưa xác định."]
     ex = m.get("response_exclusions") or {}
     L += ["", "## Thời gian phản ứng", "",
           f"- Time to containment (từ lúc duyệt đến khi xác minh): {_fmt(m['time_to_containment_s'])}",

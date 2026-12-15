@@ -113,6 +113,9 @@ def _validate_common(s: object, filename: str) -> dict:
         _need(all(isinstance(item.get(k, d), bool) for k, d in (("case", True), ("optional", False),
                                                                   ("siem_alert", True), ("false_positive", False))),
               filename, "expectation case/optional/siem_alert/false_positive values must be booleans")
+        if "expected_plan" in item:
+            _need(item.get("case", True) and item["expected_plan"] in ("ec2_isolate", "iam_key_disable", "none"),
+                  filename, "expected_plan requires a case and a supported response")
         # `false_positive: true` = "this benign activity is known to trigger the rule": it documents the rule's limit;
         # the evaluation still counts every such alert/case as a false positive
         _need(not (item.get("false_positive") and s.get("malicious")), filename,

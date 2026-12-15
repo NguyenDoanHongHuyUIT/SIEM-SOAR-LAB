@@ -10,6 +10,22 @@ python -m simulation.runner run-all --repeat 5         # lặp để có phân b
 python -m evaluation.evaluate --days 30      # giờ lab, chi phí, baseline lấy từ CloudTrail/GuardDuty/Cost Explorer/Pricing API
 ```
 
+## Độ chính xác của đề xuất phản ứng
+
+Trước phiên lab, khai báo `expected_plan` trong từng mục `expect` có `case: true`. Đây là lựa chọn của lab.
+Với bốn kịch bản tạo hoặc kích hoạt lại tài khoản trên máy workload, lab kỳ vọng đề xuất cách ly chính máy đó
+(`ec2_isolate`). Với kịch bản CloudTrail dùng khóa của người dùng mô phỏng, lab kỳ vọng vô hiệu hóa đúng khóa
+(`iam_key_disable`). Dùng `none` khi kỳ vọng chỉ thông báo. Runner lưu kỳ vọng cùng lượt chạy.
+
+`decision_quality` chấm mỗi case một lần khi đã đến trạng thái NOTIFIED và được gán nhãn TP hoặc FP theo lượt chạy.
+Loại lượt lỗi quan sát, canary, mẫu, dry-run và bài thử độ bền. Sai loại phương án tính là sai. Nếu đúng loại
+và có hành động, tham số phải khớp ID máy hoặc cặp người dùng và khóa IAM của lượt chạy. Thiếu dữ liệu cần thiết
+thì để trống kết quả. Mẫu số chỉ gồm các case chấm được. Kết quả phản ánh đề xuất của hệ thống trước phê duyệt.
+
+Với dữ liệu cũ thiếu `expected_plan`, chỉ đối chiếu tham số đích khi có thể. Vì phép ghép theo cửa sổ thời gian
+có thể đã dùng mã tài nguyên, tỷ lệ khớp đích chỉ đo tính nhất quán trong tập case ghép được. Các case ngoài tập
+này và sự cố bị bỏ sót cần xem thêm ở bảng chất lượng rule.
+
 ## Chỉ số ↔ hiện thực (Bảng 4)
 | Chỉ số | Cách tính | Nguồn dữ liệu |
 |---|---|---|

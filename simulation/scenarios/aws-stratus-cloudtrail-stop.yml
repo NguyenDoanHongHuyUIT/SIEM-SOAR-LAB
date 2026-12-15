@@ -8,7 +8,7 @@ documented_detection:     # Stratus' own page names the GuardDuty finding this t
   finding_type: 'Stealth:IAMUser/CloudTrailLoggingDisabled'
   url: https://stratus-red-team.cloud/attack-techniques/AWS/aws.defense-evasion.cloudtrail-stop/
 expect:
-  - {source: guardduty, rule_id: 'Stealth:IAMUser/CloudTrailLoggingDisabled', case: true}
+  - {source: guardduty, rule_id: 'Stealth:IAMUser/CloudTrailLoggingDisabled', case: true, expected_plan: iam_key_disable}
 settle_seconds: 1800      # how long the runner waits for its live verdict (it stops as soon as the case exists).
                           # Not a cut-off for the evaluation: the run's target is a key created for this run only,
                           # so a later finding naming it is still this run's detection (catalog.case_in_run).
