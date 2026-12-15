@@ -105,7 +105,7 @@ Chế độ `--offline cases.json runs.json` cũng xuất HTML. Trang chạy t�
   Chọn **Chưa chấm** để xem lý do. So sánh yêu cầu ban đầu, phương án sau kiểm tra phạm vi và kỳ vọng đã ghi trước.
   Các bộ lọc chỉ tác động tới bảng tương ứng. Số liệu tổng quan luôn giữ nguyên phạm vi báo cáo.
 - Dùng `python -m tools.soarctl explain <case_id> --verify-bucket <bucket>` để đối chiếu bằng chứng thực tế.
-  Dashboard chỉ báo có mã băm. Việc xác minh cần đọc đúng phiên bản bằng chứng từ S3.
+  Có mã băm khác với đã kiểm tra đúng phiên bản bằng chứng.
 - Sáu tình huống GuardDuty tổng hợp trong `tests/unit/test_dashboard.py` kiểm tra chính sách ban đầu và tham số đích.
   Chúng không chạy hành động trên AWS và không đóng góp vào điểm chính xác thực nghiệm.
 
@@ -140,6 +140,21 @@ Bản HTML ngoại tuyến không truy vấn AWS.
   Phiên bản do runner đọc từ S3 có thể khác bản trên máy nếu lần cài đặt bị bỏ qua. Lệnh `soarctl feedback` bỏ qua case mẫu.
 
 
+### Đối chiếu dữ liệu
+
+Tab **Vận hành** kiểm tra từng dịch vụ AWS riêng, lưu kết quả 120 giây. Trạng thái EC2 không xác minh tiến trình
+Wazuh hay Suricata. Nhật ký, danh sách và chi tiết dùng cùng bản ghi, giữ nguyên mã hành động và tiêu đề.
+Không xuất toàn bộ payload, định danh người duyệt hay tham số hành động. Tiêu đề có thể chứa tên máy hoặc mã
+tài nguyên. Giữ báo cáo trong phạm vi nội bộ.
+
+Đặt biến môi trường `EVIDENCE_BUCKET` khi chạy `evaluation.live` hoặc `evaluation.evaluate` trực tuyến để đọc thêm bằng chứng S3 của cảnh báo mở hồ sơ.
+Cần quyền đọc đối tượng và phiên bản tương ứng, có thể phát sinh phí. Bộ nhớ đệm giữ tối đa 512 kết quả theo khóa,
+phiên bản, SHA-256 và nguồn trong tiến trình. Khởi động lại để đọc lại bản không ghim phiên bản. Nếu có mã băm,
+phải khớp trước khi dùng tiêu đề. So khớp ID sự kiện và luật trước khi hiển thị. Khi tiêu đề khác, giữ cả hai.
+Nếu không thể đối chiếu, trang dùng `case.title` hoặc hiển thị rõ `rule_id`. Bản không ghim phiên bản chỉ chứng minh
+giá trị đọc được khi truy vấn. Báo cáo không truy vấn lại từng cảnh báo gộp.
+Thống kê luật vẫn dùng quy tắc ghép thực nghiệm theo cửa sổ. Điểm đề xuất dùng điều kiện chặt hơn ở bảng dưới.
+
 ### Đọc nhanh
 
 - **Sự cố** ưu tiên các hồ sơ đang xử lý. Chọn thẻ tổng hợp để lọc, mở từng dòng để xem đề xuất và bằng chứng.
@@ -157,8 +172,8 @@ những sự cố chưa liên kết được với thử nghiệm. Không coi nh
 | Dữ kiện của cảnh báo mở hồ sơ | Cách hiển thị |
 |---|---|
 | GuardDuty cung cấp cờ mẫu | Mẫu thử, kể cả khi không tìm được lượt chạy |
-| Mã lượt thử hoặc tác nhân mô phỏng khớp duy nhất với một lượt hợp lệ | Gắn với mô phỏng. Tác nhân chỉ chứng minh ai xử lý |
-| Máy đích, cửa sổ thời gian và luật cùng khớp hoặc đích duy nhất khớp luật | Gắn với mô phỏng theo suy luận |
+| Mã lượt thử trực tiếp khớp duy nhất, nguồn và mã luật có đúng một kỳ vọng, không có xung đột đích hoặc tác nhân | Gắn với mô phỏng |
+| Trùng tác nhân xử lý, máy đích, cửa sổ và luật hoặc đích duy nhất khớp luật, thiếu mã lượt thử | Chưa xác minh |
 | Chỉ trùng thời gian, xung đột mã, nhiều lượt cùng khớp, thiếu dữ liệu hoặc lỗi quan sát | Chưa xác minh |
 
 Cách ghép trong báo cáo dựa trên các lượt được cung cấp trong phạm vi hiện tại. Không dùng nhãn của hồ sơ mở đầu

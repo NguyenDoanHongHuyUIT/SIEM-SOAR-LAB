@@ -52,27 +52,17 @@ def recovery(case, history, dry):
 def trace(case, dry):
     history = case.get("audit") or []
     origin = case.get("origin") or {}
-    note = case.get("plan_note") or ""
-    scope = None
-    if case.get("resource_exists") is False:
-        scope = "Không tìm thấy tài nguyên"
-    elif note.startswith("agent could not"):
-        scope = "Không xác định được duy nhất một EC2"
-    elif note.startswith("instance carries"):
-        scope = "Tài nguyên được bảo vệ"
-    elif note.startswith(("instance is not in zone", "IAM user ")):
-        scope = "Ngoài phạm vi cho phép"
-    elif note:
-        scope = "Có ghi chú kiểm tra phạm vi trong hồ sơ"
     timeline = []
     for event in history:
         detail = event.get("detail") or {}
         actor = str(event.get("actor") or "")
         role = ("Mô phỏng" if actor.startswith("sim:") else "Hệ thống" if actor == "system"
                 else "Có định danh" if actor else "Chưa rõ")
+        channels = [name for key, name in (("slack", "slack"), ("sns", "sns")) if detail.get(key) is True]
         timeline.append({"time": event.get("ts"), "action": event.get("action"), "role": role,
+                         "sent": channels if str(event.get("action")).startswith("notified:") else [],
                          "channel": detail.get("channel") if detail.get("channel") in ("slack", "cli") else None})
-    return {"timeline": timeline, "recovery": recovery(case, history, dry), "scope": scope,
+    return {"timeline": timeline, "recovery": recovery(case, history, dry), "resource_exists": case.get("resource_exists"),
             "basis": origin.get("basis"), "criticality": (case.get("enrichment") or {}).get("criticality"),
             "policy": origin.get("policy_sha256"), "revision": origin.get("rule_revision"),
             "alerts": case.get("alert_count", 1),
