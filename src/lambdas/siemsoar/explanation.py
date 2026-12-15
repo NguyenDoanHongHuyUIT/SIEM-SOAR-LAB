@@ -37,7 +37,44 @@ def origin_of(alert: dict, evidence: dict | None) -> dict:
             "severity_id": alert.get("severity_id"), "requested_plan": requested, "basis": basis, "evidence": evidence}
 
 
-def decision_context(case: dict) -> str:
+OBSERVATIONS = {
+    "guardduty": {"service_name": "Service", "api_call": "API", "remote_ip": "Remote IP",
+                  "finding_count": "Occurrences", "last_seen": "Last observed"},
+    "wazuh": {"user": "Account", "file_event": "File event", "file_path": "Path", "src_ip": "Source IP",
+              "agent_ip": "Agent IP"},
+    "suricata": {"signature_id": "Signature", "signature_confidence": "ET confidence",
+                 "src_ip": "Source IP", "src_port": "Source port", "dest_ip": "Destination IP",
+                 "dest_port": "Destination port", "proto": "Protocol"},
+}
+
+
+def observations(case: dict) -> dict:
+    """Only display selected scalar fields from the event that opened this case."""
+    extra = case.get("extra") or {}
+    fields = OBSERVATIONS.get(case.get("source"), {})
+    return {label: extra[key] for key, label in fields.items()
+            if isinstance(extra.get(key), (str, int, float)) and str(extra[key]).strip()}
+
+
+def response_impact(case: dict, gate: str) -> str:
+    plan = (case.get("response_plan") or {}).get("type")
+    if case.get("dry_run"):
+        return "Simulation only. Approval will not change the resource."
+    if plan == "ec2_isolate":
+        if gate == "restore":
+            restart = " Restart the instance stopped during containment." if case.get("instance_stopped") else ""
+            return "Restore the original network access and lift session restrictions." + restart
+        return ("Snapshot volumes, isolate network access and revoke role sessions where applicable. "
+                "Stopping the instance also discards in-memory data.")
+    if plan == "iam_key_disable":
+        if gate == "restore":
+            return ("Confirmed compromise rotates the key. False positive restores the previous key status. "
+                    "Both lift session restrictions.")
+        return "Disable the selected access key and revoke user sessions. Applications using them may lose access."
+    return "Review only. No containment action is proposed."
+
+
+def decision_context(case: dict, gate: str = "approval") -> str:
     """Plain text shared by Slack and email. Never include raw log data, task tokens or plan parameters."""
     origin = case.get("origin") or {}
     evidence = origin.get("evidence")
@@ -46,6 +83,15 @@ def decision_context(case: dict) -> str:
         mode += " | SAMPLE FINDING"
     lines = [f"{mode} | Opening event: {case.get('event_time') or 'unknown'}",
              origin.get("basis") or "Original policy rationale unavailable."]
+    lines.append(response_impact(case, gate))
+    observed = observations(case)
+    if observed:
+        lines.append("Opening alert observations")
+        for label, value in observed.items():
+            text = " ".join(str(value).split())
+            lines.append(f"{label}: {text if len(text) <= 110 else text[:109] + '…'}")
+    if case.get("alert_count", 1) > 1:
+        lines.append("Additional alerts were merged. Check the case history before deciding.")
     if case.get("plan_note"):
         lines.append(f"Scope check: {case['plan_note']}")
     via = (case.get("response_plan") or {}).get("resolved_via")
@@ -93,6 +139,7 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
     record["asset"] = {k: v for k, v in (case.get("enrichment") or {}).items()
                        if k in {"criticality", "zone", "state", "internet_exposed", "key_status"}}
     record["history"] = history
+    record["opening_observations"] = observations(case)
     recorded_alerts = 1 + sum(item["action"] == "alert_deduplicated" for item in history)
     record["alert_count_matches_history"] = recorded_alerts == case.get("alert_count", 1)
     return record
