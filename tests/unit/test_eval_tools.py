@@ -1386,6 +1386,7 @@ def test_feedback_stats_counts_analyst_decisions_on_closed_cases_only():
         {**rule, "status": "ACKNOWLEDGED", "approver": "slack:U1"},
     ]
     ignored = [
+        {**rule, "status": "DISMISSED", "approver": "slack:U1", "sample": True},
         {**rule, "status": "DISMISSED", "approver": "sim:ground-truth"},
         {**rule, "status": "RESTORED", "approver": "sim:robustness", "verdict": "false_positive"},
         {**rule, "status": "ISOLATED", "approver": "slack:U1"},

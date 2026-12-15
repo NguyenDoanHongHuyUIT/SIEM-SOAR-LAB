@@ -108,3 +108,33 @@ Chế độ `--offline cases.json runs.json` cũng xuất HTML. Trang chạy t�
   Dashboard chỉ báo có mã băm. Việc xác minh cần đọc đúng phiên bản bằng chứng từ S3.
 - Sáu tình huống GuardDuty tổng hợp trong `tests/unit/test_dashboard.py` kiểm tra chính sách ban đầu và tham số đích.
   Chúng không chạy hành động trên AWS và không đóng góp vào điểm chính xác thực nghiệm.
+
+## Dashboard vận hành trên máy cá nhân
+
+Chạy từ thư mục gốc của kho mã với môi trường Python của dự án và hồ sơ AWS có quyền đọc bảng DynamoDB của lab.
+
+```powershell
+$env:AWS_DEFAULT_REGION = "us-east-1"
+python -m evaluation.live
+```
+
+Mở http://127.0.0.1:8765/ trên cùng máy. Dùng `--port` để đổi cổng và `--since 2026-12-15T07:53:08Z` để giới hạn khoảng phân tích.
+Biến `CASES_TABLE` chọn bảng, mặc định là `siemsoar-cases`. Nhấn Ctrl+C tại cửa sổ chạy lệnh để dừng.
+Trang chỉ đọc, không cung cấp API phê duyệt hoặc khôi phục. Dịch vụ chỉ lắng nghe trên IPv4 loopback,
+không có bước đăng nhập riêng. Chỉ dùng trong phiên máy tin cậy và không chuyển tiếp cổng ra mạng.
+
+Khi tab đang hiển thị, trang cập nhật mỗi 30 giây và tạm dừng khi đang xem chi tiết. Mỗi lần hết bộ nhớ đệm
+25 giây, yêu cầu mới quét bảng DynamoDB theo trang. Việc này tiêu thụ dung lượng đọc và có thể phát sinh chi phí.
+Bộ lọc thời gian chỉ giới hạn phân tích sau khi đọc. Việc quét không phải ảnh chụp nguyên tử, vì vậy một thay đổi
+đang ghi có thể xuất hiện ở lần cập nhật tiếp theo. Nếu mất kết nối, trang giữ dữ liệu cũ và báo lỗi.
+Bản HTML ngoại tuyến không truy vấn AWS.
+
+- **Đối chiếu quyết định** cho phép lọc theo trạng thái và mở **Xem diễn biến**. Bảng ghi riêng yêu cầu ban đầu,
+  phương án sau kiểm tra phạm vi, kỳ vọng và kết quả so sánh đích. Số phương án khớp chưa đảm bảo tài nguyên đích khớp.
+  Lịch sử hiển thị hành động, thời điểm, loại tác nhân và kênh. Dùng `soarctl explain` khi cần định danh trong hồ sơ gốc.
+  Không dùng chính sách hiện tại để suy đoán lý do bị thiếu trong hồ sơ cũ.
+- **Kiểm chứng khôi phục** phân biệt xác minh tại lúc xử lý, nhật ký cũ có xác nhận và bằng chứng tắt chạy thử,
+  mô phỏng, xung đột, thiếu dữ liệu và chưa hoàn tất. Kết quả không chứng minh trạng thái tài nguyên hiện tại.
+- **Báo động giả** nhóm lượt lành tính theo kịch bản và phiên bản được lưu trên lượt thử. Đếm tối đa một lần mỗi luật
+  trong một lượt, tách cảnh báo ngoại lệ đúng kỳ vọng. Đối chiếu số lượt thử và trạng thái triển khai trước khi sửa luật.
+  Phiên bản do runner đọc từ S3 có thể khác bản trên máy nếu lần cài đặt bị bỏ qua. Lệnh `soarctl feedback` bỏ qua case mẫu.

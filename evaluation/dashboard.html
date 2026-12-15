@@ -1,7 +1,7 @@
 <!doctype html>
-<html lang="vi"><meta charset="utf-8">
+<html lang="vi" data-mode="$mode"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Đánh giá SIEM / SOAR</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f5f7;color:#142e40;font:15px/1.55 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
@@ -21,12 +21,19 @@ input,select,button{padding:10px 12px;color:inherit;background:white;border:1px 
 button{cursor:pointer}button[aria-pressed=true]{background:#12495b;color:white}.filters{margin:14px 0}.ok{color:#00695c}.bad{color:#ad3024}
 #reviews{min-width:850px;table-layout:fixed}#reviews th:first-child{width:24%}td{overflow-wrap:anywhere}
 @media print{nav,.filters{display:none}.scroll{overflow:visible}table,#reviews{font-size:10px;min-width:0}tr{break-inside:avoid}}
+summary{color:#007366;cursor:pointer}dialog{width:min(92vw,680px);border:0;border-radius:16px;padding:24px;color:#142e40}
+dialog::backdrop{background:#102e43aa}.trace{overflow-wrap:anywhere;font-weight:400}.trace li{padding:8px;border-left:3px solid #0a8273;margin:4px 0;background:#f3f8f8}
+#fresh{background:#d6f3ec;color:#084f48;padding:10px 4%;display:block;text-align:center}
+#fresh.error{background:#ffead6;color:#872d0a}.summary{display:flex;gap:18px;flex-wrap:wrap;padding:12px 0}
 </style>
 <header><div><div class="top"><span>SIEM / SOAR LAB</span> Báo cáo tạo lúc $generated</div>
 <h1>Chất lượng phát hiện và phản ứng</h1><p>Phạm vi · $since &nbsp; / &nbsp; $runs lượt thử</p>
-<nav><a href="#rules">Luật phát hiện</a><a href="#decisions">Đối chiếu quyết định</a><a href="#time">Thời gian phản ứng</a></nav>
+<nav><a href="#rules">Luật phát hiện</a><a href="#decisions">Đối chiếu quyết định</a><a href="#time">Thời gian phản ứng</a><a href="#recovery">Khôi phục</a><a href="#noise">Báo động giả</a></nav>
 </div></header>
+<output id="fresh">$mode_label</output>
+<dialog id="detail"><div class="top"><h2 id="caseName"></h2><form method="dialog"><button>Đóng</button></form></div><div id="history"></div></dialog>
 <main>
+<div class="summary"><b>Đã thông báo hoặc cô lập · $pending</b><b class="bad">Case lỗi · $failures</b><b>Phương án khớp · $matching / $plans</b><b>Sai đích khi đúng phương án · $wrong</b></div>
 <div class="grid">
 <article>Độ chính xác đề xuất<strong>$accuracy</strong><small>$correct đúng / $scored đã chấm</small><small>$certainty</small></article>
 <article>Case được phân tích<strong>$measured / $total</strong><small>Loại $excluded case mẫu, thử luồng hoặc lượt lỗi</small></article>
@@ -45,36 +52,75 @@ button{cursor:pointer}button[aria-pressed=true]{background:#12495b;color:white}.
 <section id="decisions"><h2>Đối chiếu quyết định</h2>
 <p>So sánh đề xuất sau kiểm tra phạm vi với kỳ vọng đã lưu trước lượt thử. Đích khớp có thể do cách ghép case theo tài nguyên. Mã băm chỉ cho biết có thông tin đối chiếu, chưa xác nhận nội dung bằng chứng.</p>
 <div class="filters"><input type="search" id="query" placeholder="Tìm case, nguồn, luật…" aria-label="Tìm case">
-<select id="grade" aria-label="Kết quả chấm"><option value="">Mọi kết quả</option><option value="bad">Sai</option><option value="ok">Đúng</option><option value="na">Chưa chấm</option></select><output id="count"></output></div>
+<select id="grade" aria-label="Kết quả chấm"><option value="">Mọi kết quả</option><option value="bad">Sai</option><option value="ok">Đúng</option><option value="na">Chưa chấm</option></select><select id="state" aria-label="Trạng thái case"><option value="">Mọi trạng thái</option></select><output id="count"></output></div>
 <div class="scroll"><table id="reviews"><thead><tr><th>Case và bằng chứng</th><th>Nguồn và luật</th><th>Yêu cầu ban đầu</th><th>Kỳ vọng</th><th>Kết quả và lượt thử</th></tr></thead><tbody id="reviewsBody">$reviews</tbody></table></div>
 </section>
 <section id="time"><h2>Thời gian phản ứng</h2><p>Đơn vị giây. Mỗi bước có cỡ mẫu riêng. Thời gian từ khi mở case bao gồm cả thời gian chờ người duyệt.</p>
 <div class="scroll"><table><thead><tr><th>Giai đoạn</th><th>Số mẫu</th><th>Trung vị</th><th>P95</th><th>Lớn nhất</th></tr></thead><tbody>$times</tbody></table></div></section>
+<section id="recovery"><h2>Kiểm chứng khôi phục</h2>
+<p>Kết quả tại thời điểm xử lý. Kiểm chứng cũ cần nhật ký xác nhận thành công và bằng chứng đã tắt chế độ chạy thử. Trạng thái RESTORED đơn lẻ chưa đủ.</p>
+<div class="scroll"><table><thead><tr><th>Case</th><th>Trạng thái</th><th>Phương án</th><th>Xác minh</th></tr></thead><tbody>$recovery</tbody></table></div></section>
+<section id="noise"><h2>Báo động giả theo phiên bản luật</h2>
+<p>Mỗi luật tính tối đa một lần trong một lượt lành tính đã quan sát. Lượt × luật hiển thị theo mã luật và số lượt phát cảnh báo. So sánh cùng kịch bản trước khi chỉnh luật.</p>
+<div class="scroll"><table><thead><tr><th>Kịch bản</th><th>Bản ghi nhận</th><th>Lượt</th><th>Luật báo sai</th><th>Luật đúng kỳ vọng</th></tr></thead><tbody>$cohorts</tbody></table></div></section>
 </main>
 <script>
-const el=id=>document.getElementById(id), buttons=document.querySelectorAll('[data-layer]');
+const el=id=>document.getElementById(id);
 function filter(body,search,grade=""){
  let n=0;
  const q=el(search).value.trim().toLowerCase();
  for(const row of el(body).rows){
-   row.hidden=!row.textContent.toLowerCase().includes(q)||!!(grade && row.dataset.grade!==grade);
+   row.hidden=(body==="reviewsBody" && !!el("state").value && row.dataset.state!==el("state").value)||!row.textContent.toLowerCase().includes(q)||!!(grade && row.dataset.grade!==grade);
    if(!row.hidden)n++;
  }
  return n;
 }
 function show(layer){
- for(const b of buttons){
+ for(const b of document.querySelectorAll('[data-layer]')){
    const k=b.dataset.layer;
    b.setAttribute('aria-pressed',String(k===layer));
    el(k).hidden=el(k+'Note').hidden=k!==layer;
  }
  el('noRule').hidden=filter(layer,'find')>0;
 }
-for(const b of buttons)b.onclick=()=>show(b.dataset.layer);
+function bind(){
+for(const b of document.querySelectorAll('[data-layer]'))b.onclick=()=>show(b.dataset.layer);
 el('find').oninput=()=>show(el('siem').hidden?'soar':'siem');
-function review(){
- el('count').value=filter('reviewsBody','query',el('grade').value)+' / $total case';
+const states=new Set(Array.from(el('reviewsBody').rows,r=>r.dataset.state));
+for(const state of [...states].sort())el('state').add(new Option(state,state));
+for(const d of document.querySelectorAll('details'))d.querySelector('summary').onclick=e=>{
+ e.preventDefault();
+ el('caseName').textContent=d.dataset.id;
+ el('history').replaceChildren(d.querySelector('.trace').cloneNode(true));
+ el('detail').showModal();
+};
+el('query').oninput=el('grade').onchange=el('state').onchange=review;
 }
-el('query').oninput=el('grade').onchange=review;
+function review(){
+ el('count').value=filter('reviewsBody','query',el('grade').value)+' / '+el('reviewsBody').rows.length+' case';
+}
+bind();
 review();
+async function refresh(){
+ if(document.hidden || el('detail').open)return;
+ try{
+  const response=await fetch('/',{cache:'no-store',signal:AbortSignal.timeout(25000)});
+  if(!response.ok)throw Error();
+  const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+  if(el('detail').open || document.hidden)return;
+  const values=['state','query','grade','find'].map(id=>[id,el(id).value]);
+  const layer=el('siem').hidden?'soar':'siem', focus=document.activeElement.id;
+  for(const part of ['header','main'])document.querySelector(part).replaceWith(doc.querySelector(part));
+  bind();
+  for(const [id,value] of values)el(id).value=value;
+  show(layer); review();
+  if(focus)el(focus)?.focus({preventScroll:true});
+  el('fresh').className='';
+  el('fresh').textContent=doc.getElementById('fresh').textContent;
+ }catch{
+  el('fresh').className='error';
+  el('fresh').textContent='Mất kết nối · đang hiển thị dữ liệu lần cập nhật trước';
+ }
+}
+if(document.documentElement.dataset.mode==='live')setInterval(refresh,30000);
 </script></html>
