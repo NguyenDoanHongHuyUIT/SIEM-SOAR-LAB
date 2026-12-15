@@ -89,6 +89,25 @@ Pcap cho test Suricata được bắt lại bằng `python -m tools.capture_pcap
 Xem [detection-as-code.md](detection-as-code.md). Nhanh: sửa/thêm rule → PR (CI) → merge → **rules-deploy** → shadow →
 quan sát FP → PR promote → active. Rollback: `git revert` + merge, hoặc chạy `rules-deploy` với `rollback_sha`.
 
+## Đối chiếu nhật ký sau mỗi phiên lab
+
+Khi các workflow đã kết thúc, chạy hai lệnh sau từ thư mục gốc với đúng tài khoản và vùng AWS của lab.
+Thay tên tệp cho mỗi phiên. Lưu SHA-256 do lệnh đầu in ra ở nơi độc lập với tệp đối chiếu.
+
+```bash
+python -m tools.soarctl audit-checkpoint reports/audit-01.json
+python -m tools.soarctl audit-verify reports/audit-01.json --sha256 <sha256-da-luu>
+```
+
+Mỗi lệnh đọc toàn bảng với quyền `dynamodb:Scan` và `dynamodb:DescribeTable`. Tệp chứa định danh bảng, khóa và
+mã băm từng dòng `AUDIT#`, gồm cả dòng do Step Functions ghi. Giữ tệp ở nơi hạn chế truy cập.
+Mã thoát 0 khi đối chiếu nghĩa là toàn bộ dòng khớp. Mã 1 báo lỗi đọc, sai bảng hoặc sai mã băm tệp.
+Mã 2 liệt kê dòng đã sửa (`modified`), bị thiếu (`missing`) hoặc mới xuất hiện (`added`).
+Dòng mới có thể là hoạt động hợp lệ. Kiểm tra nguyên nhân trước khi tạo mốc kế tiếp.
+
+Phép quét có thể quan sát các thời điểm khác nhau nếu hệ thống đang ghi. Mốc đầu tiên chỉ cho phép đối chiếu
+những thay đổi về sau. Đối chiếu nội dung S3 riêng bằng `explain --verify-bucket`.
+
 ## 7. Kênh dự phòng khi Slack không dùng được
 ```bash
 python -m tools.soarctl list --status NOTIFIED
