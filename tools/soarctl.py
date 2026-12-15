@@ -102,7 +102,8 @@ def feedback_stats(store) -> dict:
     ground truth, robustness scripts) are not analyst feedback; open, expired and failed cases carry no verdict."""
     stats: dict[str, dict] = defaultdict(lambda: {"cases": 0, "false_positive": 0, "reasons": defaultdict(int)})
     for case in store.list_cases():
-        if case["status"] not in DECIDED or str(case.get("approver", "")).startswith("sim:"):
+        # Acknowledging or dismissing a sample validates delivery, not a real analyst verdict.
+        if case.get("sample") or case["status"] not in DECIDED or str(case.get("approver", "")).startswith("sim:"):
             continue
         s = stats[str(case["rule_id"])]
         s["cases"] += 1

@@ -49,6 +49,43 @@ def rules_table(rules):
     return "".join(rows) or '<tr><td colspan="7">Chưa có luật được ghi nhận.</td></tr>'
 
 
+RECOVERY = {"verified": "Đã xác minh", "legacy": "Xác minh theo nhật ký cũ", "unknown": "Thiếu bằng chứng",
+            "simulation": "Chạy thử", "conflict": "Cần kiểm tra kết quả", "incomplete": "Chưa hoàn tất"}
+
+
+def trace_panel(case):
+    t = case["trace"]
+    rows = "".join(
+        f'<li><small>{text(e["time"])} · {text(e["role"])} · {text(e["channel"])}</small>{text(e["action"])}</li>'
+        for e in t["timeline"])
+    match = {None: "Thiếu mốc mở case", True: "Khớp lịch sử", False: "Lệch số cảnh báo"}[t["history_matches"]]
+    return (f'<details data-id="{text(case["case_id"])}"><summary>Xem diễn biến</summary><div class="trace">'
+            f'<b>Căn cứ ban đầu</b><p>{text(t["basis"] or "Hồ sơ không lưu lý do gốc")}</p>'
+            f'<b>Phạm vi</b><p>{text(t["scope"])} · Mức quan trọng {text(t["criticality"])}</p>'
+            f'<b>Phiên bản luật</b><p>{text(t["revision"])}</p><b>SHA-256 chính sách</b><p>{text(t["policy"])}</p>'
+            f'<b>{text(t["alerts"])} cảnh báo · {match}</b><ol>{rows or "<li>Chưa có nhật ký</li>"}</ol></div></details>')
+
+
+def restore_table(cases):
+    rows = []
+    for c in cases:
+        result = c["trace"]["recovery"]
+        if result:
+            rows.append(f'<tr><th>{text(c["case_id"])}</th><td>{text(c["status"])}</td>'
+                        f'<td>{PLANS.get(c["effective"], "—")}</td><td>{RECOVERY[result]}</td></tr>')
+    return "".join(rows) or '<tr><td colspan="4">Chưa ghi nhận lượt khôi phục.</td></tr>'
+
+
+def cohort_table(groups):
+    def counts(d):
+        return " · ".join(f"{text(rid)} × {int(n)}" for rid, n in sorted(d.items())) or "—"
+
+    rows = [f'<tr><th>{text(g["scenario"])}</th><td>{text(g["release"][:8] or "Chưa rõ")}</td>'
+            f'<td>{g["runs"]}</td><td>{counts(g["false_positives"])}</td><td>{counts(g["expected"])}</td></tr>'
+            for g in groups]
+    return "".join(rows) or '<tr><td colspan="5">Chưa quan sát lượt lành tính.</td></tr>'
+
+
 def review(c, score):
     label = c["label"]
     if score:
@@ -66,13 +103,14 @@ def review(c, score):
     requested, effective, expected = (PLANS.get(k, "—") for k in
                                       (c["requested"], c["effective"], score.get("expected_plan")))
     target = {True: "Đích khớp", False: "Đích khác", None: "Chưa đối chiếu đích"}[score.get("target_matches")]
-    return (f'<tr data-grade="{status}"><th>{text(c["case_id"])}<small>{text(c["status"])} · {evidence}</small></th>'
+    return (f'<tr data-grade="{status}" data-state="{text(c["status"])}"><th>{text(c["case_id"])}{trace_panel(c)}'
+            f'<small>{text(c["status"])} · {evidence}</small></th>'
             f'<td>{text(c["source"])}<small>{text(c["rule_id"])} · {text(c["severity"])}</small></td>'
             f'<td>{requested}<small>Đề xuất: {effective}</small></td><td>{expected}<small>{target}</small></td>'
             f'<td class="{status}">{reason}<small>{text(score.get("run_id"))}</small></td></tr>')
 
 
-def render_dashboard(m: dict) -> str:
+def render_dashboard(m: dict, *, live=False) -> str:
     d, counts = m["decision_quality"], m["counts"]
     grades = {r["case_id"]: r for r in d["cases"]}
     cases = sorted(m["case_review"], key=lambda c: c["case_id"], reverse=True)
@@ -86,6 +124,11 @@ def render_dashboard(m: dict) -> str:
     certainty = f"Khoảng 95% từ {percent(ci[0])} đến {percent(ci[1])}" if ci else "Chưa đủ dữ liệu để kết luận"
     template = Template(Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8"))
     return template.substitute(
+        mode="live" if live else "offline", mode_label="DynamoDB · Cập nhật mỗi 30 giây" if live else "Báo cáo ngoại tuyến",
+        recovery=restore_table(cases), cohorts=cohort_table(m["detection_quality"]["benign_cohorts"]),
+        plans=d["plans_checked"], matching=d["plans_matching"], wrong=d["wrong_targets"],
+        pending=sum(c["status"] in {"NOTIFIED", "ISOLATED"} for c in cases),
+        failures=sum(c["status"] == "FAILED" for c in cases),
         generated=text(m["generated_at"]), since=text(m["scope"].get("since") or "Toàn bộ dữ liệu"),
         runs=counts["runs"], total=counts["cases"], excluded=counts["excluded_cases"],
         measured=counts["measured_cases"], scored=d["scored"], correct=d["correct"],

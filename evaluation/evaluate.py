@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT / "src" / "lambdas"))
 
 from siemsoar.util import parse_iso  # noqa: E402
 
+from evaluation.provenance import read_history, trace  # noqa: E402
 from simulation.catalog import case_in_run, merged_in_run  # noqa: E402
 
 GROUND_TRUTH_ACTOR = "sim:ground-truth"
@@ -278,6 +279,7 @@ def detection_quality(runs: list[dict], rules_meta: dict | None = None, releases
                                           "benign_runs": 0})
 
     benign_runs = 0
+    cohorts = {}
     # alerts a benign run declares as its correct outcome (not false_positive): an exception rule taking the benign
     # activity (100112 service account, 100146 package manager). Neither TP nor FP, but the evidence that it works.
     benign_expected: dict[str, int] = {}
@@ -299,6 +301,13 @@ def detection_quality(runs: list[dict], rules_meta: dict | None = None, releases
                 bucket(r)["unplanned"] += 1
         else:
             benign_runs += 1
+            cohort = (run.get("scenario") or "?", run.get("rules_release") or "")
+            group = cohorts.setdefault(cohort, {"scenario": cohort[0], "release": cohort[1], "runs": 0,
+                                                "false_positives": {}, "expected": {}})
+            group["runs"] += 1
+            for rid in alerted:
+                column = group["expected" if rid in listed else "false_positives"]
+                column[rid] = column.get(rid, 0) + 1
             for r in alerted - listed:
                 bucket(r)["fp"] += 1
             for r in alerted & listed:
@@ -315,7 +324,8 @@ def detection_quality(runs: list[dict], rules_meta: dict | None = None, releases
             b["precision_ci95"] = None
     return {"rules": {r: b for r, b in rules.items() if b["tp"] + b["fp"] + b["fn"] + b["unplanned"]},
             "benign_runs": benign_runs, "unobserved_runs": unobserved,
-            "benign_expected": dict(sorted(benign_expected.items()))}
+            "benign_expected": dict(sorted(benign_expected.items())),
+            "benign_cohorts": [cohorts[k] for k in sorted(cohorts)]}
 
 
 def credits_technique(case: dict, runs: list[dict], labels: dict) -> bool:
@@ -499,6 +509,7 @@ def case_review(case: dict, label: str | None) -> dict:
     """Export only review metadata. Never copy event payloads, resource IDs or response parameters."""
     origin = case.get("origin") or {}
     return {"case_id": case["case_id"], "source": case["source"], "rule_id": case["rule_id"],
+            "trace": trace(case, dry_run(case)),
             "status": case["status"], "label": label, "severity": case.get("severity"),
             "requested": origin.get("requested_plan"), "effective": plan_of(case),
             "evidence_digest": bool((origin.get("evidence") or {}).get("sha256")),
@@ -541,7 +552,11 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
                      "target_matches": target_ok, "correct": correct, "reason": reason})
     scored = [row for row in rows if row["correct"] is not None]
     matches = sum(row["correct"] for row in scored)
+    comparable = [r for r in rows if r["expected_plan"] is not None and r["proposed_plan"] != UNKNOWN_PLAN]
     return {"cases": rows, "scored": len(scored), "correct": matches,
+            "plans_checked": len(comparable),
+            "plans_matching": sum(r["expected_plan"] == r["proposed_plan"] for r in comparable),
+            "wrong_targets": sum(r["reason"] == "target_mismatch" for r in rows),
             "missing_expectation": sum(row["expected_plan"] is None for row in rows),
             "accuracy_ci95": clopper_pearson(matches, len(scored)),
             "accuracy": round(matches / len(scored), 3) if scored else None,
@@ -986,10 +1001,7 @@ def main(argv: list[str] | None = None) -> int:
 
         from evaluation import sources
         store = CaseStore()
-        cases, runs = store.list_cases(), store.list_runs()
-        for c in cases:  # dry_run() falls back to the audit when the case carries no dry_run of its own
-            if c.get("dry_run") is None and any(c.get(k) is not None for k in RESPONSE_TIMES):
-                c["audit"] = store.list_audit(c["case_id"])
+        cases, runs = read_history(store.table)
         try:
             deployments = load_deployments(args.prefix)
         except Exception as err:  # noqa: BLE001

@@ -894,3 +894,27 @@ def test_a_failed_dismiss_notice_still_closes_the_case(store, sfn, monkeypatch):
     outcome, _, visited = asl_runner.run(cid, CFG, gates("dismiss"))
     assert outcome == "Succeed" and visited[-2:] == ["NotifyDismissed", "DoneDismissed"]
     assert store.get_case(cid)["status"] == "DISMISSED"
+
+
+@pytest.mark.parametrize("tags,severity,expected", [
+    ({}, 8, "ec2_isolate"),
+    ({}, 2, "none"),
+    ({"siemsoar:protected": "true"}, 8, "none"),
+    ({"siemsoar:zone": "security"}, 8, "none"),
+])
+def test_effective_proposal_scored_after_scope_checks(store, sfn, tags, severity, expected):
+    """Predeclare each expected outcome, evaluate the effective plan from the emulated workflow."""
+    lab = Lab(tags=tags)
+    event = ev.guardduty_instance(lab.iid, sev=severity)
+    run = {"run_id": "synthetic-check", "scenario": "scope", "kind": "fixture", "target": lab.iid,
+           "malicious": True, "started_at": "2026-10-06T09:59:50Z", "ended_at": "2026-10-06T10:00:00Z",
+           "expect": [{"source": "guardduty", "rule_id": event["detail"]["type"], "expected_plan": expected}]}
+    cid = start(store, event)
+    action = "dismiss" if expected == "ec2_isolate" else "acknowledge"
+    outcome, _, _ = asl_runner.run(cid, CFG, gates(action))
+    assert outcome == "Succeed"
+    case = {**store.get_case(cid), "run_id": run["run_id"], "audit": store.list_audit(cid)}
+    score = evaluate.compute_metrics([case], [run])["decision_quality"]
+    assert score["scored"] == score["correct"] == score["plans_matching"] == 1
+    assert score["target_matches"] == int(expected == "ec2_isolate")
+    assert lab.sgs() == [lab.sg]
