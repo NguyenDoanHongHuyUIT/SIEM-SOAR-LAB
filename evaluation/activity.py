@@ -32,6 +32,20 @@ def elapsed(start, end):
     return f"+{int(seconds // 60)} phút {int(seconds % 60)} giây"
 
 
+INTEGRITY = {"verified": "Khớp phiên bản và SHA-256", "unknown": "Chưa xác minh",
+             "conflict": "Có chênh lệch", "duplicate": "Trùng mã giao nhận"}
+
+
+def link_detail(link):
+    if not link:
+        return ""
+    fields = [link.get(k) for k in ("source", "rule_id", "event_time", "title")]
+    info = " · ".join(escape(str(v)) for v in fields if v is not None)
+    code = link.get("delivery_hash")
+    tracking = f' · delivery SHA-256 · {escape(code[:16])}…' if code else ""
+    return f'<small>{info}</small><small>{INTEGRITY[link["integrity"]]}{tracking}</small>'
+
+
 def journey(case):
     events = case["trace"]["timeline"]
     if not events:
@@ -43,7 +57,7 @@ def journey(case):
         detail = " · ".join(escape(str(v)) for v in meta if v)
         lag = elapsed(start, event["time"])
         items.append(f'<li><b>{event_title(event)}</b><small>{stamp(event["time"])} · {detail}</small>'
-                     f'<span>{lag}</span></li>')
+                     f'{link_detail(event.get("link"))}<span>{lag}</span></li>')
     warning = "<p class=bad>Chạy thử · các bước mô phỏng không xác nhận thay đổi trên AWS.</p>" if case["dry_run"] else ""
     return (f'<h4>Quá trình xử lý</h4>{warning}<small>Thời gian cộng dồn từ khi mở hồ sơ. '
             'Kênh nhận yêu cầu gửi chưa xác nhận người nhận đã đọc.</small>'
@@ -76,7 +90,11 @@ def recent(cases):
     for when, _, case, event in entries[:8]:
         name = title(case)
         source = case["source"]
-        if case["attribution"]["kind"] == "sample":
+        if event.get("action") == "alert_deduplicated":
+            link = event.get("link") or {}
+            source = link.get("source") or "Chưa xác minh"
+            name = link.get("title") or case["case_id"]
+        elif case["attribution"]["kind"] == "sample":
             source += " · Mẫu thử"
         elif case["attribution"]["kind"] == "simulation":
             source += " · Mô phỏng"

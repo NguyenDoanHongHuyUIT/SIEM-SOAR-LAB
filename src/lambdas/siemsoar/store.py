@@ -268,6 +268,13 @@ class CaseStore:
         return count, count > limit
 
     # ---- simulation runs ------------------------------------------------------------
+    def record_expectation(self, run: dict) -> None:
+        """Write once before the trial. A later result must never replace this separate row."""
+        self.table.put_item(Item=to_ddb({
+            "pk": f"RUN#{run['run_id']}", "sk": "EXPECTATION", "recorded_at": iso(),
+            "run_id": run["run_id"], "scenario": run["scenario"], "expect": run["expect"],
+        }), ConditionExpression="attribute_not_exists(pk)")
+
     def put_run(self, run: dict) -> None:
         self.table.put_item(Item=to_ddb({**run, "pk": f"RUN#{run['run_id']}", "sk": "META"}))
 

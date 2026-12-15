@@ -372,6 +372,7 @@ RUNS = [
 
 def test_decision_quality_uses_recorded_expectations_and_actual_plan_parameters():
     run = {**RUNS[0], "target": "i-1", "expect": [{**RUNS[0]["expect"][0], "expected_plan": "ec2_isolate"}]}
+    run["predeclared"] = {**run, "recorded_at": run["started_at"]}
     case = _case(1, run_id=run["run_id"], resource_id="i-1", notified_at="2026-10-06T10:00:31Z",
                  response_plan={"type": "ec2_isolate", "params": {"instance_id": "i-1"}})
     cases = [case, {**case, "case_id": "C2", "response_plan": {"type": "ec2_isolate", "params": {"instance_id": "i-2"}}},
@@ -393,6 +394,7 @@ def test_decision_quality_uses_recorded_expectations_and_actual_plan_parameters(
 def test_decision_quality_checks_both_iam_identifiers_without_exporting_them():
     run = {**RUNS[0], "target": "lab-user/key-one", "expect": [
         {"source": "guardduty", "rule_id": "finding", "expected_plan": "iam_key_disable"}]}
+    run["predeclared"] = {**run, "recorded_at": run["started_at"]}
     case = _case(1, source="guardduty", rule="finding", run_id=run["run_id"], notified_at="2026-10-06T10:00:31Z",
                  response_plan={"type": "iam_key_disable", "params": {"user_name": "lab-user", "access_key_id": "key-two"}})
     score = ev.compute_metrics([case], [run])["decision_quality"]

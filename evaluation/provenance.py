@@ -1,5 +1,6 @@
 """Project only trace metadata. Never copy raw audit details, identities, keys or resource IDs."""
-from collections import defaultdict
+import hashlib
+from collections import Counter, defaultdict
 
 from siemsoar.util import from_ddb
 
@@ -7,16 +8,21 @@ from siemsoar.util import from_ddb
 def read_history(table):
     """One paginated read for the case, audit and run rows. No task tokens."""
     cases, runs, audits = [], [], defaultdict(list)
+    commitments = {}
     request = {
         "FilterExpression": ("(begins_with(pk, :case) AND (sk = :meta OR begins_with(sk, :audit))) OR "
-                             "(begins_with(pk, :run) AND sk = :meta)"),
-        "ExpressionAttributeValues": {":case": "CASE#", ":run": "RUN#", ":meta": "META", ":audit": "AUDIT#"},
+                             "(begins_with(pk, :run) AND sk IN (:meta, :plan))"),
+        "ExpressionAttributeValues": {":case": "CASE#", ":run": "RUN#", ":meta": "META", ":plan": "EXPECTATION",
+                                      ":audit": "AUDIT#"},
     }
     while True:
         page = table.scan(**request)
         for row in from_ddb(page["Items"]):
             if row["pk"].startswith("RUN#"):
-                runs.append(row)
+                if row["sk"] == "EXPECTATION":
+                    commitments[row["pk"]] = row
+                else:
+                    runs.append(row)
             elif row["sk"] == "META":
                 cases.append(row)
             else:
@@ -24,6 +30,8 @@ def read_history(table):
         if not page.get("LastEvaluatedKey"):
             break
         request["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    for run in runs:
+        run["predeclared"] = commitments.get(run["pk"])
     for case in cases:
         case["audit"] = sorted(audits[case["pk"]], key=lambda row: row["sk"])
     return cases, runs
@@ -49,20 +57,65 @@ def recovery(case, history, dry):
     return "unknown"
 
 
+def alert_link(record, check):
+    origin = record.get("origin") or {}
+    source = record.get("source") or origin.get("source")
+    delivery = origin.get("delivery_id")
+    fingerprint = hashlib.sha256(f"{source}:{delivery}".encode()).hexdigest() if source and delivery else None
+    check = check or {}
+    if check.get("time_mismatch") or check.get("state", "").endswith("_mismatch"):
+        state = "conflict"
+    elif (fingerprint and check.get("state") == "match" and check.get("versioned")
+          and check.get("digest_verified")):
+        state = "verified"
+    else:
+        state = "unknown"
+    return {"delivery_hash": fingerprint, "integrity": state, "source": source,
+            "rule_id": record.get("rule_id") or origin.get("rule_id"), "event_time": record.get("event_time"),
+            "title": record.get("title") or origin.get("title")}
+
+
+def lineage(case):
+    opening = alert_link(case, case.get("source_check"))
+    links = [opening]
+    for event in case.get("audit") or []:
+        if event.get("action") == "alert_deduplicated":
+            links.append(alert_link(event.get("detail") or {}, event.get("source_check")))
+    ids = Counter(link["delivery_hash"] for link in links if link["delivery_hash"])
+    for link in links:
+        if ids[link["delivery_hash"]] > 1:
+            link["integrity"] = "duplicate"
+    counts = Counter(link["integrity"] for link in links)
+    total = case.get("alert_count", 1)
+    starts = sum(e.get("action") == "case_created" for e in case.get("audit") or [])
+    mismatch = len(links) != total or starts > 1 or bool(counts["duplicate"] or counts["conflict"])
+    verified = starts == 1 and counts["verified"] == total
+    state = "conflict" if mismatch else "verified" if verified else "unknown"
+    return {"state": state, "verified": counts["verified"], "links": links}
+
+
 def trace(case, dry):
     history = case.get("audit") or []
     origin = case.get("origin") or {}
     timeline = []
+    chain = lineage(case)
+    merged = iter(chain["links"][1:])
     for event in history:
         detail = event.get("detail") or {}
         actor = str(event.get("actor") or "")
         role = ("Mô phỏng" if actor.startswith("sim:") else "Hệ thống" if actor == "system"
                 else "Có định danh" if actor else "Chưa rõ")
         channels = [name for key, name in (("slack", "slack"), ("sns", "sns")) if detail.get(key) is True]
-        timeline.append({"time": event.get("ts"), "action": event.get("action"), "role": role,
+        link = None
+        if event.get("action") == "case_created":
+            link = chain["links"][0]
+        elif event.get("action") == "alert_deduplicated":
+            link = next(merged)
+        timeline.append({"link": link, "time": event.get("ts"), "action": event.get("action"), "role": role,
                          "sent": channels if str(event.get("action")).startswith("notified:") else [],
                          "channel": detail.get("channel") if detail.get("channel") in ("slack", "cli") else None})
-    return {"timeline": timeline, "recovery": recovery(case, history, dry), "resource_exists": case.get("resource_exists"),
+    return {"lineage": chain, "timeline": timeline, "recovery": recovery(case, history, dry),
+            "resource_exists": case.get("resource_exists"),
             "basis": origin.get("basis"), "criticality": (case.get("enrichment") or {}).get("criticality"),
             "policy": origin.get("policy_sha256"), "revision": origin.get("rule_revision"),
             "alerts": case.get("alert_count", 1),

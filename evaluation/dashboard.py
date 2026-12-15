@@ -6,6 +6,10 @@ from string import Template
 from evaluation import activity
 
 REASONS = {
+    "no_snapshot": "Thiếu bản kỳ vọng độc lập trước khi chạy",
+    "invalid_snapshot_time": "Không xác nhận được thời điểm ghi kỳ vọng",
+    "changed_expectation": "Kỳ vọng ban đầu khác bản kết quả",
+    "unsupported_expectation": "Chưa hỗ trợ phương án kỳ vọng này",
     "missing_expectation": "Thiếu phương án kỳ vọng trước khi chạy",
     "missing_proposal": "Thiếu phương án SOAR",
     "plan_mismatch": "Sai phương án",
@@ -120,7 +124,7 @@ BASIS = {
     "invalid_run": "Lượt thử hoặc bước thu thập dữ liệu gặp lỗi.",
     "time_only": "Chỉ trùng thời gian. Không có tài nguyên đích để đối chiếu.",
     "unexpected_rule": "Không tìm được duy nhất một kỳ vọng khớp nguồn và mã luật.",
-    "evidence_conflict": "Tham chiếu hoặc mã băm bằng chứng không khớp.",
+    "evidence_conflict": "Có chênh lệch trong chuỗi cảnh báo hoặc bằng chứng.",
     "target_conflict": "Tài nguyên ghi trong hồ sơ khác đích của lượt thử.",
     "no_link": "Chưa tìm thấy lượt thử phù hợp trong phạm vi báo cáo.",
     "conflict": "Mã lượt thử trong cảnh báo khác mã trong nhật ký duyệt.",
@@ -171,6 +175,8 @@ def review(c, score):
     else:
         reason = "Ngoài nhóm chấm điểm"
     status = {True: "ok", False: "bad", None: "na"}[score.get("correct")]
+    chain = c["trace"]["lineage"]
+    integrity = activity.INTEGRITY[chain["state"]]
     evidence = "Có mã băm" if c["evidence_digest"] else "Thiếu mã băm"
     requested, effective, expected = (text(k) for k in
                                       (c["requested"], c["effective"], score.get("expected_plan")))
@@ -188,15 +194,18 @@ def review(c, score):
         badge += "<em>Chạy thử</em>"
     when = next((e["time"] for e in c["trace"]["timeline"] if e["action"] == "case_created"), None)
     return (f'<tr data-grade="{status}" data-state="{text(state)}" data-group="{group(state)}"'
-            f' data-diff="{int(differs(c))}" data-title="{int(title_diff(c))}"'
+            f' data-chain="{chain["state"]}" data-diff="{int(differs(c))}" data-title="{int(title_diff(c))}"'
             f' data-origin="{a["kind"]}" data-verdict="{a["verdict"]}">'
             f'<th><button class="incident" data-id="{text(c["case_id"])}">{text(title)}</button>{badge}'
             f'<small>{text(name)} · <time>{text(when)}</time></small>'
             f'<div class="trace" hidden><h3>{text(title)}</h3><p>{text(name)} · {text(c["rule_id"])}'
             f' · {text(c["severity"])} · {text(state)}</p>{attribution_panel(a)}'
             f'<b>Đề xuất</b><p>{effective} · {evidence}</p>'
+            f'<b>Chuỗi cảnh báo · {integrity}</b>'
+            f'<p>{chain["verified"]}/{text(c["trace"]["alerts"])} cảnh báo khớp phiên bản và SHA-256.</p>'
             f'{source_panel(c)}<details><summary>Đối chiếu đề xuất và bằng chứng</summary>'
             f'<p class="{status}">{reason}</p>'
+            f'<p>Kỳ vọng ghi lúc · {text(score.get("recorded_at"))}</p>'
             f'<p>Yêu cầu ban đầu · {requested}<br>Kỳ vọng · {expected}<br>{target}</p>'
             f'{trace_panel(c)}</details>{activity.journey(c)}</div></th><td>{effective}</td>'
             f'<td><span class="pill {group(state)}">{text(state)}</span></td>'
@@ -229,6 +238,9 @@ def render_dashboard(m: dict, *, live=False) -> str:
         aws_checked=("Đọc AWS lúc " + activity.stamp(checked) if checked else "Không có dữ liệu trạng thái AWS"),
         walkthrough=walkthrough, flow=flow_stats(cases), samples=m["origins"]["sample"], simulated=m["origins"]["simulation"],
         unknown=m["origins"]["unknown"], differences=sum(map(differs, cases)),
+        complete=sum(c["trace"]["lineage"]["state"] == "verified" for c in cases),
+        conflicts=sum(c["trace"]["lineage"]["state"] == "conflict" for c in cases),
+        incomplete=sum(c["trace"]["lineage"]["state"] == "unknown" for c in cases),
         title_changes=sum(map(title_diff, cases)),
         recovery=restore_table(cases), cohorts=cohort_table(m["detection_quality"]["benign_cohorts"]),
         plans=d["plans_checked"], matching=d["plans_matching"], wrong=d["wrong_targets"],

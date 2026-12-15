@@ -30,6 +30,7 @@ RUN = {"run_id": "run-a", "kind": "fixture", "target": "lab-1", "malicious": Tru
 ])
 def test_explain_origin_without_converting_lab_verdict_to_real_threat(case, run, basis):
     c, r = {**CASE, **case}, {**RUN, **run}
+    r["predeclared"] = {**r, "recorded_at": r["started_at"]}
     a = ev.attribution(c, [r])
     assert a["basis"] == basis and a["verdict"] != "threat"
     score = ev.decision_quality([c], [r], {"C-1": "tp"})
