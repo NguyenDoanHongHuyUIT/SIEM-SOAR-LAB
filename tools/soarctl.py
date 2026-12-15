@@ -2,6 +2,7 @@
 
   python -m tools.soarctl list [--status NOTIFIED]
   python -m tools.soarctl show <case_id>
+  python -m tools.soarctl explain <case_id>
   python -m tools.soarctl decide <case_id> --gate approval --decision approve     # Slack-less fallback channel
   python -m tools.soarctl decide <case_id> --gate approval --decision approve_and_stop   # ec2_isolate: also stop the host
   python -m tools.soarctl decide <case_id> --gate approval --decision dismiss --reason benign_admin
@@ -20,6 +21,7 @@ import json
 import os
 import sys
 from collections import defaultdict
+from pathlib import Path
 
 SRC = os.path.join(os.path.dirname(__file__), "..", "src", "lambdas")
 if SRC not in sys.path:
@@ -115,17 +117,25 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="soarctl")
     ap.add_argument("--prefix", default=os.environ.get("NAME_PREFIX", "siemsoar"))
     sub = ap.add_subparsers(dest="cmd", required=True)
+    checkpoint = sub.add_parser("audit-checkpoint", help="save audit hashes to a new local file")
+    checkpoint.add_argument("path", type=Path)
+    verify = sub.add_parser("audit-verify", help="compare all audit rows with a pinned checkpoint")
+    verify.add_argument("path", type=Path)
+    verify.add_argument("--sha256", required=True, help="trusted digest printed at checkpoint creation")
     ls = sub.add_parser("list")
     ls.add_argument("--status")
     sh = sub.add_parser("show")
     sh.add_argument("case_id")
+    explain = sub.add_parser("explain", help="recorded rationale, evidence references and decision history")
+    explain.add_argument("case_id")
+    explain.add_argument("--verify-bucket", help="read evidence from this S3 bucket and compare recorded SHA-256 digests")
     dc = sub.add_parser("decide")
     dc.add_argument("case_id")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
     dc.add_argument("--decision", required=True)
     dc.add_argument("--approver", required=True, help="your Slack member id (must be in /<prefix>/slack/approver_ids)")
-    dc.add_argument("--reason", help="why it is a false positive (dismiss / restore_fp), e.g. benign_admin, test, "
-                                     "duplicate or free text; kept in the audit and fed to `feedback`")
+    dc.add_argument("--reason", help="decision rationale recorded in the audit (up to 200 characters). "
+                                     "For dismiss / restore_fp it also feeds feedback.")
     rc = sub.add_parser("recover")
     rc.add_argument("case_id")
     rc.add_argument("--approver", required=True, help="your Slack member id (must be in /<prefix>/slack/approver_ids)")
@@ -149,19 +159,42 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     store = CaseStore()
+    if args.cmd in {"audit-checkpoint", "audit-verify"}:
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        from tools import audit_checkpoint
+        try:
+            if args.cmd == "audit-checkpoint":
+                report = audit_checkpoint.create(store.table, args.path)
+            else:
+                report = audit_checkpoint.verify(store.table, args.path, args.sha256)
+        except (OSError, ValueError, KeyError, BotoCoreError, ClientError) as err:
+            print(f"audit check failed: {err}", file=sys.stderr)
+            return 1
+        print(json.dumps(report, indent=2))
+        return 2 if report.get("identical") is False else 0
     if args.cmd == "list":
         for c in sorted(store.list_cases(args.status), key=lambda c: c["created_at"]):
             print(f"{c['case_id']}  {c['status']:<10} {c['source']:<9} {c['rule_id'][:38]:<38} "
                   f"{severity_summary(c)}  {c['resource_id']}")
         return 0
-    if args.cmd == "show":
+    if args.cmd in {"show", "explain"}:
         try:
             case = store.get_case(args.case_id)
         except CaseNotFound:
             print("case not found", file=sys.stderr)
             return 1
         case.pop("raw", None)
-        print(json.dumps({"case": case, "audit": store.list_audit(args.case_id)}, indent=2, default=str))
+        audit = store.list_audit(args.case_id)
+        if args.cmd == "explain":
+            from siemsoar.explanation import decision_record, verify_evidence
+            result = decision_record(case, audit)
+            if args.verify_bucket and not verify_evidence(result, args.verify_bucket):
+                print(json.dumps(result, indent=2, default=str))
+                return 2
+        else:
+            result = {"case": case, "audit": audit}
+        print(json.dumps(result, indent=2, default=str))
         return 0
     if args.cmd == "decide":
         tty = sys.stdin.isatty()

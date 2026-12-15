@@ -89,13 +89,43 @@ Pcap cho test Suricata được bắt lại bằng `python -m tools.capture_pcap
 Xem [detection-as-code.md](detection-as-code.md). Nhanh: sửa/thêm rule → PR (CI) → merge → **rules-deploy** → shadow →
 quan sát FP → PR promote → active. Rollback: `git revert` + merge, hoặc chạy `rules-deploy` với `rollback_sha`.
 
+## Đối chiếu nhật ký sau mỗi phiên lab
+
+Khi các workflow đã kết thúc, chạy hai lệnh sau từ thư mục gốc với đúng tài khoản và vùng AWS của lab.
+Thay tên tệp cho mỗi phiên. Lưu SHA-256 do lệnh đầu in ra ở nơi độc lập với tệp đối chiếu.
+
+```bash
+python -m tools.soarctl audit-checkpoint reports/audit-01.json
+python -m tools.soarctl audit-verify reports/audit-01.json --sha256 <sha256-da-luu>
+```
+
+Mỗi lệnh đọc toàn bảng với quyền `dynamodb:Scan` và `dynamodb:DescribeTable`. Tệp chứa định danh bảng, khóa và
+mã băm từng dòng `AUDIT#`, gồm cả dòng do Step Functions ghi. Giữ tệp ở nơi hạn chế truy cập.
+Mã thoát 0 khi đối chiếu nghĩa là toàn bộ dòng khớp. Mã 1 báo lỗi đọc, sai bảng hoặc sai mã băm tệp.
+Mã 2 liệt kê dòng đã sửa (`modified`), bị thiếu (`missing`) hoặc mới xuất hiện (`added`).
+Dòng mới có thể là hoạt động hợp lệ. Kiểm tra nguyên nhân trước khi tạo mốc kế tiếp.
+
+Phép quét có thể quan sát các thời điểm khác nhau nếu hệ thống đang ghi. Mốc đầu tiên chỉ cho phép đối chiếu
+những thay đổi về sau. Đối chiếu nội dung S3 riêng bằng `explain --verify-bucket`.
+
 ## 7. Kênh dự phòng khi Slack không dùng được
 ```bash
 python -m tools.soarctl list --status NOTIFIED
 python -m tools.soarctl show <case_id>
-python -m tools.soarctl decide <case_id> --gate approval --decision approve|dismiss|acknowledge --approver <Slack member ID>
+python -m tools.soarctl explain <case_id>
+python -m tools.soarctl explain <case_id> --verify-bucket <evidence-bucket>
+python -m tools.soarctl decide <case_id> --gate approval --decision approve|approve_and_stop|dismiss|acknowledge --approver <Slack member ID> --reason "<lý do>"
 python -m tools.soarctl decide <case_id> --gate restore  --decision restore_tp|restore_fp --approver <Slack member ID>
 ```
+`explain` đọc hồ sơ và các trang audit. Đối chiếu `origin.requested_plan` với `effective_plan` và `plan_note` để biết
+phương án có thay đổi sau khi kiểm tra tài nguyên hay không. `origin.policy_sha256` nhận diện tệp chính sách lúc tiếp nhận.
+Với Wazuh và Suricata, `rule_revision` lấy từ nhóm của rule đã triển khai. Trường thiếu ở case cũ được giữ ở dạng `null`.
+Lý do do người duyệt nhập qua CLI là tùy chọn. Slack ghi lựa chọn và danh tính người duyệt.
+
+`--verify-bucket` cần quyền đọc đối tượng và phiên bản S3 tương ứng. Mã thoát 2 báo có bằng chứng thiếu, lỗi đọc,
+sai SHA-256 hoặc số cảnh báo lệch với lịch sử. `match` xác nhận dữ liệu lưu khớp với mã băm trong hồ sơ.
+Nếu `truncated=true`, phép kiểm chỉ bao gồm phần đã lưu. Nhật ký DynamoDB và kết luận của người duyệt nằm ngoài phép kiểm này.
+
 Cùng một đường kiểm tra với Slack (trạng thái, token một lần, audit `channel=cli`). Đây là cổng **của con người**:
 `--approver` phải nằm trong `/siemsoar/slack/approver_ids` (cùng danh sách Slack dùng), lệnh chỉ chạy trong terminal
 tương tác và yêu cầu gõ lại mã case; credential AWS một mình (script, tự động hóa, trợ lý AI) không phải là phê duyệt.

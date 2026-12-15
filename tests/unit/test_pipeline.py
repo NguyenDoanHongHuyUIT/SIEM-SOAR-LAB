@@ -90,3 +90,44 @@ def test_a_recurring_guardduty_finding_is_not_mistaken_for_a_redelivery(store):
     b = pipeline.ingest(schema.normalize_event(again), store, start=lambda cid: "arn:exec")
     assert b["action"] == "deduplicated" and b["case_id"] == a["case_id"]
     assert store.get_case(a["case_id"])["alert_count"] == 2
+    from siemsoar.explanation import decision_record, verify_evidence
+    record = decision_record(store.get_case(a["case_id"]), store.list_audit(a["case_id"]))
+    merged = next(row["origin"] for row in record["history"] if row["action"] == "alert_deduplicated")
+    assert merged["delivery_id"] != record["origin"]["delivery_id"]
+    assert merged["evidence"]["key"] != record["raw_ref"]
+    assert verify_evidence(record, "siemsoar-evidence-test")
+    merged["evidence"]["sha256"] = "0" * 64
+    assert not verify_evidence(record, "siemsoar-evidence-test")
+    assert "mismatch" in record["evidence_checks"].values()
+
+
+def test_explain_preserves_rule_revision_and_scope_decision(store, sfn, capsys):
+    import json
+
+    from tools import soarctl
+
+    event = ev.clone(ev.WAZUH_FIM)
+    event["detail"]["rule"]["groups"].append("siemsoar_rev_deadbee")
+    cid = ingest_handler.handler(event)["case_id"]
+    store.update_case(cid, plan_note="protected target", response_plan={"type": "none"}, task_token="do-not-print")
+    assert soarctl.main(["explain", cid, "--verify-bucket", "siemsoar-evidence-test"]) == 0
+    output = capsys.readouterr().out
+    assert "do-not-print" not in output and "full_log" not in output
+    record = json.loads(output)
+    assert record["origin"]["rule_revision"] == "deadbee"
+    assert record["origin"]["requested_plan"] == "ec2_isolate"
+    assert record["effective_plan"] == "none" and record["plan_note"] == "protected target"
+    assert len(record["origin"]["policy_sha256"]) == 64
+
+
+def test_missing_evidence_never_counts_as_verified(store, sfn, capsys, monkeypatch):
+    import json
+
+    from tools import soarctl
+
+    monkeypatch.setattr(pipeline, "store_raw", lambda alert: None)
+    cid = ingest_handler.handler(ev.guardduty_instance(sev=2))["case_id"]
+    assert soarctl.main(["explain", cid, "--verify-bucket", "siemsoar-evidence-test"]) == 2
+    record = json.loads(capsys.readouterr().out)
+    assert record["evidence_checks"]["opening_alert"] == "unavailable"
+    assert "Low" in record["origin"]["basis"] and record["effective_plan"] == "none"
