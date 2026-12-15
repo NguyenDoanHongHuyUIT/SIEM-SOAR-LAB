@@ -71,7 +71,7 @@ này và sự cố bị bỏ sót cần xem thêm ở bảng chất lượng rul
 
 * `scripts/run_atomic.py` tự thực thi YAML Atomic theo đúng quy ước ART (thay `#{input}`, `PathToAtomicsFolder`, executor của test, kiểm `prereq_command`, tải file `src/` cùng commit). Thiếu điều kiện tiên quyết → mã 3 → *lỗi thực thi*, không phải FN. Mã thoát của lệnh atomic được ghi lại; hành vi có xảy ra hay không do `verify:` của kịch bản quyết định. Đã chạy thật trên Ubuntu 24.04 cho T1136.001 #1/#6, T1078.003 #9, T1548.003 #5, T1098.004 #1, T1110.004 #1 (thiếu sshpass → mã 3).
 * `simulation/catalog.py` kiểm từng kịch bản với nguồn ghim: GUID phải thuộc đúng kỹ thuật trong chỉ mục ART (cùng commit), finding của Stratus phải đúng finding mà trang Stratus ghi và là loại *active* trong danh mục AWS, pcap phải có trong `rules/pcaps/provenance.json`. Kỳ vọng phải trỏ tới rule có thật, khớp trạng thái vòng đời, và kỹ thuật của kịch bản phải liên quan tới nhãn ATT&CK của rule (nếu không, lint báo "mapping hoặc kỳ vọng sai").
-* Sau lượt **lành tính**, runner đóng case sinh ra trên máy mục tiêu với actor `sim:ground-truth` (để không chặn restore về sau); bộ đánh giá không bao giờ tính chúng là phản hồi của người.
+* Sau lượt **lành tính**, runner chỉ tự đóng mẫu GuardDuty đúng kịch bản và có cờ mẫu của nhà cung cấp. Trùng thời gian hay máy đích không cho phép tự đóng sự cố.
 * Không còn rule khớp marker do chính kịch bản ghi (`100130` đã bị xóa). Cơ chế `canary: true` của bộ đánh giá vẫn có cho trường hợp ai đó thêm rule như vậy: nó chỉ được báo riêng, không tính TP/FP/FN hay ATT&CK coverage. Tính sống của pipeline được kiểm bằng GuardDuty sample finding của AWS (`aws-guardduty-sample`, `pipeline_only`).
 * **Kịch bản shadow phải chứng minh rule đã bắn.** `case: false` một mình sẽ PASS cả khi rule hỏng. Runner hỏi manager (`alerts.json`, qua SSM) và ghi `run.observed`; `evaluate` chỉ tính `shadow_ok` khi alert thật sự có, `shadow_missed` (và FN nếu kịch bản độc hại) khi không, `shadow_unverified` khi chưa ai kiểm.
 * **Lượt chạy lỗi thực thi** (SSM/atomic/Stratus lỗi, lệnh `verify:` thất bại) mang `execution_error` và bị loại khỏi FN, coverage; **case từ GuardDuty sample** (`sample: true`) bị loại khỏi TP/FP và độ trễ.
@@ -146,3 +146,29 @@ Bản HTML ngoại tuyến không truy vấn AWS.
   Nhóm lỗi và hết hạn gồm cả sự cố cũ. Thời gian trên danh sách dùng giờ Việt Nam, nhật ký giữ mốc thời gian gốc.
 - **Đánh giá** hiển thị độ chính xác, thời gian xử lý và kết quả khôi phục.
 - **Luật phát hiện** cho phép chuyển giữa SIEM và SOAR. Mở mục báo động giả để so sánh theo phiên bản luật.
+
+
+### Nguồn gốc và kết luận
+
+Bộ lọc **Mọi nguồn gốc** chỉ thay đổi danh sách sự cố. Bốn bộ đếm trạng thái và các tab còn lại bao quát cả phạm vi báo cáo.
+Chọn **Thực nghiệm** để xem chung mẫu thử và các sự cố gắn với mô phỏng. Chọn **Chưa xác minh** để rà soát
+những sự cố chưa liên kết được với thử nghiệm. Không coi nhóm này là tập các cuộc tấn công thật.
+
+| Dữ kiện của cảnh báo mở hồ sơ | Cách hiển thị |
+|---|---|
+| GuardDuty cung cấp cờ mẫu | Mẫu thử, kể cả khi không tìm được lượt chạy |
+| Mã lượt thử hoặc tác nhân mô phỏng khớp duy nhất với một lượt hợp lệ | Gắn với mô phỏng. Tác nhân chỉ chứng minh ai xử lý |
+| Máy đích, cửa sổ thời gian và luật cùng khớp hoặc đích duy nhất khớp luật | Gắn với mô phỏng theo suy luận |
+| Chỉ trùng thời gian, xung đột mã, nhiều lượt cùng khớp, thiếu dữ liệu hoặc lỗi quan sát | Chưa xác minh |
+
+Cách ghép trong báo cáo dựa trên các lượt được cung cấp trong phạm vi hiện tại. Không dùng nhãn của hồ sơ mở đầu
+để suy ra nguồn của mọi cảnh báo gộp. Danh sách sự cố và JSON lưu lý do ghép. Mã lượt thử và tên kịch bản chỉ
+hiển thị khi có liên kết. Trường `runner_decision` cho biết trình thử đã tham gia quyết định.
+
+Điểm đề xuất cần liên kết mô phỏng hợp lệ ngoài các điều kiện chấm đã nêu. Không chấm theo trùng thời gian đơn thuần.
+Kết luận lành tính, báo sai hay đe dọa cần kết luận rõ ràng trong hồ sơ đã đóng với người duyệt qua Slack hoặc CLI,
+không phải mô phỏng hay chạy thử. Chỉ chọn bỏ qua không đủ để xác nhận lành tính. Thống kê phản hồi vận hành
+vẫn ghi nhận thao tác bỏ qua như một tín hiệu để rà soát luật.
+
+Tab **Kiến trúc** minh họa các nhánh và đếm từng mã sự cố một lần tại mỗi bước có nhật ký.
+Các số đếm không phải phép thử sức khỏe dịch vụ hay bằng chứng độc lập về hiệu quả ngăn chặn.

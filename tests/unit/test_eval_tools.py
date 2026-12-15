@@ -1270,7 +1270,7 @@ def test_lab_procedure_techniques_are_reported_but_not_counted_as_coverage():
     assert cov["techniques_exercised"] == [] and cov["techniques_declared_by_lab_procedures"] == ["T1110"]
 
 
-def test_runner_closes_benign_cases_with_the_ground_truth_actor(monkeypatch):
+def test_runner_only_closes_expected_provider_samples(monkeypatch):
     from siemsoar import decisions
     calls = []
     monkeypatch.setattr(decisions, "apply_decision", lambda store, cid, gate, decision, actor, channel:
@@ -1281,7 +1281,13 @@ def test_runner_closes_benign_cases_with_the_ground_truth_actor(monkeypatch):
                   created="2026-10-06T14:00:30.000Z"),
             _case(2, rule="100110", status="NOTIFIED", resource_id="i-0abc1234def567890",
                   created="2026-10-06T18:00:00.000Z")]  # outside the window: left alone
-    assert r.close_benign_cases(BENIGN, mine) == ["C1"]
+    assert r.close_benign_cases(BENIGN, mine) == []
+    assert calls == []
+    sample = {**BENIGN, "kind": "guardduty_sample", "expect": [{"source": "guardduty", "rule_id": "test"}]}
+    cases = [{**c, "source": "guardduty", "rule_id": "test", "sample": True} for c in mine]
+    other = [{**cases[0], "case_id": "C3", "sample": False}, {**cases[0], "case_id": "C4", "rule_id": "other"}]
+    assert not runner.match_expectations(sample["expect"], other, sample)[0]["ok"]
+    assert r.close_benign_cases(sample, cases + other) == ["C1"]
     assert calls == [("C1", "approval", "dismiss", "sim:ground-truth:run-b-9", "cli")]
 
 

@@ -108,6 +108,44 @@ def cohort_table(groups):
     return "".join(rows) or '<tr><td colspan="5">Chưa quan sát lượt lành tính.</td></tr>'
 
 
+ORIGINS = {"sample": "Mẫu thử", "simulation": "Gắn với mô phỏng", "unknown": "Chưa xác minh"}
+BASIS = {
+    "provider_sample": "GuardDuty đánh dấu đây là dữ liệu mẫu.",
+    "event_id": "Mã lượt thử trong cảnh báo khớp với hồ sơ thử nghiệm.",
+    "runner_action": "Trình mô phỏng đã xử lý sự cố này. Chưa đủ để kết luận ai tạo sự kiện ban đầu.",
+    "target_window": "Suy luận từ cùng tài nguyên, khoảng thời gian và luật dự kiến.",
+    "unique_target": "Khớp tài nguyên dành riêng cho lượt thử và luật dự kiến.",
+    "ambiguous": "Nhiều lượt thử cùng khớp.",
+    "invalid_run": "Lượt thử hoặc bước thu thập dữ liệu gặp lỗi.",
+    "time_only": "Chỉ trùng thời gian. Không có tài nguyên đích để đối chiếu.",
+    "unexpected_rule": "Luật không nằm trong danh sách dự kiến của lượt thử.",
+    "no_link": "Chưa tìm thấy lượt thử phù hợp trong phạm vi báo cáo.",
+    "conflict": "Mã lượt thử trong cảnh báo khác mã trong nhật ký duyệt.",
+}
+VERDICTS = {"threat": "Đã xác nhận đe dọa", "benign": "Đã xác nhận lành tính", "false_alarm": "Đã xác nhận báo sai",
+            "test": "Dữ liệu thử nghiệm", "benign_test": "Kịch bản lành tính", "unverified": "Chưa có kết luận"}
+
+
+def attribution_panel(a):
+    link = f'<p>{text(a["scenario"])} · {text(a["run_id"])}</p>' if a["run_id"] else ""
+    actor = "<p>Quyết định do trình mô phỏng ghi nhận.</p>" if a["runner_decision"] else ""
+    return (f'<div class="origin"><b>{ORIGINS[a["kind"]]} · {VERDICTS[a["verdict"]]}</b>'
+            f'<p>{BASIS[a["basis"]]}</p>{link}{actor}</div>')
+
+
+def flow_stats(cases):
+    """Observed stages, counted once per case. Never infer an approval from notification alone."""
+    stages = {"case_created": "Mở hồ sơ", "enriched": "Bổ sung bối cảnh", "status:NOTIFIED": "Đã thông báo",
+              "status:APPROVED": "Đã duyệt", "status:ISOLATED": "Đã ngăn chặn", "status:RESTORED": "Đã khôi phục"}
+    counts = dict.fromkeys(stages, 0)
+    for c in cases:
+        if c["dry_run"] or c["attribution"]["kind"] == "sample":
+            continue
+        for action in {e["action"] for e in c["trace"]["timeline"]} & stages.keys():
+            counts[action] += 1
+    return "".join(f'<li><strong>{counts[k]}</strong>{label}</li>' for k, label in stages.items())
+
+
 def review(c, score):
     label = c["label"]
     if score:
@@ -128,15 +166,22 @@ def review(c, score):
     state = c["status"]
     title = TITLES.get(str(c["rule_id"]), c["rule_id"])
     name = SOURCES.get(c["source"], c["source"])
-    badge = '<em>Mẫu thử</em>' if label == "sample" else '<em>Chạy thử</em>' if c["dry_run"] else ""
+    a = c["attribution"]
+    badge = f'<em class="{a["kind"]}">{ORIGINS[a["kind"]]}</em>'
+    if a["verdict"] in {"benign", "threat", "false_alarm"}:
+        badge += f'<em>{VERDICTS[a["verdict"]]}</em>'
+    if c["dry_run"]:
+        badge += "<em>Chạy thử</em>"
     when = next((e["time"] for e in c["trace"]["timeline"] if e["action"] == "case_created"), None)
-    return (f'<tr data-grade="{status}" data-state="{text(state)}" data-group="{group(state)}">'
+    return (f'<tr data-grade="{status}" data-state="{text(state)}" data-group="{group(state)}"'
+            f' data-origin="{a["kind"]}" data-verdict="{a["verdict"]}">'
             f'<th><button class="incident" data-id="{text(c["case_id"])}">{text(title)}</button>{badge}'
             f'<small>{text(name)} · <time>{text(when)}</time></small>'
             f'<div class="trace" hidden><h3>{text(title)}</h3><p>{text(name)} · {text(c["rule_id"])}'
-            f' · {text(c["severity"])} · {text(state)}</p><b>Đề xuất</b><p>{effective} · {evidence}</p>'
+            f' · {text(c["severity"])} · {text(state)}</p>{attribution_panel(a)}'
+            f'<b>Đề xuất</b><p>{effective} · {evidence}</p>'
             f'<b>Đánh giá</b><p class="{status}">{reason}</p>'
-            f'<p>Yêu cầu ban đầu · {requested}<br>Kỳ vọng · {expected}<br>{target}<br>Lượt thử · {text(score.get("run_id"))}</p>'
+            f'<p>Yêu cầu ban đầu · {requested}<br>Kỳ vọng · {expected}<br>{target}</p>'
             f'{trace_panel(c)}</div></th><td>{effective}</td>'
             f'<td><span class="pill {group(state)}">{text(STATES.get(state, state))}</span></td>'
             f'<td class="arrow" aria-hidden="true">›</td></tr>')
@@ -159,6 +204,8 @@ def render_dashboard(m: dict, *, live=False) -> str:
     return template.substitute(
         window=f'Từ <time>{text(m["scope"]["since"])}</time>' if m["scope"].get("since") else "Toàn bộ lịch sử",
         mode="live" if live else "offline", mode_label="Trực tuyến · 30 giây" if live else "Báo cáo ngoại tuyến",
+        flow=flow_stats(cases), samples=m["origins"]["sample"], simulated=m["origins"]["simulation"],
+        unknown=m["origins"]["unknown"],
         recovery=restore_table(cases), cohorts=cohort_table(m["detection_quality"]["benign_cohorts"]),
         plans=d["plans_checked"], matching=d["plans_matching"], wrong=d["wrong_targets"],
         pending=sum(group(c["status"]) == "open" for c in cases),
