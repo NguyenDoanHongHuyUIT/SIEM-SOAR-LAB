@@ -147,13 +147,31 @@ Wazuh hay Suricata. Nhật ký, danh sách và chi tiết dùng cùng bản ghi,
 Không xuất toàn bộ payload, định danh người duyệt hay tham số hành động. Tiêu đề có thể chứa tên máy hoặc mã
 tài nguyên. Giữ báo cáo trong phạm vi nội bộ.
 
-Đặt biến môi trường `EVIDENCE_BUCKET` khi chạy `evaluation.live` hoặc `evaluation.evaluate` trực tuyến để đọc thêm bằng chứng S3 của cảnh báo mở hồ sơ.
+Đặt biến môi trường `EVIDENCE_BUCKET` khi chạy `evaluation.live` hoặc `evaluation.evaluate` trực tuyến để đối chiếu S3 cho cảnh báo mở hồ sơ và cảnh báo gộp có đủ dữ liệu.
 Cần quyền đọc đối tượng và phiên bản tương ứng, có thể phát sinh phí. Bộ nhớ đệm giữ tối đa 512 kết quả theo khóa,
 phiên bản, SHA-256 và nguồn trong tiến trình. Khởi động lại để đọc lại bản không ghim phiên bản. Nếu có mã băm,
 phải khớp trước khi dùng tiêu đề. So khớp ID sự kiện và luật trước khi hiển thị. Khi tiêu đề khác, giữ cả hai.
 Chỉ ưu tiên tiêu đề S3 khi có phiên bản, SHA-256 khớp và không có xung đột eventLastSeen.
 Với hồ sơ còn lại, trang dùng `case.title` hoặc hiển thị rõ `rule_id`. Bản không ghim phiên bản chỉ chứng minh
-giá trị đọc được khi truy vấn. Báo cáo không truy vấn lại từng cảnh báo gộp.
+giá trị đọc được khi truy vấn. Với mỗi cảnh báo gộp, đọc riêng nguồn, tiêu đề, mã giao nhận và tham chiếu bằng chứng từ nhật ký.
+Không lấy thông tin của cảnh báo mở hồ sơ để điền vào bản ghi thiếu.
+
+Trong **Sự cố**, lọc **Chuỗi cảnh báo** để tìm hồ sơ thiếu bằng chứng hoặc có chênh lệch.
+Mã tra cứu là phần đầu SHA-256 của nguồn và mã giao nhận. Hệ thống so sánh toàn bộ mã băm khi tìm bản trùng
+trong một hồ sơ. Trạng thái khớp toàn bộ cần một mốc mở, số cảnh báo khớp, mã giao nhận riêng biệt,
+bằng chứng đúng phiên bản và SHA-256 cùng các trường nguồn khớp. Thiếu quyền đọc, bằng chứng bị cắt hoặc
+bản ghi cũ thiếu trường đều chưa được xác minh. Chênh lệch loại hồ sơ khỏi điểm đề xuất.
+Khớp bằng chứng không chứng minh mọi cảnh báo gộp có cùng nguyên nhân.
+
+### Bản kỳ vọng trước thử nghiệm
+
+Với kịch bản có `expected_plan`, runner ghi hàng `RUN#<id> / EXPECTATION` bằng thao tác có điều kiện
+trước khi chạy. Nếu không ghi được, lượt thử dừng trước khi thực thi. Chế độ dry-run không ghi.
+Hàng kết quả `META` được lưu riêng. Báo cáo đối chiếu mã lượt, kịch bản, danh sách kỳ vọng và thời điểm
+ghi so với lúc bắt đầu. Thiếu bản độc lập, ghi muộn hoặc bị sửa thì không chấm phương án.
+Bản ngoại tuyến cần trường `predeclared` tương ứng với hàng độc lập. Không điền ngược từ kết quả.
+Điều kiện ghi tránh ghi đè qua runner. Người có quyền sửa trực tiếp bảng vẫn có thể thay đổi dữ liệu.
+Đích đối chiếu lấy từ kết quả lượt chạy, tách khỏi kỳ vọng phương án.
 Thống kê luật vẫn dùng quy tắc ghép thực nghiệm theo cửa sổ. Điểm đề xuất dùng điều kiện chặt hơn ở bảng dưới.
 
 ### Đọc nhanh

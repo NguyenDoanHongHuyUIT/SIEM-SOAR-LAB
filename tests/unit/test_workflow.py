@@ -921,6 +921,7 @@ def test_effective_proposal_scored_after_scope_checks(store, sfn, tags, severity
     run = {"run_id": "synthetic-check", "scenario": "scope", "kind": "fixture", "target": lab.iid,
            "malicious": True, "started_at": "2026-10-06T09:59:50Z", "ended_at": "2026-10-06T10:00:00Z",
            "expect": [{"source": "guardduty", "rule_id": event["detail"]["type"], "expected_plan": expected}]}
+    run["predeclared"] = {**run, "recorded_at": run["started_at"]}
     cid = start(store, event)
     action = "dismiss" if expected == "ec2_isolate" else "acknowledge"
     outcome, _, _ = asl_runner.run(cid, CFG, gates(action))

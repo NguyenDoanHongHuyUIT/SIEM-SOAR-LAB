@@ -569,6 +569,9 @@ class Runner:
             plan = {k: v for k, v in s.items() if k != "_file"}
             self.log(f"dry run, would execute kind={s['kind']}: {json.dumps(plan)}")
             return run
+        if any(e.get("expected_plan") is not None for e in run["expect"]):
+            self.store.record_expectation(run)
+            run["started_at"] = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         kind = s["kind"]
         details: dict = {}
         try:

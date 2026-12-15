@@ -38,7 +38,7 @@ sys.path.insert(0, str(ROOT / "src" / "lambdas"))
 
 from siemsoar.util import parse_iso  # noqa: E402
 
-from evaluation.provenance import read_history, trace  # noqa: E402
+from evaluation.provenance import lineage, read_history, trace  # noqa: E402
 from simulation.catalog import SIM_ACTOR_RE, case_in_run, merged_in_run  # noqa: E402
 
 GROUND_TRUTH_ACTOR = "sim:ground-truth"
@@ -515,7 +515,7 @@ def attribution(case: dict, runs: list[dict]) -> dict:
         kind, basis = "sample", "provider_sample"
         linked = bool(case.get("run_id") and run and exp and run.get("kind") == "guardduty_sample"
                       and not execution_failed(run) and not run.get("observation_error"))
-    elif (case.get("source_check") or {}).get("state") in {"reference_mismatch", "digest_mismatch"}:
+    elif lineage(case)["state"] == "conflict":
         kind, basis = "unknown", "evidence_conflict"
     elif actor and case.get("run_id") and actor.group(1) != case["run_id"]:
         kind, basis = "unknown", "conflict"
@@ -571,6 +571,18 @@ def case_review(case: dict, label: str | None, runs: list[dict]) -> dict:
             "dry_run": dry_run(case), "notified": bool(case.get("notified_at"))}
 
 
+def expectation_state(run):
+    recorded = run.get("predeclared")
+    if not isinstance(recorded, dict):
+        return "no_snapshot"
+    before, start = parse_iso(recorded.get("recorded_at")), parse_iso(run.get("started_at"))
+    if not before or not start or before > start:
+        return "invalid_snapshot_time"
+    if any(recorded.get(k) != run.get(k) for k in ("run_id", "scenario", "expect")):
+        return "changed_expectation"
+    return "predeclared"
+
+
 def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
     """One proposal per notified case. Expectations must have been recorded before the run."""
     rows = []
@@ -593,8 +605,13 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
             target = f"{params['user_name']}/{params['access_key_id']}"
         target_ok = target == run["target"] if target and run.get("target") else None
         correct = None
+        snapshot = expectation_state(run)
         if expected is None:
             reason = "missing_expectation"
+        elif snapshot != "predeclared":
+            reason, target_ok = snapshot, None
+        elif expected not in {"none", "ec2_isolate", "iam_key_disable"}:
+            reason, target_ok = "unsupported_expectation", None
         elif actual == UNKNOWN_PLAN:
             reason = "missing_proposal"
         else:
@@ -605,11 +622,14 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
             else:
                 correct = target_ok
                 reason = {None: "missing_target", True: "match", False: "target_mismatch"}[target_ok]
-        rows.append({"case_id": cid, "run_id": run["run_id"], "expected_plan": expected, "proposed_plan": actual,
+        rows.append({"case_id": cid, "run_id": run["run_id"], "expected_plan": expected,
+                     "snapshot": snapshot, "recorded_at": (run.get("predeclared") or {}).get("recorded_at")
+                     if isinstance(run.get("predeclared"), dict) else None, "proposed_plan": actual,
                      "target_matches": target_ok, "correct": correct, "reason": reason})
     scored = [row for row in rows if row["correct"] is not None]
     matches = sum(row["correct"] for row in scored)
-    comparable = [r for r in rows if r["expected_plan"] is not None and r["proposed_plan"] != UNKNOWN_PLAN]
+    comparable = [r for r in rows if r["snapshot"] == "predeclared" and r["reason"] != "unsupported_expectation"
+                  and r["expected_plan"] is not None and r["proposed_plan"] != UNKNOWN_PLAN]
     return {"cases": rows, "scored": len(scored), "correct": matches,
             "plans_checked": len(comparable),
             "plans_matching": sum(r["expected_plan"] == r["proposed_plan"] for r in comparable),
@@ -844,6 +864,11 @@ def render_markdown(m: dict) -> str:
     if origins := m.get("origins"):
         L[1:1] = ["", f"Nguồn cảnh báo mở case · {origins['sample']} mẫu thử · {origins['simulation']} liên kết mô phỏng"
                   f" · {origins['unknown']} chưa xác minh. Chưa xác minh không đồng nghĩa với tấn công."]
+    chains = [(row.get("trace") or {}).get("lineage") for row in m.get("case_review", [])]
+    if chains and all(chains):
+        counts = {k: sum(c["state"] == k for c in chains) for k in ("verified", "unknown", "conflict")}
+        L[1:1] = ["", f'Chuỗi cảnh báo · {counts["verified"]} hồ sơ khớp toàn bộ · {counts["unknown"]} thiếu bằng chứng'
+                  f' · {counts["conflict"]} có chênh lệch. Kết quả không xác nhận tính đúng đắn của đề xuất.']
     lat = m["detection_latency_by_source_s"]
     for s in sorted(set(lat["alert_to_case"]) | set(lat["run_start_to_case"])):
         L.append(f"| {s} | {_fmt(lat['alert_to_case'].get(s))} | {_fmt(lat['run_start_to_case'].get(s))} |")

@@ -125,7 +125,9 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <option value="lab">Thực nghiệm</option><option value="sample">Mẫu thử ($samples)</option>
 <option value="simulation">Gắn với mô phỏng ($simulated)</option>
 <option value="unknown">Chưa xác minh ($unknown)</option></optgroup>
-<optgroup label="Bằng chứng"><option value="diff">Chênh lệch S3 ($differences)</option><option value="title">Khác tiêu đề ($title_changes)</option></optgroup>
+<optgroup label="Chuỗi cảnh báo"><option value="chain-verified">Đã đối chiếu ($complete)</option>
+<option value="chain-unknown">Thiếu bằng chứng ($incomplete)</option><option value="chain-conflict">Có chênh lệch ($conflicts)</option></optgroup>
+<optgroup label="Bằng chứng mở hồ sơ"><option value="diff">Chênh lệch S3 ($differences)</option><option value="title">Khác tiêu đề ($title_changes)</option></optgroup>
 <optgroup label="Kết luận"><option value="threat">Người duyệt · true_positive</option><option value="benign">Người duyệt · benign</option>
 <option value="false_alarm">Người duyệt · false_positive</option><option value="unverified">Chưa có kết luận</option></optgroup></select>
 <select id="state" aria-label="Trạng thái"><option value="">Mọi trạng thái</option></select>
@@ -143,6 +145,8 @@ meter{display:block;width:90px;accent-color:#04796d}meter::-webkit-meter-optimum
 <article>Thiếu kỳ vọng<strong>$missing</strong><small>Chưa thể chấm đề xuất</small></article>
 </div>
 <section><h2>Phạm vi đánh giá</h2>
+<p>Chuỗi cảnh báo · $complete hồ sơ khớp toàn bộ · $incomplete thiếu bằng chứng · $conflicts có chênh lệch.</p>
+<p>Chấm đề xuất khi kỳ vọng được lưu riêng trước lượt thử và khớp bản kết quả. Việc đối chiếu bằng chứng được báo cáo riêng.</p>
 <p><b>$samples mẫu thử · $simulated gắn với mô phỏng · $unknown chưa xác minh nguồn gốc</b></p>
 <p>Không tìm thấy lượt thử phù hợp chưa đủ để kết luận đây là đe dọa. Chỉ gắn mô phỏng khi mã lượt thử, nguồn và luật khớp duy nhất. Chọn sự cố để xem căn cứ.</p>
 <p>$runs lượt thử · $measured trong $total sự cố được phân tích. Đã loại $excluded sự cố mẫu, thử luồng hoặc lượt lỗi.</p>
@@ -225,7 +229,7 @@ function review(reset=true){
  const hits=rows.filter(row=>{
   row.hidden=true;
   const d=row.dataset;
-  const matches=!origin || (origin==='title' && d.title==='1') || (origin==='diff' && d.diff==='1') || d.origin===origin || d.verdict===origin ||
+  const matches=!origin || origin==='chain-'+d.chain || (origin==='title' && d.title==='1') || (origin==='diff' && d.diff==='1') || d.origin===origin || d.verdict===origin ||
     (origin==='lab' && ['sample','simulation'].includes(d.origin));
   return matches && (!state||d.state===state)&&(!grade||d.grade===grade)&&(group==='all'||d.group===group)
    && (row.querySelector('button').dataset.id+' '+row.textContent).toLowerCase().includes(query);

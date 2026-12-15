@@ -31,7 +31,8 @@ def origin_of(alert: dict, evidence: dict | None) -> dict:
         basis = ("Rule requested EC2 isolation. Target eligibility is checked during enrichment."
                  if requested == "ec2_isolate" else "Rule supplied no supported containment request.")
         severity_source = policy()[source]["source"]
-    return {"rule_id": alert["rule_id"], "rule_revision": revision, "policy_sha256": policy_digest(),
+    return {"source": source, "title": alert.get("title"), "last_seen": (alert.get("extra") or {}).get("last_seen"),
+            "rule_id": alert["rule_id"], "rule_revision": revision, "policy_sha256": policy_digest(),
             "delivery_id": alert.get("delivery_id") or alert["source_id"],
             "severity_source": severity_source, "severity_native": alert.get("severity_native"),
             "severity_id": alert.get("severity_id"), "requested_plan": requested, "basis": basis, "evidence": evidence}
