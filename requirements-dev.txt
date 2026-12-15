@@ -1,5 +1,5 @@
 boto3>=1.44.19
-moto[dynamodb,s3,sns,stepfunctions,ec2,iam,ssm,secretsmanager]>=5.2.6
+moto[dynamodb,s3,sns,stepfunctions,ec2,iam,ssm,secretsmanager]>=5.2.7
 pytest>=9.2.0
 pyyaml>=6.0.4
 ruff>=0.17.6
