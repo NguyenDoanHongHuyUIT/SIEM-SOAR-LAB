@@ -220,23 +220,20 @@ def render_dashboard(m: dict, *, live=False) -> str:
     rows = "".join(review(c, grades.get(c["case_id"], {})) for c in cases)
     operations = m.get("operations") or {}
     checked = operations.get("checked")
-    example = next((c for c in cases if c["trace"]["recovery"] in {"legacy", "verified"}), None)
-    walkthrough = (f'<button class="example" data-case="{text(example["case_id"])}">'
-                   'Xem một ca đã khôi phục →</button>' if example else "")
     times = []
     for key, name in TIMES.items():
         stat = m[key]
         values = "".join(f'<td>{text(stat[k])}</td>' for k in ("n", "p50", "p95", "max"))
         times.append(f"<tr><th>{name}</th>{values}</tr>")
     ci = d["accuracy_ci95"]
-    certainty = f"Khoảng 95% từ {percent(ci[0])} đến {percent(ci[1])}" if ci else "Chưa đủ dữ liệu để kết luận"
+    certainty = f"Khoảng 95% từ {percent(ci[0])} đến {percent(ci[1])}" if ci else "Chưa đủ dữ liệu"
     template = Template(Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8"))
     return template.substitute(
         window=f'Từ <time>{text(m["scope"]["since"])}</time>' if m["scope"].get("since") else "Toàn bộ lịch sử",
-        mode="live" if live else "offline", mode_label="Trực tuyến · 30 giây" if live else "Báo cáo ngoại tuyến",
+        mode="live" if live else "offline", mode_label="Live · 30s" if live else "Offline",
         services=activity.services(operations), recent=activity.recent(cases),
-        aws_checked=("Đọc AWS lúc " + activity.stamp(checked) if checked else "Không có dữ liệu trạng thái AWS"),
-        walkthrough=walkthrough, flow=flow_stats(cases), samples=m["origins"]["sample"], simulated=m["origins"]["simulation"],
+        aws_checked=(f'AWS · <time>{text(checked)}</time>' if checked else "AWS · —"),
+        flow=flow_stats(cases), samples=m["origins"]["sample"], simulated=m["origins"]["simulation"],
         unknown=m["origins"]["unknown"], differences=sum(map(differs, cases)),
         complete=sum(c["trace"]["lineage"]["state"] == "verified" for c in cases),
         conflicts=sum(c["trace"]["lineage"]["state"] == "conflict" for c in cases),

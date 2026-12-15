@@ -74,3 +74,16 @@ def test_compact_views_keep_all_cases_and_escape_unknown_rules():
     assert 'Đã đóng<strong>3' in html
     assert 'id="analysis" class="view" hidden' in html and 'id="rules" class="view" hidden' in html
     assert '<unknown>' not in html and '&lt;unknown&gt;' in html
+
+
+def test_log_feed_includes_older_and_undated_entries_in_time_order():
+    from evaluation.activity import recent
+
+    events = [{"time": f"2026-12-15T00:00:{i:02d}Z", "action": f"status:{i}"} for i in range(12)]
+    events.extend([{"time": None, "action": "<undated>"},
+                   {"time": "2026-12-15T05:00:00+07:00", "action": "earliest"}])
+    feed = recent([{"case_id": "c", "title": "Original", "source": "wazuh", "trace": {"timeline": events},
+                    "attribution": {"kind": "unknown"}}])
+    assert feed.count('class="activity"') == len(events)
+    assert feed.index("status:11") < feed.index("status:0") < feed.index("earliest") < feed.index("&lt;undated&gt;")
+    assert "15/12/26 07:00:11" in feed and "2026-12-15T00:00:11Z" in feed
