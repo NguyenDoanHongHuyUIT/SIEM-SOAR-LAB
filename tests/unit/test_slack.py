@@ -119,9 +119,13 @@ def test_review_context_is_shared_without_exposing_raw_data():
 
 def test_approval_card_quotes_aws_recommendation_and_medium_states_it():
     from siemsoar.policy import policy
+    from siemsoar.schema import normalize_event
+
+    from tests.fixtures.events import guardduty_instance
+
     levels = {lv["caption"]: lv for lv in policy()["guardduty"]["levels"]}
-    medium = {**CASE, "severity_id": 3, "severity": "Medium", "severity_native": 5.0,
-              "recommendation": levels["Medium"]["recommendation"], "approve_statement": levels["Medium"]["approve_statement"]}
+    medium = {**CASE, **normalize_event(guardduty_instance(sev=5.0))}
+    assert medium["approve_statement"] == policy()["guardduty"]["response"]["medium_approval"]
     blocks = slack.card_blocks(medium, "approval")
     assert levels["Medium"]["recommendation"] in _text(blocks)
     for button in _buttons(blocks):
