@@ -1,5 +1,7 @@
 # Đánh giá (Chương 6)
 
+[Xem cách đối chiếu nguồn cảnh báo, chỉ số vận hành và Shadow Mode](assurance.md).
+
 Quy trình: chạy kịch bản lặp lại → mỗi lượt có `run_id`, **máy mục tiêu**, kỹ thuật, độc hại/lành tính và kỳ vọng (ground truth)
 lưu ở `RUN#<id>` → runner đọc **mọi alert SIEMSOAR** Wazuh sinh trên máy mục tiêu trong cửa sổ chạy (`run.siem_alerts`, mọi trạng thái
 vòng đời) → `evaluate` ghép case với lượt chạy (theo `run_id` nếu log mang được nó, nếu không theo **máy mục tiêu + cửa sổ thời gian**;

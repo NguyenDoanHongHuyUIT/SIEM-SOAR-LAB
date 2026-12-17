@@ -72,6 +72,8 @@ def attribute(case: dict, runs: list[dict]) -> tuple[dict | None, dict | None]:
     on its rule, if the run listed one. Overlapping runs on the same target make the case ambiguous: (None, None).
     A run whose execution failed is a candidate only when no executed run claims the case: it carried out nothing
     (lab session 3: a Stratus run that never started had no target, so its window also covered the next run's case)."""
+    if (case.get("origin") or {}).get("run_id_conflict"):
+        return None, None
     owners = [r for r in runs if case_in_run(case, r)]
     if len(owners) > 1:
         owners = [r for r in owners if not execution_failed(r)] or owners
@@ -155,7 +157,8 @@ def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] =
             labels[c["case_id"]] = "invalid_run"
             continue
         b = bucket(str(c["rule_id"]))
-        if (run and rejected[run["run_id"]]) or lineage(c)["state"] == "conflict":
+        if ((run and rejected[run["run_id"]]) or (c.get("origin") or {}).get("run_id_conflict")
+                or lineage(c)["state"] == "conflict"):
             label = "unlabelled"
             b[label] += 1
         elif run is None:
@@ -187,7 +190,10 @@ def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] =
             b = bucket(str(e["rule_id"]))
             if e.get("case", True) and run.get("malicious") is True and any(
                     str(c["rule_id"]) == str(e["rule_id"]) and c["source"] == e["source"] and merged_in_run(c, run)
-                    for c in cases if not c.get("sample") and lineage(c)["state"] != "conflict"):
+                    for c in cases if not c.get("sample") and lineage(c)["state"] != "conflict"
+                    and not (c.get("origin") or {}).get("run_id_conflict")
+                    and not any(((a.get("detail") or {}).get("origin") or {}).get("run_id_conflict")
+                                for a in c.get("audit") or [] if a.get("action") == "alert_deduplicated")):
                 b["tp"] += 1          # detected; dedup merged it into the case already open on this target
                 b["tp_merged"] += 1
                 continue
@@ -534,7 +540,7 @@ def attribution(case: dict, runs: list[dict]) -> dict:
         kind, basis = "sample", "provider_sample"
         linked = bool(case.get("run_id") and run and exp and run.get("kind") == "guardduty_sample"
                       and not execution_failed(run) and not run.get("observation_error"))
-    elif lineage(case)["state"] == "conflict":
+    elif (case.get("origin") or {}).get("run_id_conflict") or lineage(case)["state"] == "conflict":
         kind, basis = "unknown", "evidence_conflict"
     elif actor and case.get("run_id") and actor.group(1) != case["run_id"]:
         kind, basis = "unknown", "conflict"
