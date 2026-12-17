@@ -34,17 +34,18 @@ source = "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings-sev
 # quoted. A value in no band (outside 1.0-10.0, or between bands such as 3.95) stays an alert with severity_id 99 (Other),
 # its native value as the label, and no response plan.
 #
-# `offer_response` follows AWS's per-level recommendations: Critical/High remediate at once; Medium consider the resource
-# compromised if the activity cannot be confirmed as authorized; Low "no immediate recommended action". The approver
-# always decides; Low has no plan to approve, it is acknowledged. `approve_statement` is what approving a Medium finding
-# states (AWS: "If you cannot identify the cause, or confirm the activity was authorized, you should consider the resource
-# compromised").
+# The operator decides which vendor bands may present a resource action to a reviewer.
+[guardduty.response]
+basis = "operator-policy"
+reason = "Retain the lab approval workflow for these severity bands. This is eligibility only, not evidence of compromise."
+eligible_levels = ["Medium", "High", "Critical"]
+medium_approval = "could not confirm the activity is authorized"
+
 [[guardduty.levels]]
 caption = "Critical"
 minimum = 9.0
 maximum = 10.0
 ocsf_severity_id = 5
-offer_response = true
 recommendation = "GuardDuty recommends that you prioritize triaging and remediating all critical severity findings because these issues can be a part of a ransomware attack and can escalate at any time. View details about the involved resources and start addressing the security issues. For more information, see Remediating findings."
 basis = "vendor"
 source = "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings-severity.html#guardduty-finding-severity-level-critical"
@@ -54,7 +55,6 @@ caption = "High"
 minimum = 7.0
 maximum = 8.9
 ocsf_severity_id = 4
-offer_response = true
 recommendation = "GuardDuty recommends that you treat any high severity finding security issue as a priority and take immediate remediation steps to prevent further unauthorized use of your resources. For example, clean up your Amazon EC2 instance or terminate it, or rotate the IAM credentials. Follow the steps in Remediating findings to remediate the finding."
 basis = "vendor"
 source = "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings-severity.html#guardduty-finding-severity-level-high"
@@ -64,8 +64,6 @@ caption = "Medium"
 minimum = 4.0
 maximum = 6.9
 ocsf_severity_id = 3
-offer_response = true
-approve_statement = "could not confirm the activity is authorized"
 recommendation = "GuardDuty recommends investigating the potentially impacted resource at your earliest convenience. Remediation steps will vary by resource and finding family. An establish approach is for you to confirm that the activity is authorized and consistent with your use case. If you cannot identify the cause, or confirm the activity was authorized, you should consider the resource compromised. Follow the steps in Remediating findings to remediate the finding."
 basis = "vendor"
 source = "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings-severity.html#guardduty-finding-severity-level-medium"
@@ -75,23 +73,24 @@ caption = "Low"
 minimum = 1.0
 maximum = 3.9
 ocsf_severity_id = 2
-offer_response = false
 recommendation = "There is no immediate recommended action, but it is worth taking a note of this information as it may indicate someone is looking for weak points in your environment."
 basis = "vendor"
 source = "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings-severity.html#guardduty-finding-severity-level-low"
 
-# What a finding can trigger. First matching entry wins. `resource_type` is the finding's resource.resourceType
+# One local response per resource. Multi-resource and unlisted catalogue labels remain review-only. `resource_type` is the finding's resource.resourceType
 # (https://docs.aws.amazon.com/guardduty/latest/APIReference/API_Resource.html). Anything not listed gets no response
 # plan: a human can only Acknowledge it. Extend here when SIEMSOAR learns to contain another resource type.
 [[guardduty.plans]]
 resource_type = "Instance"
 resource_kind = "ec2_instance"
+catalogue_label = "Amazon EC2"
 plan = "ec2_isolate"
 basis = "operator-policy"
 reason = "the containment SIEMSOAR implements for an EC2 instance; a human approves it on every case"
 [[guardduty.plans]]
 resource_type = "AccessKey"
 resource_kind = "iam_access_key"
+catalogue_label = "IAM"
 plan = "iam_key_disable"
 user_types = ["IAMUser"]         # accessKeyDetails.userType: only long-lived IAM user keys can be disabled; roles cannot
 basis = "operator-policy"
@@ -212,3 +211,9 @@ first_seen = ["service.eventFirstSeen"]
 basis = "operator-policy"
 reason = "how each extracted value is presented; Wazuh turns JSON numbers into strings"
 names = ["src_port", "dest_port", "alert_severity", "signature_id", "finding_count"]
+
+
+[scope]
+basis = "operator-policy"
+reason = "Restrict proposals to managed lab targets. Resource eligibility never establishes malicious activity."
+workload_zone = "workload"

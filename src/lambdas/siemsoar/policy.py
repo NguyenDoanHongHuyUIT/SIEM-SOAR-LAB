@@ -6,6 +6,7 @@ severity or a response plan on the wrong resource. `validate` is also what the u
 
 from __future__ import annotations
 
+import hashlib
 import json
 import tomllib
 from functools import cache
@@ -54,10 +55,28 @@ def validate(doc: dict) -> dict:
         _need(isinstance(caption, str) and bool(caption) and _number(level.get("minimum")) and _number(level.get("maximum"))
               and level["minimum"] <= level["maximum"], f"guardduty.levels {caption!r}: needs caption, minimum <= maximum")
         _need(level.get("ocsf_severity_id") in known_ids, f"guardduty.levels {caption}: unknown ocsf_severity_id")
-        _need(isinstance(level.get("offer_response"), bool), f"guardduty.levels {caption}: offer_response must be true/false")
         _need(isinstance(level.get("recommendation"), str) and bool(level["recommendation"]),
               f"guardduty.levels {caption}: recommendation is required")
+    bands = sorted(levels, key=lambda lv: lv["minimum"])
+    _need(all(a["maximum"] < b["minimum"] for a, b in zip(bands[:-1], bands[1:], strict=True)), "overlapping GuardDuty levels")
+    captions = {lv["caption"] for lv in levels}
+    _need(len(captions) == len(levels), "duplicate GuardDuty level")
+    response = gd.get("response", {})
+    eligible = response.get("eligible_levels")
+    _need(response.get("basis") == "operator-policy" and isinstance(eligible, list)
+          and all(isinstance(c, str) and c in captions for c in eligible)
+          and len(set(eligible)) == len(eligible), "guardduty.response needs explicit operator-policy eligible_levels")
+    _need(bool(response.get("medium_approval")), "guardduty.response.medium_approval is required")
+    scope = doc.get("scope", {})
+    _need(scope.get("basis") == "operator-policy" and isinstance(scope.get("workload_zone"), str)
+          and bool(scope["workload_zone"].strip()), "scope needs operator-policy workload_zone")
+    resources = set()
     for plan in gd.get("plans", []):
+        _need(plan.get("basis") == "operator-policy", "guardduty.plans must be operator-policy")
+        _need(plan.get("resource_type") not in resources, "duplicate GuardDuty resource plan")
+        resources.add(plan.get("resource_type"))
+        _need(isinstance(plan.get("catalogue_label"), str) and bool(plan["catalogue_label"]),
+              "guardduty.plans need a catalogue_label")
         _need(plan.get("plan") in PLANS, f"guardduty.plans: unknown plan {plan.get('plan')!r}")
         _need(isinstance(plan.get("resource_type"), str) and plan.get("resource_kind"),
               "guardduty.plans entries need resource_type and resource_kind")
@@ -131,17 +150,26 @@ def entity_paths(family: str) -> dict[str, list[str]]:
 
 
 @cache
-def finding_techniques() -> dict[str, list[str]]:
-    """{GuardDuty finding type: ATT&CK ids} from the generated mapping file named by the policy."""
+def finding_reference() -> dict:
+    """Read both the ATT&CK lookup and the exact AWS resource labels from the bundled snapshot."""
     path = POLICY_PATH.with_name(policy()["guardduty"]["mitre"]["mapping_file"])
     doc = json.loads(path.read_text(encoding="utf-8"))
     _need(doc.get("kind") == "guardduty-attack-mapping" and bool(doc.get("finding_types")),
           f"{path.name} is not a guardduty-attack-mapping snapshot")
-    return doc["finding_types"]
+    catalogue = doc["resource_catalogue"]
+    digest = hashlib.sha256(json.dumps(catalogue["labels"], sort_keys=True).encode()).hexdigest()
+    _need(digest == catalogue["sha256"], "resource catalogue digest mismatch")
+    return doc
+
+
+@cache
+def finding_techniques() -> dict[str, list[str]]:
+    return finding_reference()["finding_types"]
 
 
 def reload_for_tests(text: str | None = None) -> dict:
     """Drop the cache; with `text`, validate that document instead (returns it, does not replace the cache)."""
     policy.cache_clear()
+    finding_reference.cache_clear()
     finding_techniques.cache_clear()
     return validate(tomllib.loads(text)) if text is not None else policy()

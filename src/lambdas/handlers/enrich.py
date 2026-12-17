@@ -6,8 +6,10 @@ from __future__ import annotations
 from botocore.exceptions import ClientError
 from siemsoar import aws, response, scope
 from siemsoar.config import settings
+from siemsoar.explanation import policy_digest
 from siemsoar.policy import policy
 from siemsoar.schema import PLAN_EC2, PLAN_IAM, PLAN_NONE
+from siemsoar.util import iso
 
 from handlers._common import dry_run_of, load
 
@@ -20,35 +22,63 @@ def _criticality(tags: dict) -> str:
     return value if value in policy()["ocsf"]["asset_criticality"] else "Unknown"
 
 
+def _observation(source, path, value, **context):
+    return {"source": source, "path": path, "observed_at": iso(), "value": value, **context}
+
+
+def _protection(tags, source, cfg):
+    key = cfg.protected_tag
+    return _observation(source, "Tags", tags.get(key), key=key, present=key in tags,
+                        operator="absent_or_false", setting="PROTECTED_TAG")
+
+
 def _ec2_facts(plan):
     cfg = settings()
+    source = "ec2:DescribeInstances"
     try:
         info = response.describe_instance(plan["params"]["instance_id"])
     except response.NotFound:
-        return {}, {"instance_exists": False}
+        return {}, {"instance_exists": _observation(source, "error", "NotFound")}
     tags = info["tags"]
     enrichment = {"name": info["name"], "state": info["state"], "vpc_id": info["vpc_id"],
                   "criticality": _criticality(tags), "owner": tags.get("owner"),
                   "zone": tags.get(cfg.zone_tag), "internet_exposed": bool(info["public_ip"]),
                   "security_groups": info["security_groups"]}
-    return enrichment, {"instance_exists": True, "protected": tags.get(cfg.protected_tag, "").lower() == "true",
-                        "workload": tags.get(cfg.zone_tag) == "workload"}
+    zone = policy()["scope"]["workload_zone"]
+    observations = {
+        "instance_exists": _observation(source, "Reservations[].Instances[].State.Name", info["state"]),
+        "protected": _protection(tags, source, cfg),
+        "workload": _observation(source, "Tags", tags.get(cfg.zone_tag), key=cfg.zone_tag, present=cfg.zone_tag in tags,
+                                 setting="ZONE_TAG", operator="equals", expected=zone)}
+    return enrichment, observations
 
 
 def _iam_facts(plan):
     user = plan["params"]["user_name"]
-    if not user.startswith(settings().iam_target_prefix):
-        return {}, {"allowed_prefix": False}
+    cfg = settings()
+    prefix = cfg.iam_target_prefix
+    observations = {"allowed_prefix": _observation("opening_alert", "resource.accessKeyDetails.userName",
+                                                   None, operator="starts_with", setting="IAM_TARGET_PREFIX",
+                                                   expected=prefix, value_ref="response_plan.params.user_name")}
+    allowed = user.startswith(prefix) if prefix else None
+    if not allowed:
+        return {}, observations
+    source = "iam:ListAccessKeys"
     try:
         keys = response.list_keys(user)
+        status = keys.get(plan["params"]["access_key_id"])
+        observations["key_active"] = _observation(source, "AccessKeyMetadata[].Status", status,
+                                                  present=status is not None, operator="equals", expected="Active")
+        source = "iam:ListUserTags"
         tags = {t["Key"]: t["Value"] for t in aws.client("iam").list_user_tags(UserName=user)["Tags"]}
     except ClientError as err:
         if err.response["Error"]["Code"] == "NoSuchEntity":
-            return {}, {"allowed_prefix": True, "user_exists": False}
+            observations["user_exists"] = _observation(source, "error", "NoSuchEntity")
+            return {}, observations
         raise
-    status = keys.get(plan["params"]["access_key_id"], "missing")
-    return ({"criticality": _criticality(tags), "owner": tags.get("owner"), "key_status": status},
-            {"allowed_prefix": True, "user_exists": True, "key_active": status == "Active"})
+    observations["user_exists"] = _observation(source, "Tags", None, returned=True)
+    observations["protected"] = _protection(tags, source, cfg)
+    return {"criticality": _criticality(tags), "owner": tags.get("owner"), "key_status": status}, observations
 
 
 FACTS = {PLAN_EC2: _ec2_facts, PLAN_IAM: _iam_facts}
@@ -85,8 +115,17 @@ def resolve_agent(plan: dict) -> tuple[str | None, str]:
 def handler(event, context=None):
     store, case = load(event)
     plan = case.get("response_plan", {"type": PLAN_NONE, "params": {}})
+    origin = case.get("origin") or {}
+    ref = origin.get("evidence") or {}
+    block = None
+    if origin.get("policy_sha256") != policy_digest():
+        block = "policy_unverified"
+    elif origin.get("initial_target_sha256") != scope.target_hash(plan):
+        block = "initial_target_mismatch"
+    elif not ref.get("sha256") or not ref.get("key") or ref["key"] != case.get("raw_ref") or ref.get("truncated"):
+        block = "raw_evidence_incomplete"
     resolution_note = ""
-    if not case.get("sample") and plan.get("requested") == PLAN_EC2 and plan.get("unresolved"):
+    if not block and not case.get("sample") and plan.get("requested") == PLAN_EC2 and plan.get("unresolved"):
         instance_id, how = resolve_agent(plan)
         if instance_id:
             plan = {"type": PLAN_EC2, "params": {"instance_id": instance_id}, "resolved_via": how}
@@ -96,19 +135,27 @@ def handler(event, context=None):
             store.audit(case["case_id"], "agent_resolved", "system", {"instance_id": instance_id, "via": how})
         else:
             resolution_note = how
-    enrichment, facts = {}, {}
-    if not case.get("sample") and plan["type"] in FACTS:
-        enrichment, facts = FACTS[plan["type"]](plan)
-    decision = scope.evaluate(plan, facts, sample=case.get("sample", False))
+    enrichment, observations = {}, {}
+    if not block and not case.get("sample") and plan["type"] in FACTS:
+        enrichment, observations = FACTS[plan["type"]](plan)
+    decision = scope.evaluate(plan, {}, sample=case.get("sample", False), observations=observations)
+    decision["policy_sha256"] = policy_digest()
+    decision["opening_sha256"] = ref.get("sha256")
+    decision["target_sha256"] = scope.target_hash(plan)
+    if block and not case.get("sample") and (plan["type"] != PLAN_NONE or plan.get("requested")):
+        decision.update(effective=PLAN_NONE, complete=False, reason=block)
     decision["resolved_via"] = plan.get("resolved_via")
+    facts = scope.derive(plan, observations)
     exists = facts.get("instance_exists", facts.get("user_exists"))
     notes = {"provider_sample": "Review only (sample finding)", "instance_exists": "target instance not found",
-             "protected": f"instance carries {settings().protected_tag}=true: notify only",
-             "workload": f"instance is not in zone=workload (tag {settings().zone_tag}): notify only",
+             "protected": f"target carries {settings().protected_tag}=true: notify only",
+             "workload": f"instance is not in zone={policy()['scope']['workload_zone']} (tag {settings().zone_tag}): notify only",
              "allowed_prefix": f"IAM user {plan.get('params', {}).get('user_name')} is outside the containment scope",
              "user_exists": "target IAM user not found", "key_active": "key missing or inactive: notify only",
              "unsupported_plan": "unsupported plan: notify only", "unresolved_target": resolution_note}
     note = notes.get(decision["reason"], "")
+    if not decision["complete"] and decision["reason"] in observations:
+        note = f"Unverified scope condition: {decision['reason']}"
     if decision["effective"] != plan["type"] or case.get("sample"):
         plan = NOTIFY_ONLY
     updates = {"enrichment": enrichment, "response_plan": plan, "resource_exists": exists,

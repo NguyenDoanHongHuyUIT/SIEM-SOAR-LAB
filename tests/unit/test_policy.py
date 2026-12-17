@@ -78,7 +78,9 @@ def test_guardduty_bands_cover_the_published_range_without_overlap():
     levels = sorted(pol.policy()["guardduty"]["levels"], key=lambda lv: lv["minimum"])
     assert [(lv["caption"], lv["minimum"], lv["maximum"]) for lv in levels] == [
         ("Low", 1.0, 3.9), ("Medium", 4.0, 6.9), ("High", 7.0, 8.9), ("Critical", 9.0, 10.0)]
-    assert [lv["offer_response"] for lv in levels] == [False, True, True, True]
+    response = pol.policy()["guardduty"]["response"]
+    assert response["basis"] == "operator-policy"
+    assert response["eligible_levels"] == ["Medium", "High", "Critical"]
 
 
 # ------------------------------------------------------------------ parsing helpers

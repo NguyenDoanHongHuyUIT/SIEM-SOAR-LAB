@@ -181,6 +181,13 @@ def resolve_techniques(ids: set[str], techniques: dict[str, dict]) -> tuple[list
     return sorted(kept), dropped
 
 
+def resource_catalogue(catalogue):
+    """Exact vendor resource labels. No inference from finding names or ATT&CK techniques."""
+    labels = {name: row["resource_type"] for name, row in catalogue["active"].items()}
+    return {"source": catalogue["source"], "generated_at": catalogue["generated_at"],
+            "sha256": hashlib.sha256(json.dumps(labels, sort_keys=True).encode()).hexdigest(), "labels": labels}
+
+
 def build_guardduty(attack: dict, catalogue: dict, raw: bytes | None = None, commit: str = CTID_COMMIT,
                     release: str = CTID_RELEASE, attack_version: str = CTID_ATTACK) -> dict:
     """CTID names come out of free-text comments, so each one is checked against AWS's own finding-type catalogue: a
@@ -217,6 +224,7 @@ def build_guardduty(attack: dict, catalogue: dict, raw: bytes | None = None, com
             "renamed_by_aws": {o: n for o, n in renamed.items() if o in parse_ctid_guardduty(bundle)},
             "retired_finding_types": sorted(f for f in mapping if f in catalogue["retired"]),
             "active_types_without_mapping": sorted(f for f in catalogue["active"] if f not in mapping),
+            "resource_catalogue": resource_catalogue(catalogue),
             "checked_against": catalogue["source"]}
 
 

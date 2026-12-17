@@ -15,7 +15,7 @@ import re
 from datetime import UTC, datetime
 from typing import Any
 
-from .policy import entity_paths, finding_techniques, policy
+from .policy import entity_paths, finding_reference, finding_techniques, policy
 from .util import iso
 
 INSTANCE_ID_RE = re.compile(r"^i-[0-9a-f]{8,17}$")
@@ -143,7 +143,7 @@ def _trim_raw(obj: dict) -> dict:
         return obj
     slim = dict(obj)
     slim.pop("full_log", None)
-    return {"_truncated": True, **{k: slim[k] for k in list(slim)[:12]}}
+    return {**{k: slim[k] for k in list(slim)[:12]}, "_truncated": True}
 
 
 def gd_mitre(finding_type: str) -> list[str]:
@@ -251,19 +251,45 @@ def normalize_guardduty(detail: dict) -> dict:
     severity, level = _gd_severity(detail)
     kind, resource_id, facts = _gd_resource(rtype, res)
     resource: dict[str, Any] = {"type": kind, "id": resource_id, "region": region, "account": account}
-    offer_response = level is not None and level["offer_response"]
-    plan = _gd_plan(rtype, facts) if offer_response and not sample else _plan()
+    gd = policy()["guardduty"]
+    response = gd["response"]
+    offer_response = level is not None and level["caption"] in response["eligible_levels"]
+    entry = next((r for r in gd["plans"] if r["resource_type"] == rtype), None)
+    catalogue = finding_reference()["resource_catalogue"]
+    label = catalogue["labels"].get(ftype)
+    marker_ok = type(sample_value) is bool or (isinstance(sample_value, str) and sample_value.lower() in {"true", "false"})
+    plan = _plan()
     if sample:
-        reason = "GuardDuty sample finding. Review only, no resource action."
+        reason = "provider_sample"
+    elif not marker_ok:
+        reason = "invalid_sample_marker"
+    elif ftype == "Unknown":
+        reason = "missing_finding_type"
     elif level is None:
-        reason = "Missing or unclassified GuardDuty severity. Review only."
+        reason = "unclassified_severity"
     elif not offer_response:
-        reason = f"Lab policy offers no containment for GuardDuty {level['caption']}."
-    elif plan["type"] == PLAN_NONE:
-        reason = "Temporary credentials cannot be disabled." if facts.get("temporary") else (
-            "Resource type or identifiers did not match a supported GuardDuty response.")
+        reason = "level_excluded"
+    elif not entry:
+        reason = "unsupported_resource"
+    elif not label or label != entry["catalogue_label"]:
+        reason = "unverified_finding_resource"
     else:
-        reason = f"GuardDuty {level['caption']} and {rtype} matched the lab response policy."
+        plan = _gd_plan(rtype, facts)
+        reason = "eligible_for_scope_check" if plan["type"] != PLAN_NONE else (
+            "temporary_credentials" if facts.get("temporary") else "resource_requirements_unmet")
+    if reason in {"missing_finding_type", "unverified_finding_resource", "invalid_sample_marker",
+                  "unclassified_severity", "resource_requirements_unmet"}:
+        plan = _plan(rejected=reason)
+    selection = {"resource_type": rtype, "severity_classified": level is not None,
+                 "severity_path": "detail.severity", "sample_marker_present": "sample" in additional,
+                 "sample_marker_valid": marker_ok, "sample": sample, "temporary": facts.get("temporary"),
+                 "user_type": facts.get("user_type"), "selected": plan["type"], "reason": reason,
+                 "offer_response": offer_response if level else None,
+                 "operator_policy": {"path": "guardduty.response", **response},
+                 "resource_policy": entry,
+                 "catalogue": {"source": catalogue["source"], "sha256": catalogue["sha256"], "label": label,
+                               "generated_at": catalogue["generated_at"]},
+                 "vendor_band": {k: level[k] for k in ("caption", "minimum", "maximum", "source")} if level else None}
     # the activity that produced THIS delivery: for a recurring finding (service.count > 1) it is eventLastSeen, not the
     # first occurrence hours earlier (lab 2026-10-19: root usage first seen 04:06, cases at 07:30-09:30 measured 4.4 h)
     event_time = _event_time(service.get("eventLastSeen") or service.get("eventFirstSeen") or detail.get("createdAt"),
@@ -281,15 +307,13 @@ def normalize_guardduty(detail: dict) -> dict:
         "description": detail.get("description", ""),
         **severity,
         "recommendation": level["recommendation"] if level else None,
-        "approve_statement": level.get("approve_statement") if level and not sample else None,
+        "approve_statement": response["medium_approval"] if level and level["caption"] == "Medium" and not sample else None,
         "event_time": event_time,
         "resource": resource,
         "mitre": gd_mitre(ftype),
         "response_plan": plan,
-        "plan_basis": reason,
-        "selection": {"resource_type": rtype, "severity_classified": level is not None,
-                      "offer_response": offer_response if level else None, "sample": sample,
-                      "temporary": facts.get("temporary"), "selected": plan["type"]},
+        "plan_basis": f"{reason} | {level['caption']}" if level else reason,
+        "selection": selection,
         "severity_source": (level or policy()["guardduty"])["source"],
         "dedup_key": _dedup_key("guardduty", "gd-sample" if sample else "gd",
                                 {"rule_id": ftype, "resource_id": resource_id, "resource_type": kind, "source": "guardduty"}),
@@ -361,18 +385,21 @@ def normalize_wazuh(detail: dict) -> dict:
     source = "suricata" if is_suricata else "wazuh"
 
     rule_id = str(rule.get("id", "unknown"))
-    agent_name = agent.get("name", "unknown")
-    if rule_id == "unknown" or not isinstance(agent_name, str) or not agent_name:
+    agent_name = agent.get("name")
+    if (type(rule.get("id")) not in (str, int) or not rule_id.strip() or rule_id == "unknown"
+            or not isinstance(agent_name, str) or not agent_name.strip()):
         raise InvalidEvent("Wazuh rule.id and agent.name are required")
     entities = extract_entities("wazuh", detail)
-    try:
-        level = int(rule.get("level", 0))
-    except (TypeError, ValueError) as err:
-        raise InvalidEvent(f"Wazuh rule.level must be an integer from 0 to {pol['level_max']}") from err
-    if isinstance(rule.get("level", 0), bool) or not 0 <= level <= pol["level_max"]:
+    native = rule.get("level")
+    if native is not None and (type(native) not in (str, int) or not re.fullmatch(r"[0-9]{1,2}", str(native))
+                               or int(native) > pol["level_max"]):
         raise InvalidEvent(f"Wazuh rule.level must be an integer from 0 to {pol['level_max']}")
-    severity = _suricata_severity(detail) if is_suricata else _wazuh_severity(level)
-
+    if is_suricata:
+        severity = _suricata_severity(detail)
+    elif native is None:
+        severity = {"severity_id": 0, "severity": ocsf_caption(0), "severity_native": None}
+    else:
+        severity = _wazuh_severity(int(native))
     full_log = detail.get("full_log", "") or ""
     if not isinstance(full_log, str):
         raise InvalidEvent("Wazuh full_log must be a string")
@@ -398,7 +425,8 @@ def normalize_wazuh(detail: dict) -> dict:
         "event_time": event_time,
         "resource": {"type": resource_type, "id": agent_name, "region": None, "account": None},
         "mitre": mitre,
-        "response_plan": _wazuh_plan(groups, agent_name, entities.get("agent_ip")),
+        "response_plan": (_wazuh_plan(groups, agent_name, entities.get("agent_ip")) if native is not None
+                          else _plan(rejected="missing_rule_level")),
         "dedup_key": _dedup_key(source, "wz", values),
         "sample": False,
         "run_id": run_id,
