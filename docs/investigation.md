@@ -1,0 +1,49 @@
+# Hồ sơ điều tra và tra cứu IP
+
+Chạy từ thư mục gốc của repo bằng tài khoản AWS có quyền đọc bảng vụ việc. Lệnh `investigate` lưu một bản chụp JSON trên máy người điều tra. Lệnh không sửa trạng thái case, quyết định, log hoặc phê duyệt. Các thao tác đọc bằng chứng yêu cầu quyền đọc đúng phiên bản S3.
+
+## 1. Xem vụ việc và chọn hồ sơ liên quan
+
+```powershell
+python -m tools.soarctl list
+$caseId = Read-Host 'Case ID'
+python -m tools.soarctl investigate $caseId
+python -m tools.soarctl related $caseId --verify-bucket $env:EVIDENCE_BUCKET
+```
+
+`cases` giữ nguồn, luật, mức độ gốc, trạng thái, đề xuất và lịch sử thao tác. `group.timeline` chỉ chứa cảnh báo cùng tài nguyên và ngữ cảnh lượt chạy với cảnh báo mở hồ sơ. `excluded` ghi lý do thiếu căn cứ. Hồ sơ cũ thiếu định danh vẫn hiển thị lịch sử. Chỉ chọn thêm mã vụ việc sau khi xem xét bằng chứng.
+
+```powershell
+$other = Read-Host 'Related case ID'
+$reason = Read-Host 'Lý do xem xét cùng nhau'
+python -m tools.soarctl investigate $caseId --include-case $other --reason $reason --verify-bucket $env:EVIDENCE_BUCKET --out reports/review.json
+```
+
+Có thể lặp lại `--include-case`. Các cảnh báo mở hồ sơ phải cùng nhóm. `--out` chỉ tạo tệp mới trong thư mục đã tồn tại. Nội dung lý do được lưu nguyên văn. Không đưa bí mật vào lý do. Giữ bản chụp cục bộ, kể cả khi repo đã bỏ qua thư mục `reports/`.
+
+## 2. Tra cứu khi được phép chia sẻ IP
+
+Mặc định không gửi dữ liệu đến nhà cung cấp. Khi chọn tra cứu, mỗi nhà cung cấp nhận đúng một địa chỉ IP công cộng đã chọn cùng khóa API riêng của họ. Không gửi tài khoản AWS, hồ sơ, log, tệp, email hoặc mã sự cố. Đây là truy vấn GET đọc báo cáo hiện có. Không quét tài nguyên hay báo cáo vi phạm. Địa chỉ công cộng vẫn có thể là dữ liệu nhạy cảm của tổ chức. Chỉ dùng khi được phép chia sẻ.
+
+Điền khóa qua trình quản lý bí mật hoặc nhập ẩn trong phiên PowerShell. Chỉ cần khóa cho dịch vụ được chọn. Không đặt khóa trong tham số lệnh, tệp Git hay nội dung chat.
+
+```powershell
+$env:VIRUSTOTAL_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'VirusTotal API key' -AsSecureString)).Password
+$env:ABUSEIPDB_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'AbuseIPDB API key' -AsSecureString)).Password
+$peer = Read-Host 'Public peer IP from the original alert'
+try {
+    python -m tools.soarctl investigate $caseId --verify-bucket $env:EVIDENCE_BUCKET --lookup-ip $peer --provider virustotal --provider abuseipdb --out reports/peer-review.json
+} finally {
+    Remove-Item Env:VIRUSTOTAL_API_KEY, Env:ABUSEIPDB_API_KEY -ErrorAction SilentlyContinue
+}
+```
+
+IP phải khớp với đối tác trong cảnh báo đã kiểm tra VersionId, SHA-256 và định danh từ S3. Mẫu thử, lượt chạy có dấu hiệu mô phỏng theo `run_id`, địa chỉ riêng, địa chỉ đặc biệt, dữ liệu thiếu hoặc mâu thuẫn sẽ bị từ chối. Khi không có mã lượt chạy, người điều tra vẫn cần xác nhận nguồn sự kiện. Phạm vi EventBridge lấy từ hồ sơ như mô tả trong [đối chiếu bằng chứng](assurance.md).
+
+## 3. Diễn giải kết quả
+
+- [VirusTotal IP report](https://docs.virustotal.com/reference/ip-info) trả số lượng kết quả theo từng nhãn trong [last_analysis_stats](https://docs.virustotal.com/reference/ip-object) và thời điểm phân tích nếu có. Số engine gắn nhãn không phải xác suất máy bị xâm nhập. [Public API](https://docs.virustotal.com/reference/public-vs-premium-api) có giới hạn 4 yêu cầu/phút và 500 yêu cầu/ngày, kèm hạn chế sử dụng thương mại. Kiểm tra điều khoản và gói dịch vụ trước khi áp dụng ngoài lab.
+- [AbuseIPDB CHECK](https://docs.abuseipdb.com/#check-endpoint) cung cấp `abuseConfidenceScore` của nhà cung cấp, tổng lượt báo cáo, số bên báo cáo và thời điểm báo cáo gần nhất nếu có. Mặc định truy vấn 30 ngày theo tài liệu. `--abuse-days` nhận 1 đến 365. Cửa sổ này tính tại thời điểm truy vấn.
+- `intelligence.reports` ghi từng nguồn, endpoint, thời gian, trạng thái HTTP nếu nhận được và dấu băm phản hồi thành công. Chỉ lưu các trường cho phép. Phản hồi thô không được lưu nên không thể tái tạo nội dung chỉ từ dấu băm. Dữ liệu hiện tại không chứng minh tình trạng IP ở thời điểm cảnh báo.
+- `intelligence=null` nghĩa là chưa yêu cầu tra cứu. `not_configured`, `rate_limited`, `not_found`, lỗi mạng và dữ liệu không hợp lệ đều không phải kết quả an toàn. Không tự thử lại. Mỗi dịch vụ chỉ được gọi một lần cho mỗi lệnh. Giữ bản chụp để tránh truy vấn lặp.
+- Mã thoát 0 cho hồ sơ tạo thành công với mọi nguồn yêu cầu trả dữ liệu hợp lệ. Mã 2 báo tham số hoặc bằng chứng không hợp lệ, hoặc có dịch vụ chưa trả được dữ liệu. Khi chỉ một nguồn lỗi, hồ sơ vẫn giữ kết quả của nguồn còn lại. Không cộng điểm hay tự động kích hoạt phản ứng.

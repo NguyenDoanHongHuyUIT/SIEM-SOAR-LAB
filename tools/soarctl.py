@@ -3,6 +3,7 @@
   python -m tools.soarctl list [--status NOTIFIED]
   python -m tools.soarctl show <case_id>
   python -m tools.soarctl explain <case_id>
+  python -m tools.soarctl investigate <case_id> --verify-bucket <bucket> --out reports/review.json
   python -m tools.soarctl decide <case_id> --gate approval --decision approve     # Slack-less fallback channel
   python -m tools.soarctl decide <case_id> --gate approval --decision approve_and_stop   # ec2_isolate: also stop the host
   python -m tools.soarctl decide <case_id> --gate approval --decision dismiss --reason benign_admin
@@ -132,6 +133,18 @@ def main(argv: list[str] | None = None) -> int:
     related.add_argument("--since", help="inclusive event time, ISO 8601 with offset")
     related.add_argument("--until", help="exclusive event time, ISO 8601 with offset")
     related.add_argument("--verify-bucket", help="require matching versioned S3 details for each alert")
+    from evaluation.intelligence import ABUSE_DEFAULT_DAYS, PROVIDERS
+
+    investigation = sub.add_parser("investigate", help="build an investigation without changing AWS cases")
+    investigation.add_argument("case_id")
+    investigation.add_argument("--include-case", action="append", default=[], help="explicitly select a related case")
+    investigation.add_argument("--reason", help="analyst rationale for selecting related cases")
+    investigation.add_argument("--verify-bucket", help="replay versioned evidence from S3")
+    investigation.add_argument("--lookup-ip", help="send this verified public peer IP only to the selected providers")
+    investigation.add_argument("--provider", action="append", choices=sorted(PROVIDERS), default=[])
+    investigation.add_argument("--abuse-days", type=int,
+                               help=f"AbuseIPDB report window (provider default {ABUSE_DEFAULT_DAYS} days)")
+    investigation.add_argument("--out", type=Path, help="save to a new local JSON file, without overwriting")
     dc = sub.add_parser("decide")
     dc.add_argument("case_id")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
@@ -181,25 +194,49 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{c['case_id']}  {c['status']:<10} {c['source']:<9} {c['rule_id'][:38]:<38} "
                   f"{severity_summary(c)}  {c['resource_id']}")
         return 0
-    if args.cmd in {"show", "explain", "related"}:
+    if args.cmd in {"show", "explain", "related", "investigate"}:
         try:
             case = store.get_case(args.case_id)
         except CaseNotFound:
             print("case not found", file=sys.stderr)
             return 1
-        if args.cmd == "related":
+        if args.cmd in {"related", "investigate"}:
             from siemsoar import aws
 
             from evaluation.correlation import correlate, evidence_reader
 
             candidates = {case["case_id"]: case}
             resource = case.get("resource_id")
-            if resource and resource != "unknown":
+            if resource and resource != "unknown" and (args.cmd == "related" or args.include_case):
                 for row in store.cases_for_resource(resource):
-                    candidates.setdefault(row["case_id"], row)
+                    if args.cmd == "related" or row["case_id"] in args.include_case:
+                        candidates.setdefault(row["case_id"], row)
             for candidate in candidates.values():
                 candidate["audit"] = store.list_audit(candidate["case_id"])
             verify = evidence_reader(aws.client("s3"), args.verify_bucket) if args.verify_bucket else None
+            if args.cmd == "investigate":
+                from evaluation.investigation import investigate
+
+                if args.out and (args.out.exists() or not args.out.parent.is_dir()):
+                    ap.error("--out requires a new file in an existing directory")
+                try:
+                    result = investigate(candidates.values(), args.case_id, verify=verify, include=args.include_case,
+                                         reason=args.reason, address=args.lookup_ip, providers=args.provider,
+                                         days=args.abuse_days)
+                except (ValueError, OverflowError) as exc:
+                    ap.error(str(exc))
+                payload = json.dumps(result, indent=2, ensure_ascii=False)
+                if args.out:
+                    try:
+                        with args.out.open("x", encoding="utf8") as stream:
+                            stream.write(payload + "\n")
+                    except OSError as exc:
+                        print(f"could not write investigation: {exc}", file=sys.stderr)
+                        return 1
+                else:
+                    print(payload)
+                reports = (result["intelligence"] or {}).get("reports", [])
+                return 2 if any(r["status"] != "observed" for r in reports) else 0
             try:
                 result = correlate(candidates.values(), verify=verify, focus=case["case_id"], since=args.since, until=args.until)
             except (ValueError, OverflowError) as exc:

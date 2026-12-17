@@ -80,6 +80,10 @@ Triển khai thật (chi tiết từng bước, kể cả tạo Slack App: [docs
 5. Actions → **lab-session** → `up` (bật Wazuh + EC2 lab, tự tắt sau N giờ).
 6. `python -m simulation.runner run host-useradd` (Atomic Red Team T1136.001 thật) rồi `python -m evaluation.evaluate`.
 
+### Điều tra và tra cứu IP
+
+`python -m tools.soarctl investigate <case_id>` đọc hồ sơ và lịch sử xử lý. Tra cứu VirusTotal và AbuseIPDB là tùy chọn của người điều tra, mặc định tắt. Xem [cách chọn bằng chứng và cấu hình API](docs/investigation.md).
+
 ## Trạng thái kiểm chứng (trung thực)
 
 | Hạng mục | Đã kiểm chứng bằng | Chưa kiểm chứng |

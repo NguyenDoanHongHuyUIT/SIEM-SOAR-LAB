@@ -65,6 +65,8 @@ Thiếu thẻ bảo vệ tùy chọn được ghi là `present=false`. Theo chí
 
 ## Đối chiếu các sự cố cùng tài nguyên
 
+Sau khi đối chiếu, có thể [lập hồ sơ điều tra và tra cứu IP](investigation.md) theo từng vụ việc.
+
 ```powershell
 python -m tools.soarctl related $caseId
 python -m tools.soarctl related $caseId --verify-bucket $env:EVIDENCE_BUCKET --since $startIso --until $endIso
