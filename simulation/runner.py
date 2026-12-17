@@ -222,7 +222,7 @@ class Runner:
             run["observed"] = observe_expectations(s.get("expect", []), run["siem_alerts"])
             checks += [{"name": f"{key} alert observed in the SIEM", "ok": ok, "detail": ""}
                        for key, ok in run["observed"].items() if ok or not _optional(s, key)]
-            if not run["malicious"]:
+            if run.get("malicious") is False:
                 expected = {str(e["rule_id"]) for e in s.get("expect", [])}  # incl. declared false positives
                 noise = sorted({a["rule_id"] for a in run["siem_alerts"]} - expected)
                 checks.append({"name": "benign activity raised no unexpected SIEMSOAR alert", "ok": not noise,
@@ -559,7 +559,7 @@ class Runner:
         run_id = new_run_id(scenario_id)
         started = datetime.now(UTC)
         self.log(f"{run_id}: {s['title']}")
-        run = {"run_id": run_id, "scenario": scenario_id, "kind": s["kind"], "malicious": bool(s.get("malicious")),
+        run = {"run_id": run_id, "scenario": scenario_id, "kind": s["kind"], "malicious": s.get("malicious"),
                "canary": bool(s.get("canary")), "evaluation_scope": s.get("evaluation_scope", "detection"),
                "techniques": s.get("techniques") or [], "technique_source": s.get("technique_source"),
                "evidence": bool(s.get("evidence")), "expect": s.get("expect", []),
@@ -569,7 +569,7 @@ class Runner:
             plan = {k: v for k, v in s.items() if k != "_file"}
             self.log(f"dry run, would execute kind={s['kind']}: {json.dumps(plan)}")
             return run
-        if any(e.get("expected_plan") is not None for e in run["expect"]):
+        if run["kind"] != "robustness" and run["evaluation_scope"] == "detection":
             self.store.record_expectation(run)
             run["started_at"] = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         kind = s["kind"]

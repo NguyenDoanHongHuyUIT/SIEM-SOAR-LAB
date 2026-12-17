@@ -7,6 +7,7 @@ from siemsoar.states import Status
 from evaluation import evaluate as ev
 from simulation import catalog, runner
 from tests.fixtures import events as fx
+from tests.fixtures.trials import trials
 from tools import rulesctl, soarctl
 
 
@@ -158,7 +159,7 @@ def test_a_run_that_never_executed_does_not_steal_the_next_runs_case():
             "target": "lab-victim/AKIAIOSFODNN7EXAMPLE", "target_unique": True, "result": {"pass": True, "checks": []}}
     case = _case(1, rule=gd["rule_id"], source="guardduty", created="2026-10-19T01:49:40Z",
                  resource_id="lab-victim/AKIAIOSFODNN7EXAMPLE")
-    q = ev.compute_metrics([case], [failed, done], {})["rule_quality"][gd["rule_id"]]
+    q = ev.compute_metrics([case], trials([failed, done]), {})["rule_quality"][gd["rule_id"]]
     assert q["tp"] == 1 and q["fn"] == 0
 
 
@@ -180,7 +181,7 @@ def test_a_cross_host_run_is_attributed_to_the_host_that_sees_the_detection(monk
     from types import SimpleNamespace
     r = object.__new__(runner.Runner)
     r.dry_run, r.wait, r.log = False, False, (lambda m: None)
-    r.store = SimpleNamespace(put_run=lambda run: None)
+    r.store = SimpleNamespace(put_run=lambda run: None, record_expectation=lambda run: None)
     r.rules_release = lambda: None
     hosts = {"suricata-sensor": "i-0aaaaaaaaaaaaaaa1", "lab-target": "i-0bbbbbbbbbbbbbbb2"}
     contained = set()
@@ -385,7 +386,7 @@ def test_decision_quality_uses_recorded_expectations_and_actual_plan_parameters(
     assert [row["correct"] for row in score["cases"]] == [True, False, False, None]
     assert [row["reason"] for row in score["cases"]] == ["match", "target_mismatch", "plan_mismatch", "missing_target"]
     assert "1/3 (33.3%)" in ev.render_markdown(result)
-    old = ev.compute_metrics([case], [{**run, "expect": RUNS[0]["expect"]}], scenarios={"host-useradd": run})
+    old = ev.compute_metrics([case], trials([{**run, "expect": RUNS[0]["expect"]}]), scenarios={"host-useradd": run})
     assert old["decision_quality"]["accuracy"] is None and old["decision_quality"]["target_matches"] == 1
     assert old["decision_quality"]["missing_expectation"] == 1 and old["decision_quality"]["accuracy_ci95"] is None
     assert "chưa đủ dữ liệu" in ev.render_markdown(old)
@@ -403,15 +404,16 @@ def test_decision_quality_checks_both_iam_identifiers_without_exporting_them():
 
 def test_metrics_ground_truth_labelling():
     cases = [
-        _case(1, run_id="run-a-1", alert_count=3, containment_seconds=12.5, evidence_seconds=4.0, restore_seconds=30.0),
+        _case(1, run_id="run-a-1", alert_count=3, containment_seconds=12.5, evidence_seconds=4.0, restore_seconds=30.0,
+              audit=[{"action": "case_created"}, {"action": "alert_deduplicated"}, {"action": "alert_deduplicated"}]),
         _case(2, rule="100101", created="2026-10-06T11:00:20.000Z", event="2026-10-06T11:00:10.000Z"),  # shadow violation
         # suricata case matched by time window only (no run_id in EVE), 20 s after replay started
         _case(3, rule="110102", source="suricata", created="2026-10-06T12:00:20.000Z",
               event="2026-10-06T12:00:03.000Z"),
-        _case(4, rule="199999", status="DISMISSED", created="2026-10-06T15:00:00.000Z"),  # human FP, no run
+        _case(4, rule="199999", status="DISMISSED", created="2026-10-06T15:00:00.000Z"),  # dismissal, no verdict
         _case(5, rule="100110", status="NOTIFIED", created="2026-10-06T16:00:00.000Z"),  # unlabelled
     ]
-    m = ev.compute_metrics(cases, RUNS, _meta())
+    m = ev.compute_metrics(cases, trials(RUNS), _meta())
     q = m["rule_quality"]
     assert q["100100"]["tp"] == 1 and q["100100"]["precision"] == 1.0
     assert q["100101"]["shadow_violation"] == 1 and q["100101"]["precision"] is None or q["100101"]["precision"] == 0.0
@@ -620,7 +622,7 @@ def test_an_open_lab_session_is_labelled_as_counted_until_the_report_time():
 
 
 def test_metrics_false_negative_and_shadow_ok():
-    m = ev.compute_metrics([], RUNS, _meta())
+    m = ev.compute_metrics([], trials(RUNS), _meta())
     q = m["rule_quality"]
     assert q["100100"]["fn"] == 1 and q["100100"]["recall"] == 0.0
     assert q["100101"]["shadow_ok"] == 1
@@ -747,10 +749,11 @@ def test_a_repeat_run_merged_into_the_open_case_is_detected_not_missed():
     first = {**base, "run_id": "run-1", "started_at": "2026-10-19T04:00:00Z", "ended_at": "2026-10-19T04:00:10Z"}
     second = {**base, "run_id": "run-2", "started_at": "2026-10-19T04:20:00Z", "ended_at": "2026-10-19T04:20:10Z"}
     case = _case(1, rule="100110", created="2026-10-19T04:00:05Z", resource_id="i-0abc1234def567890",
-                 merged_at=["2026-10-19T04:20:06Z"], alert_count=2)
+                 merged_at=["2026-10-19T04:20:06Z"], alert_count=2,
+                 audit=[{"action": "case_created"}, {"action": "alert_deduplicated"}])
     assert catalog.case_in_run(case, first) and not catalog.case_in_run(case, second)
     assert catalog.merged_in_run(case, second) and not catalog.merged_in_run(case, first)
-    q = ev.compute_metrics([case], [first, second], {})["rule_quality"]["100110"]
+    q = ev.compute_metrics([case], trials([first, second]), {})["rule_quality"]["100110"]
     assert q["tp"] == 2 and q["tp_merged"] == 1 and q["fn"] == 0 and q["recall"] == 1.0
     check = runner.match_expectations(exp, [case], second)[0]
     assert check["ok"] and check["detail"] == ["C1"]
@@ -777,7 +780,7 @@ def test_clopper_pearson_matches_reference_values():
 
 def test_rates_are_reported_with_their_interval():
     run = {**RUNS[0], "run_id": "run-x", "siem_alerts": [{"rule_id": "100100", "timestamp": "2026-10-06T09:59:55Z"}]}
-    m = ev.compute_metrics([], [run], {})
+    m = ev.compute_metrics([], trials([run]), {})
     b = m["detection_quality"]["rules"]["100100"]
     assert b["recall"] == 1.0 and b["recall_ci95"] == (0.025, 1.0)
     assert "1.0 [0.025–1.0]" in ev.render_markdown(m)
@@ -796,7 +799,7 @@ def test_variant_coverage_counts_public_tests_run_and_detected():
              "siem_alerts": []},
             {**base, "run_id": "r3", "scenario": "enum", "expect": [], "siem_alerts": []},   # observation only
             {**base, "run_id": "r4", "scenario": "cron-b", "expect": [{"source": "wazuh", "rule_id": "1"}]}]  # unobserved
-    v = ev.variant_coverage(runs, [], {}, scenarios, index)
+    v = ev.variant_coverage(trials(runs), [], {}, scenarios, index)
     assert v["techniques"] == {"T1053.003": {"in_index": 3, "run": 2, "detected": 1},
                                "T1087.001": {"in_index": 1, "run": 1, "detected": 0}}
     assert v["index_tests"] == 4 and v["index_techniques"] == 2
@@ -812,16 +815,16 @@ def test_precision_needs_benign_runs_during_which_the_rule_was_deployed():
               "siem_alerts": [{"rule_id": "100140"}, {"rule_id": "100100"}]}
     benign_old = {"run_id": "b", "malicious": False, "rules_release": "old", "started_at": "2026-10-19T03:00:00Z",
                   "expect": [], "siem_alerts": []}
-    dq = ev.detection_quality([attack, benign_old], meta, releases=releases.get)["rules"]
+    dq = ev.detection_quality(trials([attack, benign_old]), meta, releases=releases.get)["rules"]
     assert dq["100140"]["benign_runs"] == 0 and dq["100140"]["precision"] is None   # not measured, not 1.0
     assert dq["100100"]["benign_runs"] == 1 and dq["100100"]["precision"] == 1.0
     assert dq["100140"]["recall"] == 1.0
-    m = ev.compute_metrics([], [attack, benign_old], meta)
-    m["detection_quality"] = ev.detection_quality([attack, benign_old], meta, releases=releases.get)
+    m = ev.compute_metrics([], trials([attack, benign_old]), meta)
+    m["detection_quality"] = ev.detection_quality(trials([attack, benign_old]), meta, releases=releases.get)
     assert "chưa đo (0 lượt lành tính)" in ev.render_markdown(m)
     # a run recorded before releases were tracked: the rule's creation date decides
     legacy = {**benign_old, "rules_release": None, "started_at": "2026-10-21T08:00:00Z"}
-    dq = ev.detection_quality([attack, legacy], meta, releases=releases.get)["rules"]
+    dq = ev.detection_quality(trials([attack, legacy]), meta, releases=releases.get)["rules"]
     assert dq["100140"]["benign_runs"] == 1 and dq["100140"]["precision"] == 1.0
 
 
@@ -834,10 +837,10 @@ def test_an_exception_rule_taking_benign_activity_is_reported_not_scored():
                       {"source": "wazuh", "rule_id": "100142", "case": False, "false_positive": True},
                       {"source": "wazuh", "rule_id": "100145", "case": False, "false_positive": True, "optional": True}],
            "siem_alerts": [{"rule_id": "100146"}, {"rule_id": "100146"}, {"rule_id": "100142"}, {"rule_id": "100145"}]}
-    dq = ev.detection_quality([run], {}, releases=lambda sha: None)
+    dq = ev.detection_quality(trials([run]), {}, releases=lambda sha: None)
     assert dq["benign_expected"] == {"100146": 1}
     assert "100146" not in dq["rules"] and dq["rules"]["100142"]["fp"] == 1 and dq["rules"]["100145"]["fp"] == 1
-    m = ev.compute_metrics([], [run], {})
+    m = ev.compute_metrics([], trials([run]), {})
     m["detection_quality"] = dq
     assert "không tính TP/FP): 100146 (1 lượt)" in ev.render_markdown(m)
 
@@ -881,12 +884,12 @@ def test_an_optional_side_effect_case_does_not_credit_the_runs_technique():
             "event_time": "2026-10-19T12:00:08Z", "alert_count": 1}
     labels = {"C-1": "tp"}
     assert ev.attribute(case, [run])[1]["optional"] is True
-    assert not ev.credits_technique(case, [run], labels)
-    cov = ev.attack_coverage({}, [run], labels, [case])
+    assert not ev.credits_technique(case, trials([run]), labels)
+    cov = ev.attack_coverage({}, trials([run]), labels, [case])
     assert "T1078.003" not in cov["techniques_detected"]
     run_req = {**run, "expect": [{"source": "wazuh", "rule_id": "100110", "case": True}]}
-    assert ev.credits_technique(case, [run_req], labels)
-    assert "T1078.003" in ev.attack_coverage({}, [run_req], labels, [case])["techniques_detected"]
+    assert ev.credits_technique(case, trials([run_req]), labels)
+    assert "T1078.003" in ev.attack_coverage({}, trials([run_req]), labels, [case])["techniques_detected"]
 
 
 def test_manual_steps_are_read_from_the_case_timeline():
@@ -906,7 +909,7 @@ def test_failed_execution_and_sample_cases_are_not_detection_evidence():
     assert m["rule_quality"] == {}  # no FN: the attack never ran
     assert m["attack_coverage"]["techniques_exercised"] == []
     assert m["counts"]["invalid_runs"] == ["run-f-1"] and m["counts"]["excluded_cases"] == 1
-    assert ev.compute_metrics([], [ok], {})["rule_quality"]["100110"]["fn"] == 1  # a run that executed still counts
+    assert ev.compute_metrics([], trials([ok]), {})["rule_quality"]["100110"]["fn"] == 1  # a run that executed still counts
     assert ev.execution_failed({"run_id": "x", "execution_error": "boom"})
 
 
@@ -977,7 +980,7 @@ def test_soarctl_list_show_decide_feedback(store, sfn, capsys, monkeypatch):
     assert audit["detail"]["aws_principal"].startswith("arn:aws")  # who ran the CLI is kept next to who approved
     assert soarctl.main(decide) == 1  # rejected: already handled
     stats = soarctl.feedback_stats(store)
-    assert stats["UnauthorizedAccess:EC2/SSHBruteForce"] == {"cases": 1, "false_positive": 1, "reasons": {}}
+    assert stats == {}  # dismissal carries no explicit verdict
 
 
 # ------------------------------------------------------------------ fault injection seam
@@ -1146,7 +1149,8 @@ def test_the_victim_policy_allows_the_stratus_preflight_and_only_stratus_trails(
 def test_a_shadow_pass_requires_proof_that_the_rule_fired():
     base = {"run_id": "run-s-1", "malicious": True, "techniques": ["T1110"], "started_at": "2026-10-06T10:00:00.000Z",
             "ended_at": "2026-10-06T10:00:05.000Z", "expect": [{"source": "wazuh", "rule_id": "100121", "case": False}]}
-    q = lambda **kw: ev.compute_metrics([], [{**base, **kw}], {})["rule_quality"]["100121"]  # noqa: E731
+    def q(**kw):
+        return ev.compute_metrics([], trials([{**base, **kw}]), {})["rule_quality"]["100121"]
     assert q(observed={"wazuh:100121": True})["shadow_ok"] == 1
     missed = q(observed={"wazuh:100121": False})
     assert missed["shadow_missed"] == 1 and missed["shadow_ok"] == 0  # rule never alerted
@@ -1174,7 +1178,7 @@ def test_a_shadow_rule_has_no_case_layer_recall():
     runs = [{**base, "run_id": f"run-s-{i}", "observed": {"wazuh:100121": i < 3},
              "siem_alerts": [{"rule_id": "100121", "timestamp": "2026-10-06T10:00:01.000Z"}] if i < 3 else []}
             for i in range(4)]
-    m = ev.compute_metrics([], runs, {})
+    m = ev.compute_metrics([], trials(runs), {})
     q = m["rule_quality"]["100121"]
     assert (q["shadow_ok"], q["shadow_missed"], q["tp"], q["fn"], q["recall"]) == (3, 1, 0, 0, None)
     assert m["detection_quality"]["rules"]["100121"]["fn"] == 1  # the miss is still scored, on the SIEM layer
@@ -1210,7 +1214,7 @@ def test_a_case_from_a_benign_run_is_a_false_positive_even_though_no_rule_was_ex
     # used to be "unlabelled": attribution required an expectation on the rule, so a benign run could never yield a FP
     case = _case(1, rule="100110", resource_id="i-0abc1234def567890", created="2026-10-06T14:00:30.000Z",
                  status="DISMISSED", approver="sim:ground-truth:run-b-9")
-    m = ev.compute_metrics([case], [BENIGN], {})
+    m = ev.compute_metrics([case], trials([BENIGN]), {})
     assert m["rule_quality"]["100110"]["fp"] == 1 and m["rule_quality"]["100110"]["human_fp"] == 0
     dq = m["detection_quality"]
     assert dq["rules"]["100110"]["fp"] == 1 and dq["rules"]["100100"]["fp"] == 1 and dq["benign_runs"] == 1
@@ -1229,9 +1233,10 @@ def test_overlapping_runs_on_the_same_target_make_a_case_ambiguous():
     assert ev.classify([case], [BENIGN, twin])["labels"]["C1"] == "unlabelled"
 
 
-def test_ground_truth_dismissals_are_not_human_feedback_but_real_ones_are():
+def test_only_explicit_analyst_false_positive_counts_as_feedback():
     sim = _case(1, rule="100110", status="DISMISSED", approver="sim:ground-truth:run-x", created="2026-10-07T00:00:00Z")
-    human = _case(2, rule="100110", status="DISMISSED", approver="U012ABCDEF", created="2026-10-07T01:00:00Z")
+    human = _case(2, rule="100110", status="DISMISSED", approver="slack:U012ABCDEF", verdict="false_positive",
+                  created="2026-10-07T01:00:00Z")
     q = ev.classify([sim, human], [])["rules"]["100110"]
     assert q["human_fp"] == 1 and q["unlabelled"] == 1
 
@@ -1239,16 +1244,16 @@ def test_ground_truth_dismissals_are_not_human_feedback_but_real_ones_are():
 def test_unexpected_rule_in_a_malicious_run_is_unplanned_not_tp_or_fp():
     run = {**RUNS[0], "target": "i-0abc1234def567890"}
     case = _case(1, rule="100102", resource_id="i-0abc1234def567890", created="2026-10-06T10:00:20.000Z")
-    q = ev.classify([case], [run])["rules"]["100102"]
+    q = ev.classify([case], trials([run]))["rules"]["100102"]
     assert q["unplanned"] == 1 and q["tp"] == 0 and q["fp"] == 0
 
 
 def test_false_negatives_are_split_into_detection_and_pipeline_misses():
     base = {**RUNS[0], "expect": [{"source": "wazuh", "rule_id": "100110", "case": True},
                                   {"source": "wazuh", "rule_id": "100100", "case": True}]}
-    q = ev.classify([], [{**base, "observed": {"wazuh:100110": True, "wazuh:100100": False}}])["rules"]
+    q = ev.classify([], trials([{**base, "observed": {"wazuh:100110": True, "wazuh:100100": False}}]))["rules"]
     assert q["100110"]["fn_pipeline"] == 1 and q["100100"]["fn_detection"] == 1  # alert without case vs no alert
-    assert ev.classify([], [base])["rules"]["100110"]["fn_unverified"] == 1
+    assert ev.classify([], trials([base]))["rules"]["100110"]["fn_unverified"] == 1
 
 
 def test_detection_layer_scores_shadow_rules_without_any_case():
@@ -1256,19 +1261,18 @@ def test_detection_layer_scores_shadow_rules_without_any_case():
                                  {"source": "wazuh", "rule_id": "100104", "case": False}],
            "siem_alerts": [{"rule_id": "100102", "timestamp": "2026-10-06T10:00:01.000Z"},
                            {"rule_id": "100103", "timestamp": "2026-10-06T10:00:02.000Z"}]}
-    dq = ev.detection_quality([run], rulesctl.load_metadata())
+    dq = ev.detection_quality(trials([run]), rulesctl.load_metadata())
     assert dq["rules"]["100102"]["tp"] == 1 and dq["rules"]["100102"]["state"] == "shadow"
     assert dq["rules"]["100104"]["fn"] == 1 and dq["rules"]["100103"]["unplanned"] == 1
-    assert ev.detection_quality([{**run, "siem_alerts": None} if False else {k: v for k, v in run.items()
-                                                                              if k != "siem_alerts"}])[
-        "unobserved_runs"] == 1
+    missing = {k: v for k, v in run.items() if k != "siem_alerts"}
+    assert ev.detection_quality(trials([missing]))["unobserved_runs"] == 1
 
 
 def test_lab_procedure_techniques_are_reported_but_not_counted_as_coverage():
     lab = {"run_id": "run-l-1", "scenario": "host-ssh-burst-existing", "kind": "ssm_shell", "malicious": True,
            "techniques": ["T1110"], "started_at": "2026-10-06T10:00:00Z", "ended_at": "2026-10-06T10:00:05Z",
            "expect": []}
-    cov = ev.compute_metrics([], [lab], {})["attack_coverage"]
+    cov = ev.compute_metrics([], trials([lab]), {})["attack_coverage"]
     assert cov["techniques_exercised"] == [] and cov["techniques_declared_by_lab_procedures"] == ["T1110"]
 
 
@@ -1368,7 +1372,7 @@ def test_known_false_positives_are_declared_only_for_benign_runs_and_still_count
         runner.load_scenarios(tmp_path)
     run = {**BENIGN, "expect": [{"source": "wazuh", "rule_id": "100110", "case": True, "false_positive": True}]}
     case = _case(1, rule="100110", resource_id="i-0abc1234def567890", created="2026-10-06T14:00:30.000Z")
-    m = ev.compute_metrics([case], [run], {})
+    m = ev.compute_metrics([case], trials([run]), {})
     assert m["rule_quality"]["100110"]["fp"] == 1 and m["detection_quality"]["rules"]["100110"]["fp"] == 1
 
 
@@ -1410,5 +1414,5 @@ def test_feedback_stats_counts_analyst_decisions_on_closed_cases_only():
             return decided + ignored
 
     stats = soarctl.feedback_stats(Store)
-    assert stats == {"R1": {"cases": 5, "false_positive": 3, "reasons": {"test": 2}}}
+    assert stats == {"R1": {"cases": 2, "false_positive": 1, "reasons": {"test": 1}}}
     assert stats["R1"]["false_positive"] == sum(_human_fp(c) for c in decided)

@@ -273,6 +273,8 @@ class CaseStore:
         self.table.put_item(Item=to_ddb({
             "pk": f"RUN#{run['run_id']}", "sk": "EXPECTATION", "recorded_at": iso(),
             "run_id": run["run_id"], "scenario": run["scenario"], "expect": run["expect"],
+            "malicious": run["malicious"], "kind": run["kind"], "evaluation_scope": run.get("evaluation_scope", "detection"),
+            "canary": run.get("canary", False), "techniques": run.get("techniques", []),
         }), ConditionExpression="attribute_not_exists(pk)")
 
     def put_run(self, run: dict) -> None:

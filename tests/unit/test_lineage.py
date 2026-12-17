@@ -50,7 +50,7 @@ def test_all_deliveries_checked_and_replay_not_counted(store):
 
 
 def test_expectation_is_independent_of_final_result(store):
-    run = {"run_id": "test", "scenario": "fixture",
+    run = {"run_id": "test", "scenario": "fixture", "malicious": True, "kind": "fixture",
            "expect": [{"source": "wazuh", "rule_id": "1", "expected_plan": "none"}]}
     store.record_expectation(run)
     with pytest.raises(ClientError, match="ConditionalCheckFailed"):
@@ -73,11 +73,12 @@ def test_expectation_is_independent_of_final_result(store):
     assert score(read_history(store.table)[1][0])["cases"][0]["reason"] == "changed_expectation"
 
 
-def test_runner_refuses_to_begin_without_persisting_plan(monkeypatch):
+@pytest.mark.parametrize("expect", [[], [{"expected_plan": "none"}]])
+def test_runner_refuses_to_begin_without_persisting_plan(monkeypatch, expect):
     from unittest.mock import Mock
 
     from simulation import runner
-    scenario = {"title": "fixture", "kind": "fixture", "expect": [{"expected_plan": "none"}]}
+    scenario = {"title": "fixture", "kind": "fixture", "malicious": False, "expect": expect}
     monkeypatch.setattr(runner, "load_scenarios", lambda: {"fixture": scenario})
     r = runner.Runner.__new__(runner.Runner)
     r.store, r.log, r.rules_release, r.dry_run = Mock(), Mock(), Mock(return_value=None), True

@@ -5,6 +5,7 @@ import pytest
 from evaluation import evaluate as ev
 from evaluation.live import application, snapshot
 from evaluation.provenance import read_history, trace
+from tests.fixtures.trials import trials
 
 
 def test_live_host_cache_and_failure(monkeypatch):
@@ -73,7 +74,7 @@ def test_restore_requires_evidence(case, detail, result):
 def test_benign_analysis_preserves_release_and_counts_each_rule_once_per_run():
     run = {"scenario": "routine", "malicious": False, "siem_alerts": [{"rule_id": 1}, {"rule_id": 1}]}
     exception = {**run, "rules_release": "rev", "expect": [{"source": "wazuh", "rule_id": 1}]}
-    rows = ev.detection_quality([run, exception, dict(run, execution_error="error"), dict(run, malicious=True)],
+    rows = ev.detection_quality(trials([run, exception, dict(run, execution_error="error"), dict(run, malicious=True)]),
                                 releases=lambda sha: None)["benign_cohorts"]
     assert len(rows) == 2
     assert rows[0]["false_positives"] == {"1": 1} and rows[0]["runs"] == 1

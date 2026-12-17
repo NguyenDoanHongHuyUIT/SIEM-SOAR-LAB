@@ -22,7 +22,7 @@ Loại lượt lỗi quan sát, canary, mẫu, dry-run và bài thử độ bề
 và có hành động, tham số phải khớp ID máy hoặc cặp người dùng và khóa IAM của lượt chạy. Thiếu dữ liệu cần thiết
 thì để trống kết quả. Mẫu số chỉ gồm các case chấm được. Kết quả phản ánh đề xuất của hệ thống trước phê duyệt.
 
-Với dữ liệu cũ thiếu `expected_plan`, chỉ đối chiếu tham số đích khi có thể. Vì phép ghép theo cửa sổ thời gian
+Chỉ đối chiếu đích trong lượt có bản kỳ vọng hợp lệ. Vì phép ghép theo cửa sổ thời gian
 có thể đã dùng mã tài nguyên, tỷ lệ khớp đích chỉ đo tính nhất quán trong tập case ghép được. Các case ngoài tập
 này và sự cố bị bỏ sót cần xem thêm ở bảng chất lượng rule.
 
@@ -32,7 +32,7 @@ này và sự cố bị bỏ sót cần xem thêm ở bảng chất lượng rul
 | Detection latency per source | `case.created_at − alert.event_time` (đường ống) và `case.created_at − run.started_at` (đầu cuối), p50/p95 theo nguồn | case + run |
 | Time to containment | `ISOLATED − APPROVED` (đã xác minh bằng API) | `containment_seconds` |
 | Time to evidence preservation | `pre_action_state ghi xong − APPROVED` | `evidence_seconds` |
-| TP/FP theo rule (**hai tầng**) | *Tầng phát hiện* (`detection_quality`, alert SIEM, kể cả rule shadow): TP = rule kỳ vọng có alert trong lượt độc hại, FN = không có, FP = mọi alert trong lượt lành tính (kể cả FP đã khai báo `false_positive: true`), **trừ** alert của rule ngoại lệ mà kịch bản lành tính khai báo là kết quả đúng (100112, 100146): báo cáo ghi riêng số lượt chúng nhận hoạt động lành tính, không tính TP/FP, "ngoài dự kiến" = alert không được dự đoán trong lượt độc hại. *Tầng case* (`rule_quality`): TP/FP như trên cho case; **vi phạm shadow** = case từ rule shadow; FN tách `fn_detection` (rule không bắn) / `fn_pipeline` (bắn nhưng không thành case) / `fn_unverified`; FP do người dismiss chỉ tính khi người dismiss **không** phải `sim:ground-truth` | ground truth + `run.siem_alerts` |
+| TP/FP theo rule (**hai tầng**) | *Tầng phát hiện* (`detection_quality`, alert SIEM, kể cả rule shadow): TP = rule kỳ vọng có alert trong lượt độc hại, FN = không có, FP = mọi alert trong lượt lành tính (kể cả FP đã khai báo `false_positive: true`), **trừ** alert của rule ngoại lệ mà kịch bản lành tính khai báo là kết quả đúng (100112, 100146): báo cáo ghi riêng số lượt chúng nhận hoạt động lành tính, không tính TP/FP, "ngoài dự kiến" = alert không được dự đoán trong lượt độc hại. *Tầng case* (`rule_quality`): TP/FP như trên cho case; **vi phạm shadow** = case từ rule shadow; FN tách `fn_detection` (rule không bắn) / `fn_pipeline` (bắn nhưng không thành case) / `fn_unverified`; FP người duyệt cần kết luận `false_positive` rõ ràng | ground truth + `run.siem_alerts` |
 | Cơ hội FP của rule | một lượt lành tính chỉ là cơ hội bắn nhầm của rule R khi R **có trong bản rule đang deploy** lúc đó (`run.rules_release`, tra trong lịch sử git; lượt cũ chưa ghi bản rule thì so ngày `created`). Rule chưa có lượt lành tính nào: precision ghi *chưa đo*, không ghi 1.0 | run + git |
 | Khoảng tin cậy | mọi precision/recall kèm khoảng **Clopper–Pearson 95%** (chính xác, từ phân phối nhị thức): 5/5 chỉ chứng minh tỉ lệ ≥ 0,478 | `clopper_pearson` |
 | Độ phủ thủ tục công khai | theo kỹ thuật: số test trong chỉ mục Atomic Red Team Linux đã ghim / số test đã chạy / số test được phát hiện; test chạy ở chế độ quan sát tính là đã chạy, chưa phát hiện | chỉ mục ART + kịch bản + run |
@@ -165,10 +165,14 @@ Khớp bằng chứng không chứng minh mọi cảnh báo gộp có cùng nguy
 
 ### Bản kỳ vọng trước thử nghiệm
 
-Với kịch bản có `expected_plan`, runner ghi hàng `RUN#<id> / EXPECTATION` bằng thao tác có điều kiện
+Với mọi lượt đo phát hiện, kể cả khi danh sách luật kỳ vọng rỗng, runner ghi hàng `RUN#<id> / EXPECTATION` bằng thao tác có điều kiện
 trước khi chạy. Nếu không ghi được, lượt thử dừng trước khi thực thi. Chế độ dry-run không ghi.
 Hàng kết quả `META` được lưu riêng. Báo cáo đối chiếu mã lượt, kịch bản, danh sách kỳ vọng và thời điểm
-ghi so với lúc bắt đầu. Thiếu bản độc lập, ghi muộn hoặc bị sửa thì không chấm phương án.
+ghi so với lúc bắt đầu. Đối chiếu cả nhãn lành tính hoặc độc hại, loại lượt, phạm vi, cờ canary và kỹ thuật.
+Thiếu bản độc lập, ghi muộn hoặc bị sửa thì loại lượt khỏi điểm SIEM, SOAR, độ bao phủ và điểm đề xuất.
+`trial_eligibility` đếm từng lý do loại. Lượt đủ điều kiện vẫn cần quan sát được để tính điểm SIEM.
+Dữ liệu mẫu, kiểm thử luồng, canary và thử độ bền chỉ phục vụ kiểm thử chức năng.
+Nhãn của lượt thực nghiệm không xác nhận sự cố ngoài thực tế là tấn công.
 Bản ngoại tuyến cần trường `predeclared` tương ứng với hàng độc lập. Không điền ngược từ kết quả.
 Điều kiện ghi tránh ghi đè qua runner. Người có quyền sửa trực tiếp bảng vẫn có thể thay đổi dữ liệu.
 Đích đối chiếu lấy từ kết quả lượt chạy, tách khỏi kỳ vọng phương án.
@@ -201,8 +205,8 @@ hiển thị khi có liên kết. Trường `runner_decision` cho biết trình 
 
 Điểm đề xuất cần liên kết mô phỏng hợp lệ ngoài các điều kiện chấm đã nêu. Không chấm theo trùng thời gian đơn thuần.
 Kết luận lành tính, báo sai hay đe dọa cần kết luận rõ ràng trong hồ sơ đã đóng với người duyệt qua Slack hoặc CLI,
-không phải mô phỏng hay chạy thử. Chỉ chọn bỏ qua không đủ để xác nhận lành tính. Thống kê phản hồi vận hành
-vẫn ghi nhận thao tác bỏ qua như một tín hiệu để rà soát luật.
+không phải mô phỏng hay chạy thử. Chỉ chọn bỏ qua không đủ để xác nhận lành tính. Phản hồi vận hành chỉ tính kết luận rõ ràng.
+Khi thiếu quyết định `restore_tp` hoặc `restore_fp`, Lambda dừng trước khi thay đổi tài nguyên.
 
-Tab **Kiến trúc** minh họa các nhánh và đếm từng mã sự cố một lần tại mỗi bước có nhật ký.
+Mục **Luồng xử lý** trong tab **Vận hành** minh họa các nhánh và đếm từng mã sự cố một lần tại mỗi bước có nhật ký.
 Các số đếm không phải phép thử sức khỏe dịch vụ hay bằng chứng độc lập về hiệu quả ngăn chặn.
