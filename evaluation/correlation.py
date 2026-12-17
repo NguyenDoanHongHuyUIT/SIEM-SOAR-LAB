@@ -88,7 +88,7 @@ def _instant(value):
     return timestamp.astimezone(UTC)
 
 
-def correlate(cases, *, verify=None, focus=None, since=None, until=None):
+def correlate(cases, *, verify=None, focus=None, since=None, until=None, include_singletons=False):
     """Group distinct cases on exact identity and run marker. Never transitively join via peers."""
     start = _instant(since) if since else None
     end = _instant(until) if until else None
@@ -128,7 +128,7 @@ def correlate(cases, *, verify=None, focus=None, since=None, until=None):
 
     for (kind, key, run), timeline in buckets.items():
         ids = sorted({r["case_id"] for r in timeline})
-        if len(ids) < 2 or (focus and focus not in ids):
+        if (len(ids) < 2 and not include_singletons) or (focus and focus not in ids):
             continue
         timeline.sort(key=lambda r: (r["event_time"], r["delivery_hash"]))
         peers = defaultdict(set)
