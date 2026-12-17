@@ -6,6 +6,7 @@ from siemsoar.schema import normalize_event
 from evaluation import evaluate as ev
 from evaluation.dashboard import render_dashboard
 from tests.fixtures.events import guardduty_instance, guardduty_key
+from tests.fixtures.trials import trials
 
 
 def test_f1_uses_raw_counts_and_needs_both_rates():
@@ -22,7 +23,7 @@ def test_f1_uses_raw_counts_and_needs_both_rates():
         ([missed, false_alarm], 0),
         ([positive, missed, missed, false_alarm], .4),
     ]:
-        assert ev.detection_quality(runs, {"wazuh-1": {"rule_id": "1"}})["rules"]["1"]["f1"] == expected
+        assert ev.detection_quality(trials(runs), {"wazuh-1": {"rule_id": "1"}})["rules"]["1"]["f1"] == expected
     row = {"tp": 2, "fp": 0, "human_fp": 1, "shadow_violation": 1, "fn": 1, "precision": .5, "recall": .667}
     assert ev._with_intervals(row, ("fp", "human_fp", "shadow_violation"))["f1"] == .571
 

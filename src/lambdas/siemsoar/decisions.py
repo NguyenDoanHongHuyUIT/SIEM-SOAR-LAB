@@ -21,6 +21,13 @@ class DecisionRejected(Exception):
     """Business-rule rejection (wrong state, double click, plan mismatch). Message is user-safe."""
 
 
+def reviewed(case: dict) -> bool:
+    return (case.get("status") in {"DISMISSED", "ACKNOWLEDGED", "RESTORED"}
+            and str(case.get("approver") or "").startswith(("slack:", "cli:"))
+            and not any(case.get(k) for k in ("sample", "dry_run", "run_id", "decided_by_assistant"))
+            and not any((e.get("detail") or {}).get("dry_run") is True for e in case.get("audit") or []))
+
+
 def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, actor: str,
                    channel: str = "slack", detail: dict | None = None, reason: str | None = None,
                    update_card: bool = True) -> dict:

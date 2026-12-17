@@ -93,21 +93,18 @@ def recover(store, case_id: str, actor: str, reason: str, principal: str) -> dic
     return detail
 
 
-DECIDED = {"DISMISSED", "ACKNOWLEDGED", "RESTORED"}  # terminal AND carrying a human verdict on the alert
-
-
 def feedback_stats(store) -> dict:
-    """Per rule: cases a human closed and how many were false positives (dismissed, or restored as FP), with the
-    reasons given. Same population as evaluation/evaluate.py `_human_fp`: closures by the simulation (`sim:` actors:
-    ground truth, robustness scripts) are not analyst feedback; open, expired and failed cases carry no verdict."""
+    """Count explicit reviewer verdicts only. A dismissal alone is not a label."""
+    from siemsoar.decisions import reviewed
+
     stats: dict[str, dict] = defaultdict(lambda: {"cases": 0, "false_positive": 0, "reasons": defaultdict(int)})
     for case in store.list_cases():
         # Acknowledging or dismissing a sample validates delivery, not a real analyst verdict.
-        if case.get("sample") or case["status"] not in DECIDED or str(case.get("approver", "")).startswith("sim:"):
+        if not reviewed(case) or case.get("verdict") not in {"true_positive", "false_positive", "benign"}:
             continue
         s = stats[str(case["rule_id"])]
         s["cases"] += 1
-        if case["status"] == "DISMISSED" or case.get("verdict") == "false_positive":
+        if case.get("verdict") == "false_positive":
             s["false_positive"] += 1
             if case.get("fp_reason"):
                 s["reasons"][case["fp_reason"]] += 1

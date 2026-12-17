@@ -6,6 +6,7 @@ from string import Template
 from evaluation import activity
 
 REASONS = {
+    "unknown_truth": "Thiếu nhãn thực nghiệm",
     "no_snapshot": "Thiếu bản kỳ vọng độc lập trước khi chạy",
     "invalid_snapshot_time": "Không xác nhận được thời điểm ghi kỳ vọng",
     "changed_expectation": "Kỳ vọng ban đầu khác bản kết quả",
@@ -50,7 +51,7 @@ def rules_table(rules):
         scores = "".join(rate(r, k) for k in ("precision", "recall", "f1"))
         rows.append(f'<tr><th>{text(rid)}<small>{note}</small></th><td>{r["tp"]}</td><td>{fp}</td>'
                     f'<td>{r["fn"]}</td>{scores}</tr>')
-    return "".join(rows) or '<tr><td colspan="7">Chưa có luật được ghi nhận.</td></tr>'
+    return "".join(rows) or '<tr><td colspan="7">Chưa có luật đủ dữ liệu.</td></tr>'
 
 
 RECOVERY = {"verified": "Đã xác minh", "legacy": "Xác minh theo nhật ký cũ", "unknown": "Thiếu bằng chứng",
@@ -227,6 +228,11 @@ def render_dashboard(m: dict, *, live=False) -> str:
         times.append(f"<tr><th>{name}</th>{values}</tr>")
     ci = d["accuracy_ci95"]
     certainty = f"Khoảng 95% từ {percent(ci[0])} đến {percent(ci[1])}" if ci else "Chưa đủ dữ liệu"
+    eligibility = m.get("trial_eligibility", {})
+    reasons = {"sample": "Mẫu", "pipeline_only": "Thử luồng", "robustness": "Độ bền", "invalid_run": "Lỗi",
+               "no_snapshot": "Thiếu bản ghi trước", "changed_expectation": "Kỳ vọng thay đổi",
+               "invalid_snapshot_time": "Sai thời điểm", "unknown_truth": "Thiếu nhãn"}
+    excluded_trials = " · ".join(f"{reasons[k]} {int(eligibility[k])}" for k in reasons if eligibility.get(k))
     template = Template(Path(__file__).with_name("dashboard.html").read_text(encoding="utf-8"))
     return template.substitute(
         window=f'Từ <time>{text(m["scope"]["since"])}</time>' if m["scope"].get("since") else "Toàn bộ lịch sử",
@@ -246,6 +252,7 @@ def render_dashboard(m: dict, *, live=False) -> str:
         issues=sum(group(c["status"]) == "issues" for c in cases),
         failures=sum(c["status"] == "FAILED" for c in cases),
         generated=text(m["generated_at"]), since=text(m["scope"].get("since") or "Toàn bộ dữ liệu"),
+        eligible=eligibility.get("eligible", 0), excluded_trials=excluded_trials,
         runs=counts["runs"], total=counts["cases"], excluded=counts["excluded_cases"],
         measured=counts["measured_cases"], scored=d["scored"], correct=d["correct"],
         missing=d["missing_expectation"], accuracy=percent(d["accuracy"]), certainty=certainty,

@@ -59,8 +59,11 @@ def _validate(case, event, store):
 
 
 def _verdict(event) -> str:
-    decision = state_of(event).get("restore_decision", {}).get("decision")
-    return "false_positive" if decision == "restore_fp" else "true_positive"
+    decision = state_of(event).get("restore_decision")
+    choice = decision.get("decision") if isinstance(decision, dict) else None
+    if choice not in ("restore_tp", "restore_fp"):
+        raise ValueError("Explicit restore verdict required")
+    return "false_positive" if choice == "restore_fp" else "true_positive"
 
 
 def _execute(case, event, store):
@@ -115,6 +118,7 @@ OPS = {"validate": _validate, "execute": _execute, "verify": _verify}
 
 
 def handler(event, context=None):
+    _verdict(event)  # reject incomplete input before any state change
     store, case = load(event)
     out = OPS[event["op"]](case, event, store)
     if event["op"] != "validate":

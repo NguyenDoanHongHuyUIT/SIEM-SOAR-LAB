@@ -29,6 +29,7 @@ import json
 import math
 import statistics
 import sys
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -36,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "src" / "lambdas"))
 
+from siemsoar.decisions import reviewed  # noqa: E402
 from siemsoar.util import parse_iso  # noqa: E402
 
 from evaluation.provenance import lineage, read_history, trace  # noqa: E402
@@ -83,8 +85,7 @@ def attribute(case: dict, runs: list[dict]) -> tuple[dict | None, dict | None]:
 
 
 def _human_fp(case: dict) -> bool:
-    by_sim = str(case.get("approver", "")).startswith("sim:")  # ground truth or a robustness script, not an analyst
-    return not by_sim and (case["status"] == "DISMISSED" or case.get("verdict") == "false_positive")
+    return reviewed(case) and case.get("verdict") == "false_positive"
 
 
 def execution_failed(run: dict) -> bool:
@@ -96,6 +97,21 @@ def execution_failed(run: dict) -> bool:
     if run.get("execution_error"):
         return True
     return any(c.get("name") == "execution" and not c.get("ok") for c in (run.get("result") or {}).get("checks", []))
+
+
+def exclusion(run):
+    """Shared gate for SIEM, SOAR, proposal and coverage metrics."""
+    if (run.get("sample") or run.get("kind") == "guardduty_sample"
+            or any(a.get("sample") for a in run.get("siem_alerts") or [])):
+        return "sample"
+    if run.get("evaluation_scope", "detection") != "detection" or run.get("canary"):
+        return "pipeline_only"
+    if run.get("kind") == "robustness":
+        return "robustness"
+    if execution_failed(run) or run.get("observation_error"):
+        return "invalid_run"
+    state = expectation_state(run)
+    return None if state == "predeclared" else state
 
 
 def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] = frozenset()) -> dict:
@@ -116,7 +132,7 @@ def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] =
                                           "shadow_missed": 0, "shadow_unverified": 0, "human_fp": 0,
                                           "unplanned": 0, "unlabelled": 0, "tp_merged": 0})
 
-    invalid = {r["run_id"] for r in runs if execution_failed(r)}
+    rejected = {r["run_id"]: exclusion(r) for r in runs}
     matched: set[tuple[str, str]] = set()
     for c in cases:
         if c.get("sample"):
@@ -129,17 +145,20 @@ def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] =
                 matched.add((run["run_id"], str(exp["rule_id"])))
                 canary["observed"] += 1
             continue
-        if run and run.get("evaluation_scope") == "pipeline_only":
+        if run and rejected[run["run_id"]] in {"pipeline_only", "sample"}:
             labels[c["case_id"]] = "pipeline_only"
             continue
         if run and run.get("kind") == "robustness":
             labels[c["case_id"]] = "robustness"
             continue
-        if run and run["run_id"] in invalid:
+        if run and rejected[run["run_id"]] == "invalid_run":
             labels[c["case_id"]] = "invalid_run"
             continue
         b = bucket(str(c["rule_id"]))
-        if run is None:
+        if (run and rejected[run["run_id"]]) or lineage(c)["state"] == "conflict":
+            label = "unlabelled"
+            b[label] += 1
+        elif run is None:
             label = "fp_human" if _human_fp(c) else "unlabelled"
             b["human_fp" if label == "fp_human" else "unlabelled"] += 1
         elif exp is not None:
@@ -157,24 +176,24 @@ def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] =
             b["fp"] += 1
         labels[c["case_id"]] = label
     for run in runs:
-        if run.get("evaluation_scope") == "pipeline_only" or run["run_id"] in invalid:
+        if rejected[run["run_id"]] and not run.get("canary"):
             continue
         for e in run.get("expect", []):
             if str(e["rule_id"]) in canary_rules:
                 canary["expected"] += e.get("case", True) is True
                 continue
-            if (run["run_id"], str(e["rule_id"])) in matched or e.get("optional"):
+            if rejected[run["run_id"]] or (run["run_id"], str(e["rule_id"])) in matched or e.get("optional"):
                 continue
             b = bucket(str(e["rule_id"]))
-            if e.get("case", True) and run.get("malicious", True) and any(
+            if e.get("case", True) and run.get("malicious") is True and any(
                     str(c["rule_id"]) == str(e["rule_id"]) and c["source"] == e["source"] and merged_in_run(c, run)
-                    for c in cases):
+                    for c in cases if not c.get("sample") and lineage(c)["state"] != "conflict"):
                 b["tp"] += 1          # detected; dedup merged it into the case already open on this target
                 b["tp_merged"] += 1
                 continue
             observed = (run.get("observed") or {}).get(f"{e['source']}:{e['rule_id']}")
             if e.get("case", True):
-                if run.get("malicious", True):
+                if run.get("malicious") is True:
                     b["fn"] += 1
                     # guardduty expectations have no SIEM layer: their miss is a detection miss by definition
                     key = {True: "fn_pipeline", False: "fn_detection"}.get(
@@ -196,7 +215,8 @@ def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] =
         b["recall"] = round(b["tp"] / (b["tp"] + b["fn"]), 3) if b["tp"] + b["fn"] else None
         _with_intervals(b, ("fp", "human_fp", "shadow_violation"))
     canary["pipeline_ok"] = (canary["observed"] >= canary["expected"]) if canary["expected"] else None
-    return {"rules": rules, "labels": labels, "canary": canary, "invalid_runs": sorted(invalid)}
+    return {"rules": rules, "labels": labels, "canary": canary,
+            "invalid_runs": sorted(k for k, v in rejected.items() if v == "invalid_run")}
 
 
 def _binom_cdf(k: int, n: int, p: float) -> float:
@@ -285,9 +305,9 @@ def detection_quality(runs: list[dict], rules_meta: dict | None = None, releases
     # activity (100112 service account, 100146 package manager). Neither TP nor FP, but the evidence that it works.
     benign_expected: dict[str, int] = {}
     for run in runs:
-        if run.get("kind") == "robustness" or run.get("evaluation_scope") == "pipeline_only" or execution_failed(run):
+        if exclusion(run):
             continue
-        if "siem_alerts" not in run:
+        if not isinstance(run.get("siem_alerts"), list):
             unobserved += 1
             continue
         alerted = {str(a["rule_id"]) for a in run["siem_alerts"]}
@@ -334,8 +354,8 @@ def credits_technique(case: dict, runs: list[dict], labels: dict) -> bool:
     an `optional` side effect (host-reactivate-account: the account its set-up creates also fires 100110)."""
     if labels.get(case["case_id"]) != "tp":
         return False
-    _, exp = attribute(case, runs)
-    return exp is not None and not exp.get("optional")
+    run, exp = attribute(case, runs)
+    return bool(run and not exclusion(run)) and not case.get("sample") and exp is not None and not exp.get("optional")
 
 
 def variant_coverage(runs: list[dict], cases: list[dict], labels: dict, scenarios: dict, art_index: dict) -> dict:
@@ -349,7 +369,7 @@ def variant_coverage(runs: list[dict], cases: list[dict], labels: dict, scenario
     detected_cases = {c["case_id"] for c in cases if credits_technique(c, runs, labels)}
     for r in runs:
         guid = guid_of.get(r.get("scenario"))
-        if not guid or guid not in tests or not r.get("malicious") or execution_failed(r):
+        if not guid or guid not in tests or r.get("malicious") is not True or exclusion(r):
             continue
         tp_case = any(case_in_run(c, r) for c in cases if c["case_id"] in detected_cases)
         if "siem_alerts" not in r and not tp_case:
@@ -374,8 +394,7 @@ def attack_coverage(rules_meta: dict, runs: list[dict], labels: dict, cases: lis
     rule alerting in the SIEM). Techniques of lab procedures (`ssm_shell`) are reported apart: their technique was
     declared by us, not taken from a public source."""
     live = {t for m in rules_meta.values() if m.get("state") in ("active", "enforce") for t in m.get("mitre", [])}
-    valid = [r for r in runs if r.get("malicious") and not r.get("canary") and not execution_failed(r)
-             and r.get("evaluation_scope") != "pipeline_only" and r.get("kind") != "robustness"]
+    valid = [r for r in runs if r.get("malicious") is True and not exclusion(r)]
     exercised = {t for r in valid if r.get("evidence", r.get("kind") != "ssm_shell") for t in r.get("techniques", [])}
     declared = {t for r in valid if not r.get("evidence", r.get("kind") != "ssm_shell")
                 for t in r.get("techniques", [])} - exercised
@@ -542,8 +561,8 @@ def attribution(case: dict, runs: list[dict]) -> dict:
         kind, basis = "unknown", "unique_target" if run.get("target_unique") else "target_window"
 
     verdict = "unverified"
-    if kind == "simulation":
-        verdict = "test" if run.get("malicious") else "benign_test" if run.get("malicious") is False else "unverified"
+    if kind == "simulation" and not exclusion(run):
+        verdict = "test" if run["malicious"] else "benign_test"
     elif kind == "sample":
         verdict = "test"
     elif (basis == "no_link" and not actor and not case.get("run_id") and not dry_run(case)
@@ -578,7 +597,15 @@ def expectation_state(run):
     before, start = parse_iso(recorded.get("recorded_at")), parse_iso(run.get("started_at"))
     if not before or not start or before > start:
         return "invalid_snapshot_time"
-    if any(recorded.get(k) != run.get(k) for k in ("run_id", "scenario", "expect")):
+    if (not run.get("run_id") or not isinstance(run.get("malicious"), bool)
+            or not isinstance(run.get("expect"), list)):
+        return "unknown_truth"
+    if recorded.get("malicious") is not run["malicious"]:
+        return "changed_expectation"
+    if any(recorded.get(k) != run.get(k) for k in ("run_id", "scenario", "expect", "kind")):
+        return "changed_expectation"
+    defaults = {"canary": False, "evaluation_scope": "detection", "techniques": []}
+    if any(recorded.get(k, v) != run.get(k, v) for k, v in defaults.items()):
         return "changed_expectation"
     return "predeclared"
 
@@ -591,7 +618,7 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
         if labels.get(cid) not in {"tp", "fp"} or dry_run(case) or not case.get("notified_at"):
             continue
         run, exp = attribute(case, runs)
-        if not run or run.get("canary") or run.get("observation_error"):
+        if not run or exclusion(run) in {"pipeline_only", "sample", "robustness", "invalid_run"}:
             continue
         if attribution(case, runs)["kind"] != "simulation":
             continue
@@ -606,10 +633,10 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
         target_ok = target == run["target"] if target and run.get("target") else None
         correct = None
         snapshot = expectation_state(run)
-        if expected is None:
-            reason = "missing_expectation"
-        elif snapshot != "predeclared":
+        if snapshot != "predeclared":
             reason, target_ok = snapshot, None
+        elif expected is None:
+            reason = "missing_expectation"
         elif expected not in {"none", "ec2_isolate", "iam_key_disable"}:
             reason, target_ok = "unsupported_expectation", None
         elif actual == UNKNOWN_PLAN:
@@ -696,12 +723,12 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
         if ev and cr:
             pipeline.setdefault(c["source"], []).append(max(0.0, (cr - ev).total_seconds()))
         run, exp = attribute(c, runs)
-        if run and exp and cr:
+        if run and exp and cr and not exclusion(run):
             e2e.setdefault(c["source"], []).append(max(0.0, (cr - parse_iso(run["started_at"])).total_seconds()))
     total_alerts = sum(int(c.get("alert_count", 1)) for c in measured_cases)
     # response times are measured on real responses only: a dry run changes nothing in AWS but verify passes it
     dry = [c for c in cases if dry_run(c) and any(c.get(k) is not None for k in RESPONSE_TIMES)]
-    live = [c for c in cases if not dry_run(c)]
+    live = [c for c in cases if not dry_run(c) and cls["labels"].get(c["case_id"]) not in {"sample", "pipeline_only"}]
     plans = sorted({plan_of(c) for c in live if c.get("containment_seconds") is not None or c.get("isolated_at")})
     containment = summary([c["containment_seconds"] for c in live if c.get("containment_seconds") is not None])
     # `decided_by_assistant`: set by hand in DynamoDB on the case an AI assistant approved through the CLI before the
@@ -727,6 +754,7 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
         a, b = parse_iso(d.get("commit_time")), parse_iso(d.get("deployed_at"))
         if a and b and deployment_outcome(d) == "deployed":
             lead.append((b - a).total_seconds())
+    eligibility = Counter(exclusion(r) or "eligible" for r in runs)
     reviews = [case_review(c, cls["labels"].get(c["case_id"]), runs) for c in cases]
     return {
         "generated_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -752,6 +780,7 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
         "time_to_evidence_preservation_s": summary([c["evidence_seconds"] for c in live
                                                     if c.get("evidence_seconds") is not None]),
         "time_to_restore_s": summary([c["restore_seconds"] for c in live if c.get("restore_seconds") is not None]),
+        "trial_eligibility": dict(sorted(eligibility.items())),
         "rule_quality": cls["rules"],
         "case_review": reviews,
         "origins": {k: sum(r["attribution"]["kind"] == k for r in reviews)
@@ -861,6 +890,10 @@ def render_markdown(m: dict) -> str:
          f"- Trạng thái (mọi case): {json.dumps(n['by_status'])}", "",
          "## Độ trễ phát hiện (Detection latency per source)", "",
          "| Nguồn | alert → case | bắt đầu mô phỏng → case |", "|---|---|---|"]
+    if eligibility := m.get("trial_eligibility"):
+        breakdown = " · ".join(f"{k} {v}" for k, v in eligibility.items() if k != "eligible")
+        L[1:1] = ["", f'Lượt đủ điều kiện đánh giá · {eligibility.get("eligible", 0)}/{n["runs"]}',
+                  f'Loại khỏi điểm phát hiện · {breakdown or "—"}']
     if origins := m.get("origins"):
         L[1:1] = ["", f"Nguồn cảnh báo mở case · {origins['sample']} mẫu thử · {origins['simulation']} liên kết mô phỏng"
                   f" · {origins['unknown']} chưa xác minh. Chưa xác minh không đồng nghĩa với tấn công."]
@@ -906,7 +939,7 @@ def render_markdown(m: dict) -> str:
           "", "## Chất lượng rule (ground truth)", "",
           "Tầng case (SOAR). Rule shadow không được kỳ vọng mở case: recall tầng case là n/a, kết quả của nó nằm ở "
           "cột Shadow và ở tầng phát hiện bên dưới.", "",
-          "| Rule | TP | FP | FP (người dismiss) | Vi phạm shadow | FN (phát hiện / pipeline / chưa kiểm) "
+          "| Rule | TP | FP | FP (người duyệt) | Vi phạm shadow | FN (phát hiện / pipeline / chưa kiểm) "
           "| Ngoài dự kiến | Shadow (đã alert / không alert / chưa kiểm) | Chưa gán nhãn | Precision | Recall | F1 |",
           "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for rid, b in sorted(m["rule_quality"].items()):
