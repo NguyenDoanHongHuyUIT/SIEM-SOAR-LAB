@@ -20,19 +20,28 @@ def origin_of(alert: dict, evidence: dict | None) -> dict:
     plan = alert["response_plan"]
     requested = plan.get("requested", plan["type"])
     revision = None
+    selection = alert.get("selection")
+    extra = alert.get("extra") or {}
     if source == "guardduty":
         basis = alert.get("plan_basis")
         severity_source = alert.get("severity_source")
     else:
-        groups = (alert.get("extra") or {}).get("groups", [])
+        groups = extra.get("groups", [])
+        prefix = policy()["wazuh"]["response"]["group_prefix"]
+        selection = {"response_groups": sorted({g for g in groups if g.startswith(prefix)}),
+                     "lifecycle": sorted(set(groups) & {"siemsoar_" + s for s in ("active", "enforce", "shadow", "deprecated")}),
+                     "signature_id": extra.get("signature_id"), "rejected": plan.get("rejected")}
         revisions = {g.removeprefix("siemsoar_rev_") for g in groups if re.fullmatch(r"siemsoar_rev_[a-f0-9]{7,40}", g)}
         if len(revisions) == 1:
             revision = revisions.pop()
         basis = ("Rule requested EC2 isolation. Target eligibility is checked during enrichment."
                  if requested == "ec2_isolate" else "Rule supplied no supported containment request.")
+        if plan.get("rejected"):
+            basis = plan["rejected"]
         severity_source = policy()[source]["source"]
     return {"source": source, "title": alert.get("title"), "last_seen": (alert.get("extra") or {}).get("last_seen"),
             "rule_id": alert["rule_id"], "rule_revision": revision, "policy_sha256": policy_digest(),
+            "selection": selection, "run_id_conflict": bool(alert.get("run_id_conflict")),
             "delivery_id": alert.get("delivery_id") or alert["source_id"],
             "severity_source": severity_source, "severity_native": alert.get("severity_native"),
             "severity_id": alert.get("severity_id"), "requested_plan": requested, "basis": basis, "evidence": evidence}
@@ -135,6 +144,7 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
               "safe_state", "manual_recovery_at", "verdict", "fp_reason", "approver", "evidence_snapshots")
     record = {key: case.get(key) for key in fields}
     plan = case.get("response_plan") or {}
+    record["decision_trace"] = case.get("decision_trace")
     record["effective_plan"] = plan.get("type")
     record["resolved_via"] = plan.get("resolved_via")
     record["asset"] = {k: v for k, v in (case.get("enrichment") or {}).items()

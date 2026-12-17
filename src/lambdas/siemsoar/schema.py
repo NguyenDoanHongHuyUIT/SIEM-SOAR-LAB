@@ -19,7 +19,7 @@ from .policy import entity_paths, finding_techniques, policy
 from .util import iso
 
 INSTANCE_ID_RE = re.compile(r"^i-[0-9a-f]{8,17}$")
-RUN_ID_RE = re.compile(r"run_id=([A-Za-z0-9_-]{4,64})")
+RUN_ID_RE = re.compile(r"(?<![A-Za-z0-9_-])run_id=([A-Za-z0-9_-]{4,64})(?![A-Za-z0-9_-])")
 INTEGRAL_RE = re.compile(r"-?[0-9]+(?:[.]0+)?")
 MAX_RAW_BYTES = 200_000
 
@@ -287,6 +287,9 @@ def normalize_guardduty(detail: dict) -> dict:
         "mitre": gd_mitre(ftype),
         "response_plan": plan,
         "plan_basis": reason,
+        "selection": {"resource_type": rtype, "severity_classified": level is not None,
+                      "offer_response": offer_response if level else None, "sample": sample,
+                      "temporary": facts.get("temporary"), "selected": plan["type"]},
         "severity_source": (level or policy()["guardduty"])["source"],
         "dedup_key": _dedup_key("guardduty", "gd-sample" if sample else "gd",
                                 {"rule_id": ftype, "resource_id": resource_id, "resource_type": kind, "source": "guardduty"}),
@@ -302,9 +305,20 @@ def _wazuh_plan(groups: list[str], agent_name: str, agent_ip: str | None) -> dic
     """The rule asks for a response through its `resp_<plan>` group; the agent decides whether it can be honoured."""
     pol = policy()
     prefix = pol["wazuh"]["response"]["group_prefix"]
-    requested = next((g[len(prefix):] for g in groups if g.startswith(prefix)), PLAN_NONE)
+    requests = {g[len(prefix):] for g in groups if g.startswith(prefix)}
+    stages = set(groups) & {"siemsoar_active", "siemsoar_enforce", "siemsoar_shadow", "siemsoar_deprecated"}
+    versions = {g for g in groups if g.startswith("siemsoar_rev_")}
+    if len(requests) > 1 or len(stages) > 1 or len(versions) > 1:
+        return _plan(rejected="conflicting_rule_groups")
+    if stages & {"siemsoar_shadow", "siemsoar_deprecated"}:
+        return _plan(rejected="inactive_rule")
+    requested = next(iter(requests), PLAN_NONE)
+    if requested not in {PLAN_EC2, PLAN_NONE}:
+        return _plan(rejected="unsupported_request")
     if requested != PLAN_EC2:
         return _plan()
+    if not stages:
+        return _plan(rejected="missing_lifecycle")
     order = pol["resolution"]["wazuh_agent"]
     if "instance_id" in order and INSTANCE_ID_RE.match(agent_name):
         return _plan(PLAN_EC2, {"instance_id": agent_name})
@@ -362,7 +376,8 @@ def normalize_wazuh(detail: dict) -> dict:
     full_log = detail.get("full_log", "") or ""
     if not isinstance(full_log, str):
         raise InvalidEvent("Wazuh full_log must be a string")
-    m = RUN_ID_RE.search(full_log) or RUN_ID_RE.search(json.dumps(data, default=str))
+    markers = set(RUN_ID_RE.findall(full_log)) | set(RUN_ID_RE.findall(json.dumps(data, default=str)))
+    run_id = next(iter(markers)) if len(markers) == 1 else None
     signature = entities.get("signature_id") and dig(detail, "data.alert.signature")
     raw_mitre = rule.get("mitre", {}) or {}
     if not isinstance(raw_mitre, dict) or not isinstance(raw_mitre.get("id", []), list):
@@ -386,7 +401,8 @@ def normalize_wazuh(detail: dict) -> dict:
         "response_plan": _wazuh_plan(groups, agent_name, entities.get("agent_ip")),
         "dedup_key": _dedup_key(source, "wz", values),
         "sample": False,
-        "run_id": m.group(1) if m else None,
+        "run_id": run_id,
+        "run_id_conflict": len(markers) > 1,
         "raw": _trim_raw(detail),
         "extra": {**entities, "groups": groups, "location": detail.get("location")},
     }

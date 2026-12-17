@@ -552,7 +552,10 @@ def build(out: Path, sha: str, allow_drop: bool = False, commit_time: str | None
     manifest = {
         "sha": sha, "commit_time": commit_time, "built_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "files": files, "summary": summary, "et_open_version": et_snap.get("version"),
-        "rules": [{"id": mid, "state": m["state"], "response": m["response"], "mitre": m["mitre"]}
+        "rules": [{"id": mid, "state": m["state"], "response": m["response"], "mitre": m["mitre"],
+                   "engine": m["engine"], "rule_id": m["rule_id"], "wazuh_rule_id": m.get("wazuh_rule_id"),
+                   "origin": "et-open" if m["engine"] == "suricata" and m.get("source") == "et-open" else "project",
+                   "wraps": m.get("wraps", [])}
                   for mid, m in meta.items()],
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

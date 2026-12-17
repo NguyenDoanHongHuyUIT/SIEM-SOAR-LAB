@@ -83,6 +83,8 @@ def test_ec2_full_lifecycle_false_positive(store, sfn):
               "ExecuteRestore", "VerifyRestore"):
         assert s in visited, s
     case = store.get_case(cid)
+    assert case["decision_trace"]["effective"] == "ec2_isolate"
+    assert all(check["passed"] for check in case["decision_trace"]["checks"])
     assert case["status"] == "RESTORED" and case["verdict"] == "false_positive"
     assert case["dry_run"] is False and case["containment_verification"] == "ok" and case["restore_verification"] == "ok"
     assert lab.sgs() == [lab.sg]  # original SG back
@@ -163,6 +165,9 @@ def test_sample_with_matching_workload_stays_review_only(store, sfn):
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid, sample=True))
     _notify_only(store, cid, "sample")
+    case = store.get_case(cid)
+    assert "resource_exists" not in case
+    assert case["decision_trace"]["reason"] == "provider_sample"
     assert lab.sgs() == [lab.sg]
     with pytest.raises(PreflightFailed, match="sample"):
         preflight.handler({"case_id": cid})
