@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("case_id")
     explain = sub.add_parser("explain", help="recorded rationale, evidence references and decision history")
     explain.add_argument("case_id")
-    explain.add_argument("--verify-bucket", help="read evidence from this S3 bucket and compare recorded SHA-256 digests")
+    explain.add_argument("--verify-bucket", help="verify digests and replay the opening selection with the matching policy")
     dc = sub.add_parser("decide")
     dc.add_argument("case_id")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)

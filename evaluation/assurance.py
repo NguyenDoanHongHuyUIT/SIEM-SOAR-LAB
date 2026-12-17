@@ -10,7 +10,7 @@ from evaluation import evaluate as ev  # initializes the Lambda package path
 # isort: split
 from siemsoar import scope
 from siemsoar.explanation import origin_of
-from siemsoar.schema import InvalidEvent, normalize_event
+from siemsoar.schema import InvalidEvent, UnsupportedEvent, normalize_event
 
 from evaluation.provenance import alert_link, lineage, read_history
 from evaluation.telemetry import read_metrics
@@ -48,7 +48,7 @@ def shadow(rows, manifests, recorded):
     for i, row in enumerate(rows):
         try:
             alert = normalize_event(row.get("event") if isinstance(row, dict) else None)
-        except InvalidEvent:
+        except (InvalidEvent, UnsupportedEvent):
             results.append({"index": i, "state": "invalid_event"})
             continue
         origin = origin_of(alert, None)
@@ -58,7 +58,8 @@ def shadow(rows, manifests, recorded):
             raise ValueError(f"facts must be an object at index {i}")
         decision = scope.evaluate(alert["response_plan"], facts, sample=alert["sample"])
         results.append({"index": i, "delivery_hash": key, "detector": detector(origin, manifests),
-                        "sample": alert["sample"], "requested": origin["requested_plan"],
+                        "sample": alert["sample"], "severity_native": origin.get("severity_native"),
+                        "selection": origin.get("selection"), "requested": origin["requested_plan"],
                         "run_id_conflict": origin["run_id_conflict"], "policy_sha256": origin["policy_sha256"],
                         "facts_source": "supplied" if facts else "absent", "decision": decision})
     expected = Counter(r["delivery_hash"] for r in results if r.get("delivery_hash"))
@@ -91,6 +92,7 @@ def report(cases=None, runs=(), manifests=(), events=None):
             alerts.append({"source": link["source"], "rule_id": link["rule_id"],
                            "delivery_hash": link["delivery_hash"], "detector": match,
                            "policy_sha256": origin.get("policy_sha256"), "requested": origin.get("requested_plan"),
+                           "selection": origin.get("selection"), "severity_native": origin.get("severity_native"),
                            "revision": origin.get("rule_revision"), "run_id_conflict": origin.get("run_id_conflict")})
             if link["delivery_hash"]:
                 deliveries[link["delivery_hash"]] += 1

@@ -1,13 +1,16 @@
 """Decision context captured at ingestion and read back without reapplying today's policy."""
 
 import hashlib
+import json
 import re
 from functools import cache
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from . import aws
+from . import aws, scope
 from .policy import POLICY_PATH, policy
+from .schema import normalize_guardduty, normalize_wazuh
+from .util import from_ddb, to_ddb
 
 
 @cache
@@ -28,20 +31,22 @@ def origin_of(alert: dict, evidence: dict | None) -> dict:
     else:
         groups = extra.get("groups", [])
         prefix = policy()["wazuh"]["response"]["group_prefix"]
-        selection = {"response_groups": sorted({g for g in groups if g.startswith(prefix)}),
+        selection = {"operator_policy": {"path": "wazuh.response", **policy()["wazuh"]["response"]},
+                     "severity_path": ("detail." + policy()["suricata"]["signature_severity_path"]
+                                       if source == "suricata" else "detail.rule.level"),
+                     "response_path": "detail.rule.groups",
+                     "response_groups": sorted({g for g in groups if g.startswith(prefix)}),
                      "lifecycle": sorted(set(groups) & {"siemsoar_" + s for s in ("active", "enforce", "shadow", "deprecated")}),
                      "signature_id": extra.get("signature_id"), "rejected": plan.get("rejected")}
         revisions = {g.removeprefix("siemsoar_rev_") for g in groups if re.fullmatch(r"siemsoar_rev_[a-f0-9]{7,40}", g)}
         if len(revisions) == 1:
             revision = revisions.pop()
-        basis = ("Rule requested EC2 isolation. Target eligibility is checked during enrichment."
-                 if requested == "ec2_isolate" else "Rule supplied no supported containment request.")
-        if plan.get("rejected"):
-            basis = plan["rejected"]
+        basis = plan.get("rejected") or ("rule_request" if requested != "none" else "no_action_requested")
         severity_source = policy()[source]["source"]
     return {"source": source, "title": alert.get("title"), "last_seen": (alert.get("extra") or {}).get("last_seen"),
             "rule_id": alert["rule_id"], "rule_revision": revision, "policy_sha256": policy_digest(),
-            "selection": selection, "run_id_conflict": bool(alert.get("run_id_conflict")),
+            "selection": selection, "initial_target_sha256": scope.target_hash(plan),
+            "run_id_conflict": bool(alert.get("run_id_conflict")),
             "delivery_id": alert.get("delivery_id") or alert["source_id"],
             "severity_source": severity_source, "severity_native": alert.get("severity_native"),
             "severity_id": alert.get("severity_id"), "requested_plan": requested, "basis": basis, "evidence": evidence}
@@ -93,6 +98,15 @@ def decision_context(case: dict, gate: str = "approval") -> str:
         mode += " | SAMPLE FINDING"
     lines = [f"{mode} | Opening event: {case.get('event_time') or 'unknown'}",
              origin.get("basis") or "Original policy rationale unavailable."]
+    trace = case.get("decision_trace") or {}
+    if trace.get("version") == 2:
+        lines.append("Lab policy | Resource eligibility only | Need for containment unassessed")
+        selection = origin.get("selection") or {}
+        if selection.get("severity_path"):
+            lines.append(f"{selection['severity_path']}: {origin.get('severity_native', 'unknown')}")
+        for item in trace["checks"]:
+            obs = item.get("observation") or {}
+            lines.append(f"{item['field']} = {item['state']} | {obs.get('source', 'unknown')} {obs.get('path', '')}")
     lines.append(response_impact(case, gate))
     observed = observations(case)
     if observed:
@@ -130,7 +144,7 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
         detail = row.get("detail") or {}
         entry = {key: row.get(key) for key in ("ts", "actor", "action")}
         for key in ("decision", "channel", "reason", "reasons", "verdict", "source_id", "event_time", "origin", "alert_count",
-                    "checks", "aws_principal", "from",
+                    "checks", "breaker_check", "trace", "aws_principal", "from",
                     "verification", "stopped", "dry_run", "via", "plan", "note"):
             if key in detail:
                 entry[key] = detail[key]
@@ -145,6 +159,12 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
     record = {key: case.get(key) for key in fields}
     plan = case.get("response_plan") or {}
     record["decision_trace"] = case.get("decision_trace")
+    trace = record["decision_trace"] or {}
+    if trace or (plan.get("type") in scope.CHECKS and case.get("status") not in {"NEW", "ENRICHING"}):
+        record["scope_consistent"] = (scope.consistent(case, policy_digest()) if plan.get("type") in scope.CHECKS
+                                      else trace.get("effective") == plan.get("type") and trace.get("version") == 2)
+        recorded = [row.get("trace") for row in history if row["action"] == "enriched"]
+        record["scope_audit_matches"] = bool(recorded and trace and recorded[-1] == trace)
     record["effective_plan"] = plan.get("type")
     record["resolved_via"] = plan.get("resolved_via")
     record["asset"] = {k: v for k, v in (case.get("enrichment") or {}).items()
@@ -156,11 +176,37 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
     return record
 
 
+def replay_selection(record, body):
+    """Check the recorded selection against the original detail, only under the same policy."""
+    origin = record.get("origin") or {}
+    if origin.get("policy_sha256") != policy_digest():
+        return "policy_unavailable"
+    if not origin.get("initial_target_sha256"):
+        return "legacy"
+    if (origin.get("evidence") or {}).get("truncated"):
+        return "truncated"
+    try:
+        detail = json.loads(body)
+        normalize = normalize_guardduty if record["source"] == "guardduty" else normalize_wazuh
+        alert = normalize(detail)
+        replay = from_ddb(to_ddb(origin_of(alert, None)))
+    except (KeyError, AttributeError, TypeError, ValueError, OverflowError):
+        return "invalid_source"
+    keys = ("selection", "initial_target_sha256", "delivery_id", "requested_plan", "rule_revision", "basis",
+            "source", "rule_id", "run_id_conflict", "severity_source", "severity_native", "severity_id")
+    fields = ("source", "source_id", "rule_id", "event_time", "sample", "severity_native", "severity_id", "severity")
+    mismatch = (any(origin.get(k) != replay.get(k) for k in keys)
+                or any(record.get(k) != alert.get(k) for k in fields))
+    return "mismatch" if mismatch else "match"
+
+
 def verify_evidence(record: dict, bucket: str) -> bool:
     """Check recorded bytes in the operator-selected bucket. A missing digest cannot establish integrity."""
     client = aws.client("s3")
 
-    def check(ref: dict | None) -> str:
+    record["selection_replay"] = "unavailable"
+
+    def check(ref: dict | None, opening=False) -> str:
         if not ref or not ref.get("key") or not ref.get("sha256"):
             return "unavailable"
         args = {"Bucket": bucket, "Key": ref["key"]}
@@ -168,16 +214,26 @@ def verify_evidence(record: dict, bucket: str) -> bool:
             args["VersionId"] = ref["version_id"]
         try:
             with client.get_object(**args)["Body"] as stream:
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                if opening:
+                    body = stream.read(1048577)
+                    if len(body) > 1048576:
+                        return "oversized"
+                    digest = hashlib.sha256(body).hexdigest()
+                    if digest == ref["sha256"]:
+                        record["selection_replay"] = replay_selection(record, body)
+                else:
+                    digest = hashlib.file_digest(stream, "sha256").hexdigest()
         except (BotoCoreError, ClientError, OSError) as exc:
             return f"read_error: {type(exc).__name__}"
         return "match" if digest == ref["sha256"] else "mismatch"
 
-    checks = {"opening_alert": check((record.get("origin") or {}).get("evidence"))}
+    checks = {"opening_alert": check((record.get("origin") or {}).get("evidence"), opening=True)}
     if record.get("pre_action_state_ref") or record.get("containment_verification"):
         checks["pre_action_state"] = check(record.get("pre_action_state_ref"))
     for i, row in enumerate(record["history"]):
         if row["action"] == "alert_deduplicated":
             checks[f"history[{i}]"] = check((row.get("origin") or {}).get("evidence"))
     record["evidence_checks"] = checks
-    return record["alert_count_matches_history"] and all(result == "match" for result in checks.values())
+    return (record["alert_count_matches_history"] and all(result == "match" for result in checks.values())
+            and record["selection_replay"] == "match" and record.get("scope_consistent") is not False
+            and record.get("scope_audit_matches") is not False)

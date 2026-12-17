@@ -23,10 +23,41 @@ python -m evaluation.assurance --events events.json
 
 `events.json` là mảng các đối tượng có trường `event` chứa nguyên bản EventBridge envelope và trường tùy chọn `facts` chứa các quan sát boolean tại thời điểm cần kiểm tra. Để đối chiếu vận chuyển, dùng bản xuất độc lập của các sự kiện dự kiến chuyển tiếp. Giữ nguyên ID, thời gian, phiên bản và nguồn. Dữ liệu thô có thể nhạy cảm, chỉ lưu cục bộ. `cases.json` và `runs.json` là hai mảng tương ứng với kết quả của `read_history`, gồm audit và kỳ vọng đã đăng ký.
 
-- EC2 dùng `instance_exists`, `protected`, `workload`. IAM dùng `allowed_prefix`, `user_exists`, `key_active`. Chỉ ghi dữ kiện đã quan sát cho đúng tài nguyên. Chế độ ngoại tuyến không tra cứu AWS, không tự ánh xạ tên agent sang EC2 và không xác thực độc lập các dữ kiện cung cấp.
+- EC2 dùng `instance_exists`, `protected`, `workload`. IAM dùng `allowed_prefix`, `user_exists`, `key_active`, `protected`. Chỉ ghi dữ kiện đã quan sát cho đúng tài nguyên. Chế độ ngoại tuyến không tra cứu AWS, không tự ánh xạ tên agent sang EC2 và không xác thực độc lập các dữ kiện cung cấp.
 - `requested` là đề xuất đầu vào. `decision` ghi bước kiểm tra phạm vi theo chính sách hiện hành. `complete=false` biểu thị thiếu dữ kiện hoặc yêu cầu không hợp lệ. Chế độ này không gửi thông báo, phê duyệt, thực thi hoặc chấm độ chính xác. Lịch sử thiếu `decision_trace` vẫn để trống.
 - `observed_id` chỉ xác nhận trùng SHA-256 của nguồn và mã giao nhận. `ambiguous` là trùng lặp. `not_observed` là chưa thấy mã trong dữ liệu đối chiếu, có thể do thiếu lịch sử hoặc sự kiện chưa đến. `shadow=null` khi không có đầu vào độc lập. Không coi các trạng thái này là bằng chứng tấn công hoặc mất log.
 
 ## Mở rộng
 
 Với biến thể mới của cùng engine, thêm metadata có tài liệu nguồn, mẫu kiểm thử dương và âm, rồi kiểm tra bằng công cụ hiện hữu ở trạng thái shadow. Khai báo kỳ vọng trước khi chạy. Không dùng mẫu nhà cung cấp để đo khả năng phát hiện. Chỉ thêm hành động mới khi đã có cách xác minh mục tiêu, thu thập dữ kiện, kiểm tra phạm vi, phê duyệt, kiểm tra lại trước thực thi và khôi phục. Các phần dùng chung nằm ở `schema.py`, `handlers/enrich.py` và `siemsoar/scope.py`. Mỗi engine mới cần bộ chuẩn hóa và cách xác thực nguồn riêng trước khi phân loại.
+
+
+## Kiểm tra một quyết định
+
+```powershell
+python -m tools.soarctl explain $caseId --verify-bucket $env:EVIDENCE_BUCKET
+```
+
+Chọn đúng bucket của lab. Lệnh đọc bản ghi, lịch sử và bằng chứng S3. Kết quả có thể chứa thông tin tài nguyên nên chỉ dùng trong phạm vi vận hành.
+
+| Trường | Căn cứ và giới hạn |
+|---|---|
+| `origin.severity_native` | Mức độ từ trường ghi tại `origin.selection.severity_path`. Wazuh thiếu mức độ được giữ là chưa biết. Mức 0 thực sự do nguồn gửi vẫn là 0. |
+| `origin.selection.vendor_band` | Khoảng mức độ GuardDuty và đường dẫn tham chiếu của nhà cung cấp. Mức độ không phải xác suất bị xâm nhập. |
+| `origin.selection.catalogue` | Nhãn tài nguyên của loại cảnh báo, lấy nguyên văn từ danh mục GuardDuty đã lưu trong repo. SHA-256 tính trên ánh xạ tên sang nhãn. Nhãn thiếu, không khớp hoặc bao gồm nhiều loại tài nguyên sẽ dừng ở xem xét. |
+| `origin.selection.operator_policy` | Quyết định của lab về mức độ đủ điều kiện hoặc nhóm yêu cầu phản ứng. Xem thêm `resource_policy`, `policy_sha256` và lịch sử Git của `policy.toml`. |
+| `decision_trace.checks[]` | Mỗi phép kiểm tra lưu điều kiện, kết quả và quan sát. `observed_at` là thời điểm bộ thu thập ghi nhận. Với nguồn `opening_alert`, xem thêm `event_time`. Chỉ lưu trường cần thiết, không sao chép toàn bộ phản hồi API. |
+| `decision_trace.necessity` | `unassessed` nghĩa là tính cần thiết của hành động chưa được đánh giá. Cần người vận hành kiểm chứng ngữ cảnh trước khi duyệt. |
+| `history[].breaker_check` | Số lượt thực tế từ bộ đếm, cửa sổ thời gian, giới hạn và nguồn cấu hình. Giới hạn này là rào chắn vận hành. |
+
+Thiếu thẻ bảo vệ tùy chọn được ghi là `present=false`. Theo chính sách lab hiện có, thẻ vắng mặt cho phép tiếp tục kiểm tra. Giá trị thẻ không hợp lệ, thiếu thẻ vùng bắt buộc hoặc thiếu bản ghi cảnh báo gốc đầy đủ đều không cho phép đề xuất cô lập. Các trường IAM chứa định danh có thể được tham chiếu ở hồ sơ thay vì sao chép vào từng phép kiểm tra.
+
+### Đọc kết quả kiểm chứng
+
+- `evidence_checks` so sánh SHA-256 với nội dung S3. Khi có VersionId, lệnh đọc đúng phiên bản đó.
+- `selection_replay` chạy lại bước chọn đề xuất ban đầu từ bản ghi gốc và so sánh với dữ liệu đã lưu. Chỉ thực hiện khi SHA-256 của chính sách khớp. Phiên bản mã chuẩn hóa và danh mục cũng có thể làm kết quả thay đổi. Khi điều tra, dùng đúng commit đã triển khai.
+- `scope_consistent` cho đề xuất hành động kiểm tra lại điều kiện từ các quan sát đã lưu, chính sách và dấu vân tay mục tiêu. Với đề xuất chỉ xem xét, trường này chỉ kiểm tra phiên bản và kết quả cuối. `scope_audit_matches` so sánh với lần ghi `enriched` cuối cùng. Các đối chiếu nội bộ không chứng thực độc lập nguồn gửi hoặc trạng thái AWS trong quá khứ.
+- Lệnh trả mã 2 khi kiểm chứng không đầy đủ hoặc mâu thuẫn. Không điền lại thông số cho hồ sơ cũ. Tại preflight, hồ sơ thiếu dấu vết phiên bản 2 hoặc không khớp với tham số của Step Functions sẽ dừng trước khi thay đổi tài nguyên. Kiểm tra các ca đang chờ trước khi cập nhật Lambda.
+- `--events` trong chế độ ngoại tuyến sử dụng dữ kiện do người chạy cung cấp. Không dùng kết quả đó làm nhãn đúng cho chính quyết định đang kiểm tra.
+
+Để bổ sung loại cảnh báo GuardDuty, cập nhật danh mục theo quy trình `tools.refdata`, kiểm tra ánh xạ nhãn trong bản phát hành và thử cả trường hợp tài nguyên không tương thích. Không tự thêm ngưỡng hoặc suy ra hành động từ tên cảnh báo. Đối với Wazuh, nhóm phản ứng biểu thị yêu cầu do luật gửi. Cần manifest tương ứng để đối chiếu nguồn luật trong báo cáo.
