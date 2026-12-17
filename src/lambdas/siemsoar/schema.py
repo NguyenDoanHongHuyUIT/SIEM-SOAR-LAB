@@ -444,9 +444,12 @@ def normalize_event(event: dict) -> dict:
     if source == "aws.guardduty" and event.get("detail-type") == "GuardDuty Finding":
         if not isinstance(detail, dict):
             raise InvalidEvent("GuardDuty detail must be an object")
-        return normalize_guardduty(detail)
-    if source == "siemsoar.wazuh":
+        alert = normalize_guardduty(detail)
+    elif source == "siemsoar.wazuh":
         if not isinstance(detail, dict):
             raise InvalidEvent("Wazuh detail must be an object")
-        return normalize_wazuh(detail)
-    raise UnsupportedEvent(f"unsupported source {source!r}")
+        alert = normalize_wazuh(detail)
+    else:
+        raise UnsupportedEvent(f"unsupported source {source!r}")
+    alert["envelope_scope"] = {k: event[k] for k in ("account", "region") if isinstance(event.get(k), str)}
+    return alert

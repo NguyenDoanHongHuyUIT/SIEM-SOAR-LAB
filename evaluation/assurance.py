@@ -12,6 +12,7 @@ from siemsoar import scope
 from siemsoar.explanation import origin_of
 from siemsoar.schema import InvalidEvent, UnsupportedEvent, normalize_event
 
+from evaluation.correlation import correlate
 from evaluation.provenance import alert_link, lineage, read_history
 from evaluation.telemetry import read_metrics
 
@@ -114,7 +115,7 @@ def report(cases=None, runs=(), manifests=(), events=None):
                         "execution_recorded": bool(case.get("execution_arn")),
                         "decision_trace": case.get("decision_trace")})
     alerts = [a for c in details for a in c["alerts"]]
-    history = {"cases": len(details), "alerts": len(alerts),
+    history = {"correlation": correlate(cases or []), "cases": len(details), "alerts": len(alerts),
                "opening_origins": Counter(c["opening_origin"]["kind"] for c in details),
                "detectors": Counter(a["detector"]["kind"] for a in alerts),
                "missing_delivery_id": sum(not a["delivery_hash"] for a in alerts),
