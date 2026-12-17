@@ -127,6 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     explain = sub.add_parser("explain", help="recorded rationale, evidence references and decision history")
     explain.add_argument("case_id")
     explain.add_argument("--verify-bucket", help="verify digests and replay the opening selection with the matching policy")
+    related = sub.add_parser("related", help="review shared resource timelines without changing any case")
+    related.add_argument("case_id")
+    related.add_argument("--since", help="inclusive event time, ISO 8601 with offset")
+    related.add_argument("--until", help="exclusive event time, ISO 8601 with offset")
+    related.add_argument("--verify-bucket", help="require matching versioned S3 details for each alert")
     dc = sub.add_parser("decide")
     dc.add_argument("case_id")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
@@ -176,12 +181,31 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{c['case_id']}  {c['status']:<10} {c['source']:<9} {c['rule_id'][:38]:<38} "
                   f"{severity_summary(c)}  {c['resource_id']}")
         return 0
-    if args.cmd in {"show", "explain"}:
+    if args.cmd in {"show", "explain", "related"}:
         try:
             case = store.get_case(args.case_id)
         except CaseNotFound:
             print("case not found", file=sys.stderr)
             return 1
+        if args.cmd == "related":
+            from siemsoar import aws
+
+            from evaluation.correlation import correlate, evidence_reader
+
+            candidates = {case["case_id"]: case}
+            resource = case.get("resource_id")
+            if resource and resource != "unknown":
+                for row in store.cases_for_resource(resource):
+                    candidates.setdefault(row["case_id"], row)
+            for candidate in candidates.values():
+                candidate["audit"] = store.list_audit(candidate["case_id"])
+            verify = evidence_reader(aws.client("s3"), args.verify_bucket) if args.verify_bucket else None
+            try:
+                result = correlate(candidates.values(), verify=verify, focus=case["case_id"], since=args.since, until=args.until)
+            except (ValueError, OverflowError) as exc:
+                ap.error(str(exc))
+            print(json.dumps(result, indent=2, default=str))
+            return 0
         case.pop("raw", None)
         audit = store.list_audit(args.case_id)
         if args.cmd == "explain":

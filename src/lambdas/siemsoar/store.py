@@ -138,9 +138,14 @@ class CaseStore:
     def cases_for_resource(self, resource_id: str, since: str | None = None) -> list[dict]:
         key = "resource_id = :r" + (" AND created_at > :t" if since else "")
         vals = {":r": resource_id, **({":t": since} if since else {})}
-        res = self.table.query(IndexName="resource-index", KeyConditionExpression=key,
-                               ExpressionAttributeValues=vals)
-        return from_ddb(res.get("Items", []))
+        query = {"IndexName": "resource-index", "KeyConditionExpression": key, "ExpressionAttributeValues": vals}
+        rows = []
+        while True:
+            page = self.table.query(**query)
+            rows.extend(page.get("Items", []))
+            if not page.get("LastEvaluatedKey"):
+                return from_ddb(rows)
+            query["ExclusiveStartKey"] = page["LastEvaluatedKey"]
 
     # ---- audit -----------------------------------------------------------------
     def audit(self, case_id: str, action: str, actor: str, detail: dict | None = None) -> None:

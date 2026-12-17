@@ -1,0 +1,146 @@
+"""Read-only entity timelines. A shared subject is not an incident verdict."""
+import hashlib
+import json
+import re
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
+
+from botocore.exceptions import BotoCoreError, ClientError
+from siemsoar import entities
+from siemsoar.schema import normalize_guardduty, normalize_wazuh
+from siemsoar.util import from_ddb, to_ddb
+
+from evaluation.provenance import lineage
+
+
+def evidence_reader(client, bucket):
+    """Replay the detail from the named version, using the separately recorded EventBridge namespace."""
+    def verify(origin, time):
+        ref = origin["evidence"]
+        if not ref.get("version_id") or ref["version_id"] == "null":
+            return "unversioned"
+        try:
+            with client.get_object(Bucket=bucket, Key=ref["key"], VersionId=ref["version_id"])["Body"] as stream:
+                body = stream.read(1048577)
+            if len(body) > 1048576 or hashlib.sha256(body).hexdigest() != ref["sha256"]:
+                return "digest_mismatch"
+            normalize = normalize_guardduty if origin["source"] == "guardduty" else normalize_wazuh
+            alert = normalize(json.loads(body))
+            subject = entities.resolve(alert, origin.get("envelope_scope") or {})
+            if (alert["source"] != origin["source"] or alert["rule_id"] != origin["rule_id"]
+                    or alert["event_time"] != time or (alert.get("delivery_id") or alert["source_id"]) != origin["delivery_id"]
+                    or from_ddb(to_ddb(subject)) != from_ddb(to_ddb(origin["entity"]))):
+                return "projection_mismatch"
+        except (BotoCoreError, ClientError, OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            return "replay_unavailable"
+        return None
+    return verify
+
+
+def _reason(case, record, link, chain, counts, verify):
+    origin = record.get("origin") or {}
+    entity = origin.get("entity") or {}
+    if case.get("sample") or entity.get("sample"):
+        return "sample"
+    if chain["state"] == "conflict" or origin.get("run_id_conflict"):
+        return "conflict"
+    if entity.get("version") != entities.VERSION:
+        return "missing_or_unsupported_identity"
+    if entity.get("state") != "resolved":
+        return entity.get("state") or "unresolved"
+    if (entity.get("sample") is not False or entity.get("kind") not in {"ec2_instance", "iam_access_key"}
+            or not re.fullmatch("[0-9a-f]{64}", str(entity.get("entity_hash")))
+            or origin.get("source") != link["source"] or origin.get("rule_id") != link["rule_id"]
+            or link["source"] not in {"guardduty", "wazuh", "suricata"}):
+        return "conflict"
+    if not link["delivery_hash"] or counts[link["delivery_hash"]] != 1:
+        return "missing_or_duplicate_delivery"
+    ref = origin.get("evidence") or {}
+    if (ref.get("truncated") or not str(ref.get("key")).startswith("raw/")
+            or not re.fullmatch("[0-9a-f]{64}", str(ref.get("sha256")))
+            or (record is case and case.get("raw_ref") != ref["key"])):
+        return "incomplete_reference"
+    if record is case:
+        if case.get("sample") is not False or case.get("source") != origin.get("source"):
+            return "conflict"
+        resource = case.get("resource") or {}
+        if not case.get("resource_id") or resource.get("id") != case["resource_id"]:
+            return "target_conflict"
+        if entity["kind"] == "ec2_instance":
+            scope = resource if case["source"] == "guardduty" else (origin.get("envelope_scope") or {})
+            expected = entities.fingerprint("ec2_instance", scope.get("account"), scope.get("region"), resource["id"])
+        else:
+            expected = entities.fingerprint("iam_access_key", resource.get("account"), resource["id"].split("/")[-1])
+        if expected != entity["entity_hash"]:
+            return "target_conflict"
+        marker = entities.fingerprint("run", case["run_id"]) if case.get("run_id") else None
+        if marker != entity.get("run_hash"):
+            return "run_conflict"
+    if verify:
+        return verify(origin, link["event_time"])
+    return None
+
+
+def _instant(value):
+    timestamp = datetime.fromisoformat(value)
+    if timestamp.utcoffset() is None:
+        raise ValueError("timezone required")
+    return timestamp.astimezone(UTC)
+
+
+def correlate(cases, *, verify=None, focus=None, since=None, until=None):
+    """Group distinct cases on exact identity and run marker. Never transitively join via peers."""
+    start = _instant(since) if since else None
+    end = _instant(until) if until else None
+    if start and end and start >= end:
+        raise ValueError("--since must precede --until")
+    rows, counts = [], Counter()
+    for case in cases:
+        chain = lineage(case)
+        records = [case] + [a.get("detail") or {} for a in case.get("audit") or []
+                            if a.get("action") == "alert_deduplicated"]
+        for record, link in zip(records, chain["links"], strict=True):
+            counts[link["delivery_hash"]] += 1
+            rows.append((case, record, link, chain))
+    buckets, excluded, groups = defaultdict(list), [], []
+    for case, record, link, chain in rows:
+        row = {k: link[k] for k in ("delivery_hash", "source", "rule_id", "event_time")}
+        row.update(case_id=case["case_id"], opening=case is record)
+        try:
+            timestamp = _instant(link["event_time"])
+            row["event_time"] = timestamp.isoformat(timespec="microseconds")
+        except (ValueError, TypeError, OverflowError):
+            reason = "invalid_event_time"
+        else:
+            if (start and timestamp < start) or (end and timestamp >= end):
+                reason = "outside_window"
+            else:
+                reason = _reason(case, record, link, chain, counts, verify)
+        if reason:
+            excluded.append({**row, "reason": reason})
+            continue
+        origin = record["origin"]
+        entity = origin["entity"]
+        row["evidence_sha256"] = origin["evidence"]["sha256"]
+        row.update({k: entity[k] for k in ("scope_paths", "id_path", "endpoint_paths", "peer_paths", "peer_hash")
+                    if k in entity})
+        buckets[entity["kind"], entity["entity_hash"], entity.get("run_hash")].append(row)
+
+    for (kind, key, run), timeline in buckets.items():
+        ids = sorted({r["case_id"] for r in timeline})
+        if len(ids) < 2 or (focus and focus not in ids):
+            continue
+        timeline.sort(key=lambda r: (r["event_time"], r["delivery_hash"]))
+        peers = defaultdict(set)
+        for r in timeline:
+            if r.get("peer_hash"):
+                peers[r["peer_hash"]].add(r["source"])
+        sources = sorted({r["source"] for r in timeline})
+        groups.append({"kind": kind, "entity_hash": key, "run_hash": run, "case_ids": ids, "sources": sources,
+                       "shared_peer_hashes": sorted(k for k, v in peers.items() if len(v) > 1),
+                       "timeline": timeline})
+    groups.sort(key=lambda g: (g["entity_hash"], g["run_hash"] or ""))
+    return {"version": entities.VERSION, "mode": "s3_detail_replay" if verify else "recorded_only",
+            "since_inclusive": since, "until_exclusive": until,
+            "alerts_examined": len(rows), "excluded_counts": Counter(r["reason"] for r in excluded),
+            "excluded": excluded, "groups": groups, "multi_source_groups": sum(len(g["sources"]) > 1 for g in groups)}

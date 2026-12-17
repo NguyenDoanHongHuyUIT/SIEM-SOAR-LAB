@@ -61,3 +61,27 @@ Thiếu thẻ bảo vệ tùy chọn được ghi là `present=false`. Theo chí
 - `--events` trong chế độ ngoại tuyến sử dụng dữ kiện do người chạy cung cấp. Không dùng kết quả đó làm nhãn đúng cho chính quyết định đang kiểm tra.
 
 Để bổ sung loại cảnh báo GuardDuty, cập nhật danh mục theo quy trình `tools.refdata`, kiểm tra ánh xạ nhãn trong bản phát hành và thử cả trường hợp tài nguyên không tương thích. Không tự thêm ngưỡng hoặc suy ra hành động từ tên cảnh báo. Đối với Wazuh, nhóm phản ứng biểu thị yêu cầu do luật gửi. Cần manifest tương ứng để đối chiếu nguồn luật trong báo cáo.
+
+
+## Đối chiếu các sự cố cùng tài nguyên
+
+```powershell
+python -m tools.soarctl related $caseId
+python -m tools.soarctl related $caseId --verify-bucket $env:EVIDENCE_BUCKET --since $startIso --until $endIso
+```
+
+Lệnh đọc các hồ sơ có cùng `resource_id` qua chỉ mục DynamoDB và lấy lịch sử từng hồ sơ. Chỉ mục có thể chậm cập nhật. `--since` lấy từ thời điểm bắt đầu, `--until` loại thời điểm kết thúc. Dùng ISO 8601 có múi giờ. Không truyền hai tham số này thì lệnh xét toàn bộ lịch sử tìm được. Báo cáo `python -m evaluation.assurance --live` xét cả bảng và đưa kết quả vào `history.correlation`.
+
+Mỗi nhóm gồm ít nhất hai mã sự cố khác nhau. Các bản ghi gộp có định danh riêng. Trong `timeline`, tìm theo mã sự cố, nguồn, mã luật, thời điểm gốc và SHA-256. Trường `opening` phân biệt cảnh báo mở hồ sơ và cảnh báo gộp. `excluded_counts` đếm nguyên nhân loại khỏi việc đối chiếu. Một cảnh báo đủ căn cứ nhận diện nhưng chưa có hồ sơ khác cùng tài nguyên sẽ không tạo nhóm.
+
+| Nguồn | Căn cứ nhận diện | Giới hạn |
+|---|---|---|
+| GuardDuty EC2 | Tài khoản, vùng và ID máy trong finding | Nhãn loại tài nguyên phải khớp danh mục đã lưu. Phạm vi EventBridge mâu thuẫn sẽ bị loại. |
+| Wazuh | Tài khoản, vùng trên EventBridge và `agent.name` là ID máy | Dựa trên [cách đăng ký agent của lab](../agent/install_wazuh_agent.sh). Không dùng kết quả tìm theo tên hoặc địa chỉ IP hiện tại để suy ngược quá khứ. |
+| Suricata qua Wazuh | Như Wazuh, kèm `agent.ip` khớp đúng một đầu kết nối EVE | Nếu cảm biến chỉ quan sát lưu lượng đi qua thì ghi `observer_only`. |
+| GuardDuty IAM | Tài khoản và ID khóa dài hạn | Loại khóa tạm thời. Tên người dùng chung không tạo liên kết. |
+
+- `recorded_only` dùng định danh ghi trong DynamoDB kèm tham chiếu đến bản gốc. `--verify-bucket` yêu cầu đúng phiên bản S3, khớp SHA-256 và dựng lại được cùng định danh, nguồn, mã luật, lần giao và thời điểm. Bản S3 chứa phần detail. Tài khoản và vùng của vỏ EventBridge vẫn lấy từ hồ sơ đã lưu. Kiểm tra này không xác minh độc lập việc đăng ký agent.
+- Không nối cảnh báo mẫu, lượt chạy mang mã khác nhau, mã giao trùng hoặc dữ liệu có mâu thuẫn. Nếu cả hai thiếu mã lượt chạy, nhóm chỉ có nghĩa là cùng tài nguyên. Không thể suy ra nguồn phát sinh thực tế. Không gán lại định danh cho hồ sơ cũ.
+- `shared_peer_hashes` cho biết địa chỉ đối tác trùng giữa các nguồn trong cùng nhóm. IP và khoảng cách thời gian không tự tạo liên kết. Các giá trị băm giúp giảm lộ định danh trong báo cáo, không bảo đảm ẩn danh.
+- Một nhóm có thể gồm các hoạt động hoàn toàn độc lập. Số nhóm đa nguồn không phải số cuộc tấn công. Kết quả chỉ phục vụ điều tra, không thay đổi trạng thái, quyết định hoặc phê duyệt. Khi thêm nguồn mới, xác định vai trò của máy quan sát, trường định danh, phạm vi và kiểm thử các trường hợp trùng giả trước khi cho phép liên kết.

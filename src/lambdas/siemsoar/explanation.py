@@ -7,7 +7,7 @@ from functools import cache
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from . import aws, scope
+from . import aws, entities, scope
 from .policy import POLICY_PATH, policy
 from .schema import normalize_guardduty, normalize_wazuh
 from .util import from_ddb, to_ddb
@@ -43,7 +43,9 @@ def origin_of(alert: dict, evidence: dict | None) -> dict:
             revision = revisions.pop()
         basis = plan.get("rejected") or ("rule_request" if requested != "none" else "no_action_requested")
         severity_source = policy()[source]["source"]
-    return {"source": source, "title": alert.get("title"), "last_seen": (alert.get("extra") or {}).get("last_seen"),
+    envelope = alert.get("envelope_scope") or {}
+    return {"entity": entities.resolve(alert, envelope), "envelope_scope": envelope,
+            "source": source, "title": alert.get("title"), "last_seen": (alert.get("extra") or {}).get("last_seen"),
             "rule_id": alert["rule_id"], "rule_revision": revision, "policy_sha256": policy_digest(),
             "selection": selection, "initial_target_sha256": scope.target_hash(plan),
             "run_id_conflict": bool(alert.get("run_id_conflict")),
@@ -189,12 +191,15 @@ def replay_selection(record, body):
         detail = json.loads(body)
         normalize = normalize_guardduty if record["source"] == "guardduty" else normalize_wazuh
         alert = normalize(detail)
+        alert["envelope_scope"] = origin.get("envelope_scope") or {}
         replay = from_ddb(to_ddb(origin_of(alert, None)))
     except (KeyError, AttributeError, TypeError, ValueError, OverflowError):
         return "invalid_source"
     keys = ("selection", "initial_target_sha256", "delivery_id", "requested_plan", "rule_revision", "basis",
             "source", "rule_id", "run_id_conflict", "severity_source", "severity_native", "severity_id")
     fields = ("source", "source_id", "rule_id", "event_time", "sample", "severity_native", "severity_id", "severity")
+    if "entity" in origin:
+        keys += ("entity",)
     mismatch = (any(origin.get(k) != replay.get(k) for k in keys)
                 or any(record.get(k) != alert.get(k) for k in fields))
     return "mismatch" if mismatch else "match"
