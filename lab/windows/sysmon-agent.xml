@@ -1,0 +1,6 @@
+<!-- Merge this localfile once into the Windows Wazuh agent's ossec_config. -->
+<localfile>
+  <location>Microsoft-Windows-Sysmon/Operational</location>
+  <log_format>eventchannel</log_format>
+  <query>Event/System[EventID=1]</query>
+</localfile>

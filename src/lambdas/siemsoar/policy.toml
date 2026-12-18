@@ -130,6 +130,8 @@ suricata_group = "suricata"
 basis = "operator-policy"
 reason = "SIEMSOAR's own group naming convention; the plan a rule's metadata names is what is proposed"
 group_prefix = "resp_"
+# Operator allowlist for manual live review only. Match rules/metadata, never infer malicious intent.
+reviewable = ["wazuh:100110:ec2_isolate"]
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Suricata (Emerging Threats Open) alerts. ET publishes no mapping to OCSF and none is invented: severity_id 99 (Other),

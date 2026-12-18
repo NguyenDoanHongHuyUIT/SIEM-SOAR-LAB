@@ -426,8 +426,9 @@ def test_wazuh_fim_alert_end_to_end(store, sfn):
     event = ev.clone(ev.WAZUH_FIM)
     event["detail"]["agent"]["name"] = lab.iid
     cid = start(store, event)
-    outcome, _, _ = asl_runner.run(cid, CFG, gates("approve", "restore_fp"))
+    outcome, _, _ = asl_runner.run(cid, CFG, gates("acknowledge"))
     case = store.get_case(cid)
+    assert case["decision_trace"]["reason"] == "rule_review_unavailable"
     assert outcome == "Succeed" and case["source"] == "wazuh" and case["run_id"] == "run-20261006-01"
     assert lab.sgs() == [lab.sg]
 
@@ -453,9 +454,8 @@ def test_second_alert_on_already_isolated_host_is_refused_not_double_contained(s
 
     def cb(gate, data, token):
         if gate == "restore":
-            # while case 1 holds the host in isolation, a Wazuh alert opens case 2 on the same instance
-            event = ev.clone(ev.WAZUH_FIM)
-            event["detail"]["agent"]["name"] = lab.iid
+            # A second eligible rule on the same host, separate from the Wazuh evidence gate.
+            event = ev.guardduty_instance(lab.iid, fid="f2", ftype="Recon:EC2/PortProbeUnprotectedPort")
             second = start(store, event)
             out1.append(asl_runner.run(second, CFG, gates("approve")))
         queue(gate, data, token)
@@ -935,4 +935,45 @@ def test_effective_proposal_scored_after_scope_checks(store, sfn, tags, severity
     score = evaluate.compute_metrics([case], [run])["decision_quality"]
     assert score["scored"] == score["correct"] == score["plans_matching"] == 1
     assert score["target_matches"] == int(expected == "ec2_isolate")
+    assert lab.sgs() == [lab.sg]
+
+
+def test_rule_approval_requires_versioned_review_and_reason(store, sfn):
+    from siemsoar import playbooks, slack
+    from siemsoar.decisions import DecisionRejected
+    from siemsoar.explanation import decision_record, verify_evidence
+
+    bucket = "siemsoar-evidence-test"
+    boto3.client("s3").put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})
+    lab = Lab()
+    event = ev.clone(ev.WAZUH_FIM)
+    event["detail"]["agent"]["name"] = lab.iid
+    event["detail"]["rule"].update(id="100110", description="New local user account")
+    event["detail"]["rule"]["groups"] = ["siemsoar_active", "resp_ec2_isolate", "siemsoar_rev_abc1234"]
+    event["detail"]["full_log"] = "synthetic test"
+    cid = start(store, event)
+
+    def callback(gate, data, token):
+        if gate == "restore":
+            return gates("restore_fp")(gate, data, token)
+        case = store.get_case(cid)
+        assert case["response_plan"]["type"] == "ec2_isolate"
+        assert "decide_approve" not in json.dumps(slack.card_blocks(case, gate))
+        with pytest.raises(DecisionRejected):
+            apply_decision(store, cid, gate, "approve", actor="slack:UTEST")
+        record = decision_record(case, store.list_audit(cid))
+        assert verify_evidence(record, bucket)
+        ref = {"review_key": playbooks.review_key(case), "sha256": "a" * 64,
+               "verified_opening": case["origin"]["evidence"]["sha256"]}
+        options = {"actor": "cli:UTEST", "channel": "cli", "detail": {"investigation": ref}}
+        with pytest.raises(DecisionRejected):
+            apply_decision(store, cid, gate, "approve", **options)
+        with pytest.raises(DecisionRejected):
+            apply_decision(store, cid, gate, "approve", actor="cli:UTEST", channel="cli",
+                           detail={"investigation": {**ref, "verified_opening": "0" * 64}}, reason="test")
+        assert store.has_open_token(cid, gate)
+        apply_decision(store, cid, gate, "approve", reason="synthetic review", **options)
+
+    outcome, _, _ = asl_runner.run(cid, CFG, callback)
+    assert outcome == "Succeed" and store.get_case(cid)["approval_rationale"] == "synthetic review"
     assert lab.sgs() == [lab.sg]

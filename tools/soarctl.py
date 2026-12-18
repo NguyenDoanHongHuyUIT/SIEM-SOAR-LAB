@@ -153,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
     investigation.add_argument("--out", type=Path, help="save to a new local JSON file, without overwriting")
     dc = sub.add_parser("decide")
     dc.add_argument("case_id")
+    dc.add_argument("--verify-bucket", help="replay evidence before a live rule approval")
     dc.add_argument("--investigation", type=Path, help="record the digest of the local investigation reviewed")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
     dc.add_argument("--decision", required=True)
@@ -276,7 +277,15 @@ def main(argv: list[str] | None = None) -> int:
                 ap.error("--investigation is for the approval gate only")
             from evaluation.investigation import review_reference
             try:
-                detail["investigation"] = review_reference(args.investigation, store.get_case(args.case_id))
+                case = store.get_case(args.case_id)
+                detail["investigation"] = review_reference(args.investigation, case)
+                if args.verify_bucket:
+                    from siemsoar.explanation import decision_record, verify_evidence
+                    record = decision_record(case, store.list_audit(args.case_id))
+                    if (not verify_evidence(record, args.verify_bucket) or record.get("scope_consistent") is not True
+                            or record.get("scope_audit_matches") is not True):
+                        raise ValueError("opening, history or scope verification failed")
+                    detail["investigation"]["verified_opening"] = case["origin"]["evidence"]["sha256"]
             except (CaseNotFound, OSError, ValueError) as err:
                 print(f"rejected: {err}", file=sys.stderr)
                 return 1

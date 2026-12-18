@@ -159,7 +159,8 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
     fields = ("case_id", "status", "source", "source_id", "rule_id", "event_time", "mitre", "alert_count",
               "severity", "severity_id", "severity_native", "severity_label", "origin", "raw_ref", "resource_id",
               "recommendation", "approve_statement", "plan_note", "dry_run", "sample", "approval_decision",
-              "approval_investigation", "pre_action_state_ref", "containment_verification", "restore_verification",
+              "approval_investigation", "approval_rationale", "pre_action_state_ref", "containment_verification",
+              "restore_verification",
               "failure_error", "safe_state", "manual_recovery_at", "verdict", "fp_reason", "approver", "evidence_snapshots")
     record = {key: case.get(key) for key in fields}
     plan = case.get("response_plan") or {}

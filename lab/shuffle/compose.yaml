@@ -1,0 +1,49 @@
+name: dacn-shadow
+services:
+  search:
+    image: opensearchproject/opensearch@sha256:23297b8d8545e129dd58c254ed08d786dc552410ba772983ad2af31048d2f04b
+    environment:
+      discovery.type: single-node
+      node.store.allow_mmap: "false"
+      OPENSEARCH_JAVA_OPTS: "-Xms768m -Xmx768m"
+      DISABLE_PERFORMANCE_ANALYZER_AGENT_CLI: "true"
+      OPENSEARCH_INITIAL_ADMIN_PASSWORD: ${DACN_SEARCH_PASSWORD:?}
+    volumes:
+      - db:/usr/share/opensearch/data
+    healthcheck:
+      test: ["CMD-SHELL", 'curl -fkSs -u "admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD" https://localhost:9200/_cluster/health > /dev/null']
+      interval: 10s
+      retries: 24
+      timeout: 5s
+    networks: [shadow]
+  backend:
+    image: ghcr.io/shuffle/shuffle-backend@sha256:6342d3996eb4cad2e927f9af756ba68ff00b9ca8fad26b9642c8bcb0acb21f69
+    depends_on:
+      search:
+        condition: service_healthy
+    environment:
+      SHUFFLE_OPENSEARCH_URL: https://search:9200
+      SHUFFLE_OPENSEARCH_USERNAME: admin
+      SHUFFLE_OPENSEARCH_PASSWORD: ${DACN_SEARCH_PASSWORD:?}
+      SHUFFLE_OPENSEARCH_SKIPSSL_VERIFY: "true"
+      SHUFFLE_DEFAULT_USERNAME: analyst@dacn.invalid
+      SHUFFLE_DEFAULT_PASSWORD: ${DACN_SHUFFLE_PASSWORD:?}
+      SHUFFLE_DEFAULT_APIKEY: ${DACN_SHUFFLE_KEY:?}
+      SHUFFLE_ENCRYPTION_MODIFIER: ${DACN_ENCRYPTION:?}
+      SHUFFLE_LOGS_DISABLED: "true"
+      SHUFFLE_STATS_DISABLED: "true"
+    networks: [shadow]
+  ui:
+    image: ghcr.io/shuffle/shuffle-frontend@sha256:18c504a45ce853387275f63170e7df662ec9a2b3dd0f56da7458fda22b7379e0
+    environment:
+      BACKEND_HOSTNAME: backend
+    depends_on: [backend]
+    ports:
+      - "127.0.0.1:13001:80"
+    networks: [shadow, local]
+networks:
+  shadow:
+    internal: true
+  local: {}
+volumes:
+  db: {}

@@ -97,6 +97,11 @@ def validate(doc: dict) -> dict:
     wz = doc.get("wazuh", {})
     _need(_number(wz.get("level_max")) and wz["level_max"] > 0, "wazuh.level_max must be positive")
     _need(bool(wz.get("response", {}).get("group_prefix")) and bool(wz.get("suricata_group")), "wazuh group names missing")
+    reviewable = wz["response"].get("reviewable")
+    _need(isinstance(reviewable, list) and all(isinstance(x, str) and len(x.split(":")) == 3
+          and x.split(":")[0] in {"wazuh", "suricata"} and x.split(":")[1].isdigit()
+          and x.split(":")[2] == "ec2_isolate" for x in reviewable)
+          and len(set(reviewable)) == len(reviewable), "invalid wazuh.response.reviewable bindings")
     _need(bool(doc.get("suricata", {}).get("signature_severity_path")), "suricata.signature_severity_path is required")
     order = doc.get("resolution", {}).get("wazuh_agent", [])
     _need(bool(order) and set(order) <= RESOLVERS, f"resolution.wazuh_agent must be a subset of {sorted(RESOLVERS)}")

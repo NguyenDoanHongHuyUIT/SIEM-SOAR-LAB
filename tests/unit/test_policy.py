@@ -219,7 +219,7 @@ def test_agent_not_named_after_an_instance_id_is_resolved_by_private_ip(store):
     assert plan["type"] == "none" and plan["requested"] == "ec2_isolate"
     assert plan["resolve_via"] == ["private_ip", "name_tag"]
     cid = _fim_case(store, "ip-10-0-1-77", "10.0.1.77")
-    out = enrich.handler({"state": {"case_id": cid, "config": {}}})
+    out = enrich.handler({"state": {"case_id": cid, "config": {"dry_run": True}}})
     case = store.get_case(cid)
     assert out["plan_type"] == "ec2_isolate" and out["plan_params"] == {"instance_id": iid}
     assert case["response_plan"]["resolved_via"] == "private_ip" and case["resource_id"] == iid
@@ -230,7 +230,8 @@ def test_agent_not_named_after_an_instance_id_is_resolved_by_private_ip(store):
 def test_agent_falls_back_to_the_name_tag_when_the_ip_is_unknown(store):
     iid = _instance("10.0.1.80", "db-1")
     cid = _fim_case(store, "db-1", "192.0.2.1")
-    assert enrich.handler({"state": {"case_id": cid, "config": {}}})["plan_params"] == {"instance_id": iid}
+    out = enrich.handler({"state": {"case_id": cid, "config": {"dry_run": True}}})
+    assert out["plan_params"] == {"instance_id": iid}
     assert store.get_case(cid)["response_plan"]["resolved_via"] == "name_tag"
 
 

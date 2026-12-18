@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from botocore.exceptions import ClientError
-from siemsoar import aws, playbooks, response, scope
+from siemsoar import aws, playbooks, response, review, scope
 from siemsoar.config import settings
 from siemsoar.errors import BreakerOpen, PreflightFailed
 from siemsoar.explanation import policy_digest
@@ -32,6 +32,8 @@ def handler(event, context=None):
             or case["decision_trace"].get("playbook") != binding):
         raise PreflightFailed("workflow or playbook changed since enrichment")
     reference = case.get("approval_investigation")
+    if review.required(case) and not review.valid(case, reference, case.get("approval_rationale")):
+        raise PreflightFailed("missing or stale rule review")
     if reference and reference.get("review_key") != playbooks.review_key(case):
         raise PreflightFailed("case changed since investigation review")
     decision = state_of(event).get("approval", {}).get("decision")
