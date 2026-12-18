@@ -7,6 +7,8 @@ from siemsoar import playbooks
 from siemsoar.entities import fingerprint
 
 from evaluation import intelligence
+from evaluation.case_context import asset
+from evaluation.case_context import timeline as incident_timeline
 from evaluation.correlation import correlate
 
 
@@ -52,6 +54,7 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
                    "policy_sha256": (case.get("origin") or {}).get("policy_sha256")} for case in cases],
         "group": group, "excluded": result["excluded"],
         "other_context_alerts": result["alerts_examined"] - len(timeline) - len(result["excluded"]),
+        "assets": [asset(case) for case in cases], "incident_timeline": incident_timeline(cases),
         "intelligence": None,
     }
     if "direct_comparison" in result:
