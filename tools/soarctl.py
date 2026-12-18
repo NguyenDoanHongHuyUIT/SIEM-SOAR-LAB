@@ -138,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
 
     investigation = sub.add_parser("investigate", help="build an investigation without changing AWS cases")
     investigation.add_argument("case_id")
+    for command in (related, investigation):
+        command.add_argument("--max-gap-seconds", type=int,
+                             help="compare other sources directly to the opening alert within this gap (requires S3 replay)")
     investigation.add_argument("--include-case", action="append", default=[], help="explicitly select a related case")
     investigation.add_argument("--reason", help="analyst rationale for selecting related cases")
     investigation.add_argument("--verify-bucket", help="replay versioned evidence from S3")
@@ -229,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     result = investigate(candidates.values(), args.case_id, verify=verify, include=args.include_case,
                                          reason=args.reason, address=args.lookup_ip, providers=args.provider,
-                                         days=args.abuse_days)
+                                         days=args.abuse_days, max_gap_seconds=args.max_gap_seconds)
                 except (ValueError, OverflowError) as exc:
                     ap.error(str(exc))
                 payload = json.dumps(result, indent=2, ensure_ascii=False)
@@ -245,7 +248,8 @@ def main(argv: list[str] | None = None) -> int:
                 reports = (result["intelligence"] or {}).get("reports", [])
                 return 2 if any(r["status"] != "observed" for r in reports) else 0
             try:
-                result = correlate(candidates.values(), verify=verify, focus=case["case_id"], since=args.since, until=args.until)
+                result = correlate(candidates.values(), verify=verify, focus=case["case_id"], since=args.since,
+                                   until=args.until, max_gap_seconds=args.max_gap_seconds)
             except (ValueError, OverflowError) as exc:
                 ap.error(str(exc))
             print(json.dumps(result, indent=2, default=str))

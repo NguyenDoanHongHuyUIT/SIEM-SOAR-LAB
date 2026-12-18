@@ -129,3 +129,57 @@ def test_index_pagination(store):
                                     {"Items": [{"case_id": "two"}]}]
     assert len(store.cases_for_resource("instance")) == 2
     assert store.table.query.call_args.kwargs["ExclusiveStartKey"] == {"pk": "next"}
+
+
+def test_direct_comparison_requires_replay_and_explicit_gap():
+    with pytest.raises(ValueError, match="verify-bucket"):
+        correlate([], focus="a", max_gap_seconds=0)
+    with pytest.raises(ValueError, match="verify-bucket"):
+        correlate([], focus="a", verify=False, max_gap_seconds=0)
+    for gap in (-1, True, 1.5):
+        with pytest.raises(ValueError, match="non-negative"):
+            correlate([], focus="a", verify=Mock(), max_gap_seconds=gap)
+
+
+def test_direct_comparison_cli_and_snapshot(store, capsys):
+    aws.client("s3").put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    finding, host, network = _events()
+    finding["detail"]["service"]["eventLastSeen"] = "2026-10-06T10:00:00Z"
+    host["detail"]["timestamp"] = "2026-10-06T17:00:00.000+0700"
+    host["detail"]["data"] = {}
+    network["detail"]["data"]["src_ip"] = "192.0.2.8"
+    cases = _ingest(store, finding, host, network)
+    focus, other, last = [c["case_id"] for c in cases]
+    options = ["--verify-bucket", BUCKET, "--max-gap-seconds", "300"]
+    assert soarctl.main(["related", focus, *options]) == 0
+    report = json.loads(capsys.readouterr().out)["direct_comparison"]
+    assert report["state"] == "compared" and report["max_gap_seconds_inclusive"] == 300
+    assert [(r["case_id"], r["delta_microseconds"], r["peer_comparison"]) for r in report["links"]] == [
+        (other, 0, "unavailable"), (last, 300_000_000, "different")]
+    assert soarctl.main(["investigate", focus, *options, "--include-case", other, "--include-case", last,
+                         "--reason", "test"]) == 0
+    assert json.loads(capsys.readouterr().out)["direct_comparison"] == report
+
+
+def test_no_transitive_links_or_fallback_anchor(store):
+    client = aws.client("s3")
+    client.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    finding, host, network = _events()
+    finding["detail"]["service"]["eventLastSeen"] = "2026-10-06T10:00:00Z"
+    host["detail"]["timestamp"] = "2026-10-06T10:02:30.000+0000"
+    recurrence = deepcopy(finding)
+    recurrence["detail"]["service"].update(count=4, eventLastSeen="2026-10-06T10:05:00Z")
+    cases = _ingest(store, finding, host, network, recurrence)
+
+    def compare(focus):
+        return correlate(cases, verify=evidence_reader(client, BUCKET), focus=focus["case_id"],
+                         max_gap_seconds=150)["direct_comparison"]
+
+    a, b, c = cases
+    result = compare(a)
+    link, = result["links"]
+    assert link["case_id"] == b["case_id"] and link["peer_comparison"] == "same"
+    assert result["skipped_counts"] == {"outside_gap": 1, "same_case": 1}
+    assert any(r["delta_microseconds"] == -150_000_000 for r in compare(c)["links"])
+    a["origin"]["evidence"]["sha256"] = "0" * 64
+    assert compare(a)["state"] == "anchor_unavailable" and not compare(a)["links"]

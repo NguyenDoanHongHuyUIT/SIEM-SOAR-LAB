@@ -48,6 +48,22 @@ IP phải khớp với đối tác trong cảnh báo đã kiểm tra VersionId, 
 - `intelligence=null` nghĩa là chưa yêu cầu tra cứu. `not_configured`, `rate_limited`, `not_found`, lỗi mạng và dữ liệu không hợp lệ đều không phải kết quả an toàn. Không tự thử lại. Mỗi dịch vụ chỉ được gọi một lần cho mỗi lệnh. Giữ bản chụp để tránh truy vấn lặp.
 - Mã thoát 0 cho hồ sơ tạo thành công với mọi nguồn yêu cầu trả dữ liệu hợp lệ. Mã 2 báo tham số hoặc bằng chứng không hợp lệ, hoặc có dịch vụ chưa trả được dữ liệu. Khi chỉ một nguồn lỗi, hồ sơ vẫn giữ kết quả của nguồn còn lại. Không cộng điểm hay tự động kích hoạt phản ứng.
 
+## Đối chiếu cảnh báo giữa các nguồn
+
+```powershell
+python -m tools.soarctl related $caseId --verify-bucket $env:EVIDENCE_BUCKET --max-gap-seconds $gapSeconds
+python -m tools.soarctl investigate $caseId --include-case $other --reason $reason --verify-bucket $env:EVIDENCE_BUCKET --max-gap-seconds $gapSeconds --out reports/comparison.json
+```
+
+Người điều tra chọn `$gapSeconds` theo câu hỏi cần kiểm chứng. Giá trị là số nguyên không âm, tính cả hai biên. Bỏ tùy chọn này sẽ giữ nguyên timeline và không tạo `direct_comparison`. Lệnh `related` tìm trong chỉ mục tài nguyên. Lệnh `investigate` chỉ so sánh các vụ việc đã chọn. Khoảng cách thời gian chỉ lọc các cặp trong `links`, không thu hẹp hồ sơ hay phạm vi tra cứu IP.
+
+Mốc so sánh là cảnh báo mở vụ việc chính. Mỗi cặp cần hai vụ việc và hai nguồn khác nhau, cùng định danh tài nguyên và cùng dấu phiên chạy, kể cả trường hợp cả hai đều thiếu dấu. Dữ liệu gốc phải khớp phiên bản, SHA-256 và các trường đối chiếu khi đọc lại S3. Phạm vi EventBridge được lưu riêng. Nếu mốc không đủ điều kiện, kết quả là `anchor_unavailable`. Không thay mốc bằng cảnh báo đến sau.
+
+- Tra `anchor_delivery_hash` và `delivery_hash` trong `timeline` để xem nguồn, mã rule, thời gian, mã băm bằng chứng và đường dẫn trường định danh.
+- `delta_microseconds` âm nghĩa là cảnh báo kia xảy ra trước mốc theo thời gian nguồn. GuardDuty ưu tiên `service.eventLastSeen`, tiếp đến `service.eventFirstSeen`, rồi `createdAt`. Wazuh và Suricata qua Wazuh dùng `timestamp`. Đồng hồ các nguồn có thể lệch.
+- `peer_comparison` ghi `same`, `different` hoặc `unavailable`. IP trùng không chứng minh cùng tác nhân. Hai nguồn có thể phản ánh cùng một quan sát.
+- `skipped_counts` đếm các cảnh báo bỏ qua trong nhóm của mốc. `excluded` ghi riêng các bản ghi bị loại trước khi nhóm. Các liên kết chỉ dùng để điều tra, không gộp vụ việc, suy diễn liên kết bắc cầu hay kích hoạt SOAR.
+
 ## Đối chiếu playbook trước khi duyệt
 
 ```powershell

@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 from collections import Counter, defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from botocore.exceptions import BotoCoreError, ClientError
 from siemsoar import entities
@@ -76,7 +76,7 @@ def _reason(case, record, link, chain, counts, verify):
         marker = entities.fingerprint("run", case["run_id"]) if case.get("run_id") else None
         if marker != entity.get("run_hash"):
             return "run_conflict"
-    if verify:
+    if verify is not None:
         return verify(origin, link["event_time"])
     return None
 
@@ -88,8 +88,48 @@ def _instant(value):
     return timestamp.astimezone(UTC)
 
 
-def correlate(cases, *, verify=None, focus=None, since=None, until=None, include_singletons=False):
+def _direct_links(groups, focus, gap):
+    """Compare deliveries with the opening alert only. Never infer a chain via a second case."""
+    anchors = [(group, row) for group in groups for row in group["timeline"]
+               if row["case_id"] == focus and row["opening"]]
+    report = {"focus": focus, "max_gap_seconds_inclusive": gap, "links": [], "skipped_counts": Counter()}
+    if len(anchors) != 1:
+        return {**report, "state": "anchor_unavailable"}
+    group, anchor = anchors[0]
+    report.update(state="compared", anchor_delivery_hash=anchor["delivery_hash"],
+                  entity_hash=group["entity_hash"], run_hash=group["run_hash"])
+    base = _instant(anchor["event_time"])
+    for row in group["timeline"]:
+        if row is anchor:
+            continue
+        delta = (_instant(row["event_time"]) - base) // timedelta(microseconds=1)
+        if row["case_id"] == focus:
+            reason = "same_case"
+        elif row["source"] == anchor["source"]:
+            reason = "same_source"
+        elif abs(delta) > gap * 1_000_000:
+            reason = "outside_gap"
+        else:
+            peer = "unavailable"
+            if anchor.get("peer_hash") and row.get("peer_hash"):
+                peer = "same" if row["peer_hash"] == anchor["peer_hash"] else "different"
+            report["links"].append({"case_id": row["case_id"], "delivery_hash": row["delivery_hash"],
+                                    "source": row["source"], "opening": row["opening"],
+                                    "delta_microseconds": delta, "peer_comparison": peer})
+            continue
+        report["skipped_counts"][reason] += 1
+    return report
+
+
+def correlate(cases, *, verify=None, focus=None, since=None, until=None, include_singletons=False,
+              max_gap_seconds=None):
     """Group distinct cases on exact identity and run marker. Never transitively join via peers."""
+    if max_gap_seconds is not None:
+        if not focus or not callable(verify):
+            raise ValueError("--max-gap-seconds requires a focus case and --verify-bucket")
+        if type(max_gap_seconds) is not int or max_gap_seconds < 0:
+            raise ValueError("--max-gap-seconds must be a non-negative integer")
+        include_singletons = True
     start = _instant(since) if since else None
     end = _instant(until) if until else None
     if start and end and start >= end:
@@ -140,7 +180,10 @@ def correlate(cases, *, verify=None, focus=None, since=None, until=None, include
                        "shared_peer_hashes": sorted(k for k, v in peers.items() if len(v) > 1),
                        "timeline": timeline})
     groups.sort(key=lambda g: (g["entity_hash"], g["run_hash"] or ""))
-    return {"version": entities.VERSION, "mode": "s3_detail_replay" if verify else "recorded_only",
-            "since_inclusive": since, "until_exclusive": until,
-            "alerts_examined": len(rows), "excluded_counts": Counter(r["reason"] for r in excluded),
-            "excluded": excluded, "groups": groups, "multi_source_groups": sum(len(g["sources"]) > 1 for g in groups)}
+    result = {"version": entities.VERSION, "mode": "s3_detail_replay" if verify is not None else "recorded_only",
+              "since_inclusive": since, "until_exclusive": until,
+              "alerts_examined": len(rows), "excluded_counts": Counter(r["reason"] for r in excluded),
+              "excluded": excluded, "groups": groups, "multi_source_groups": sum(len(g["sources"]) > 1 for g in groups)}
+    if max_gap_seconds is not None:
+        result["direct_comparison"] = _direct_links(groups, focus, max_gap_seconds)
+    return result
