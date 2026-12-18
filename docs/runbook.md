@@ -138,7 +138,7 @@ Audit ghi cả người duyệt (`cli:<member id>`) lẫn danh tính AWS đã ch
 | Email "workflow failed" / alarm `workflow-failed` | `soarctl show <case>`: xem `failure_error`, `safe_state`, audit (`restore_blocked.reasons`). Tài nguyên giữ nguyên trạng thái an toàn. Khi đã hiểu nguyên nhân: `soarctl recover <case> --approver <member id> --reason "…"` (cổng người như `decide`; kiểm hash `pre_action_state`, trả SG mọi ENI, gỡ thu hồi phiên role, xác minh, ghi audit `manual_recovery`). Case IAM: xem key trong IAM Console |
 | Runner báo "contained by case …" | Máy đang bị cô lập: quyết định/khôi phục case đó trước. Không chạy kịch bản trên máy bị cô lập (alert mới sẽ chặn restore, đúng thiết kế) |
 | Circuit breaker mở (`BreakerOpen`) | Có >N lần cách ly/giờ: nghi ngờ rule quá nhiễu. Demote rule về shadow, xử lý thủ công |
-| Alarm DLQ không rỗng | Alert tới EventBridge nhưng ingest lỗi: xem `siemsoar-ingest-dlq`, sửa, replay |
+| Alarm DLQ không rỗng | Đối chiếu [nguồn lỗi và lịch sử giao nhận](assurance.md#kiểm-tra-hàng-đợi-lỗi) trước khi xem xét phát lại |
 | Lab quên tắt | Timer sẽ stop; vẫn nên `soarctl lab down` |
 | Máy lab vẫn chạy sau giờ tắt | Máy được tạo sau khi hẹn timer: `labctl ensure-timer` (workflow `terraform` tự chạy sau mỗi apply) |
 | Restore bị chặn (`restore_blocked`) | Đọc `reasons` trong audit: alert mới sau cách ly, drift SG, hash evidence sai |

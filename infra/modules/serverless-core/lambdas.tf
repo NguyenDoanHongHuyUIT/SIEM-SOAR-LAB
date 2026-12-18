@@ -150,8 +150,11 @@ locals {
 
   functions = {
     ingest = {
-      timeout    = 30, memory = 256
-      statements = [local.st.ddb, local.st.ddb_delete, local.st.s3_raw, local.st.sfn_start]
+      timeout = 30, memory = 256
+      statements = [
+        local.st.ddb, local.st.ddb_delete, local.st.s3_raw, local.st.sfn_start,
+        { actions = ["sqs:SendMessage"], resources = [aws_sqs_queue.ingest_dlq.arn] }
+      ]
     }
     enrich = {
       timeout    = 30, memory = 256
@@ -292,6 +295,14 @@ resource "aws_lambda_function" "fn" {
   source_code_hash = data.archive_file.lambda.output_base64sha256
   timeout          = each.value.timeout
   memory_size      = each.value.memory
+
+  # EventBridge handles invocation failures separately. Retain the original event after async processing fails.
+  dynamic "dead_letter_config" {
+    for_each = each.key == "ingest" ? [aws_sqs_queue.ingest_dlq.arn] : []
+    content {
+      target_arn = dead_letter_config.value
+    }
+  }
 
   environment {
     variables = local.common_env

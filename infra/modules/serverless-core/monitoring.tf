@@ -31,11 +31,40 @@ resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
 
 resource "aws_cloudwatch_metric_alarm" "dlq" {
   alarm_name          = "${var.name_prefix}-ingest-dlq-not-empty"
-  alarm_description   = "Alerts reached EventBridge but could not be ingested (lost-alert guard)."
+  alarm_description   = "EventBridge delivery or Lambda processing failed. Check message attributes before recovery."
   namespace           = "AWS/SQS"
   metric_name         = "ApproximateNumberOfMessagesVisible"
   dimensions          = { QueueName = aws_sqs_queue.ingest_dlq.name }
   statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 1
+  threshold           = 0
+  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [aws_sns_topic.notify.arn]
+}
+
+# A queue-depth alarm alone cannot catch failures to write to the queue.
+resource "aws_cloudwatch_metric_alarm" "dlq_write_failed" {
+  for_each = merge({
+    for source, rule in local.ingest_rules : source => {
+      namespace  = "AWS/Events"
+      metric     = "InvocationsFailedToBeSentToDlq"
+      dimensions = { RuleName = rule }
+    }
+    }, {
+    ingest = {
+      namespace  = "AWS/Lambda"
+      metric     = "DeadLetterErrors"
+      dimensions = { FunctionName = aws_lambda_function.fn["ingest"].function_name }
+    }
+  })
+  alarm_name          = "${var.name_prefix}-${each.key}-dlq-write-failed"
+  alarm_description   = "Failed to retain an event in the ingest DLQ. Check permissions, size and source logs."
+  namespace           = each.value.namespace
+  metric_name         = each.value.metric
+  dimensions          = each.value.dimensions
+  statistic           = "Sum"
   period              = 300
   evaluation_periods  = 1
   threshold           = 0
