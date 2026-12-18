@@ -134,6 +134,8 @@ def test_index_pagination(store):
 def test_direct_comparison_requires_replay_and_explicit_gap():
     with pytest.raises(ValueError, match="verify-bucket"):
         correlate([], focus="a", max_gap_seconds=0)
+    with pytest.raises(ValueError, match="verify-bucket"):
+        correlate([], focus="a", verify=False, max_gap_seconds=0)
     for gap in (-1, True, 1.5):
         with pytest.raises(ValueError, match="non-negative"):
             correlate([], focus="a", verify=Mock(), max_gap_seconds=gap)

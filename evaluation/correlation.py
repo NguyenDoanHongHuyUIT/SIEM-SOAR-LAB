@@ -76,7 +76,7 @@ def _reason(case, record, link, chain, counts, verify):
         marker = entities.fingerprint("run", case["run_id"]) if case.get("run_id") else None
         if marker != entity.get("run_hash"):
             return "run_conflict"
-    if verify:
+    if verify is not None:
         return verify(origin, link["event_time"])
     return None
 
@@ -125,7 +125,7 @@ def correlate(cases, *, verify=None, focus=None, since=None, until=None, include
               max_gap_seconds=None):
     """Group distinct cases on exact identity and run marker. Never transitively join via peers."""
     if max_gap_seconds is not None:
-        if not focus or verify is None:
+        if not focus or not callable(verify):
             raise ValueError("--max-gap-seconds requires a focus case and --verify-bucket")
         if type(max_gap_seconds) is not int or max_gap_seconds < 0:
             raise ValueError("--max-gap-seconds must be a non-negative integer")
@@ -180,7 +180,7 @@ def correlate(cases, *, verify=None, focus=None, since=None, until=None, include
                        "shared_peer_hashes": sorted(k for k, v in peers.items() if len(v) > 1),
                        "timeline": timeline})
     groups.sort(key=lambda g: (g["entity_hash"], g["run_hash"] or ""))
-    result = {"version": entities.VERSION, "mode": "s3_detail_replay" if verify else "recorded_only",
+    result = {"version": entities.VERSION, "mode": "s3_detail_replay" if verify is not None else "recorded_only",
               "since_inclusive": since, "until_exclusive": until,
               "alerts_examined": len(rows), "excluded_counts": Counter(r["reason"] for r in excluded),
               "excluded": excluded, "groups": groups, "multi_source_groups": sum(len(g["sources"]) > 1 for g in groups)}
