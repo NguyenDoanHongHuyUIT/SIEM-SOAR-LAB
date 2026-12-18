@@ -179,3 +179,21 @@ vì chưa có phương thức get_dispatch. Giữ nguyên điều kiện kiểm 
 Tiếp tục phát triển trên bản mới vì kiểm soát tốt hơn hai lỗi này. Không duy trì
 hai luồng thực thi. Giữ mốc Git cũ để đối chiếu. Chưa đủ bằng chứng về cải thiện
 tốc độ hay độ ổn định dài hạn trên AWS. Phải đo riêng trên tải thực tương đương.
+
+### Đo riêng bước gộp cảnh báo
+
+[Đợt đo tiếp theo](merge-comparison.csv) dùng cùng cách chạy và cùng mã đo của
+`25d7121`. Biến thể `projection` chỉ thay `pipeline.py` và `storage/store.py` để
+đọc bốn trường của hồ sơ đích và trì hoãn tạo yêu cầu Step Functions đến khi cần mở
+hồ sơ. Điều kiện ghi giao dịch và kiểm tra số lần gửi vẫn giữ nguyên.
+
+| Trung vị qua 4 lượt | 25d7121 | projection |
+|---|---:|---:|
+| Sự kiện/giây | 16,28 | 18,76 |
+| p95 mỗi lượt (ms) | 88,08 | 78,31 |
+| p99 mỗi lượt (ms) | 120,15 | 114,97 |
+
+Cả tám lượt đều đạt kiểm tra dữ liệu. Thông lượng tăng ở hai trong bốn cặp
+liên tiếp. Lượt cuối có p99 tăng từ 118,61 lên 162,61 ms. Chỉ so sánh các
+lượt cùng đợt vì tốc độ máy cục bộ dao động. Phép đo không xác định hiệu năng
+trên AWS hoặc chi phí đọc DynamoDB.

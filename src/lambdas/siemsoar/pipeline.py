@@ -12,7 +12,7 @@ from siemsoar.analysis.explanation import origin_of
 from siemsoar.config import settings
 from siemsoar.states import Status, is_terminal
 from siemsoar.storage.evidence import store_raw
-from siemsoar.storage.store import CaseNotFound, CaseStore
+from siemsoar.storage.store import CaseStore
 from siemsoar.util import new_case_id
 
 log = logging.getLogger("ingest")
@@ -41,7 +41,7 @@ def ingest(alert: dict, store: CaseStore | None = None,
         "extra": alert.get("extra"), "raw_ref": evidence["key"] if evidence else None,
         "origin": origin_of(alert, evidence),
     }
-    request = dispatch.intent(case_id, cfg)
+    request = None
     for attempt in range(5):
         if attempt:
             # Spread contenders across the next retry, bounded well below the ingest timeout.
@@ -51,14 +51,13 @@ def ingest(alert: dict, store: CaseStore | None = None,
         lock = store.active_lock(alert["dedup_key"])
         current = None
         if lock:
-            try:
-                current = store.get_case(lock["case_id"])
-            except CaseNotFound:
-                pass  # stale legacy lock
+            current = store.merge_target(lock["case_id"])
             if (not current or is_terminal(current["status"])
                     or bool(current.get("sample")) != bool(alert.get("sample"))):
                 store.release_dedup(alert["dedup_key"], lock["case_id"])
                 continue
+        elif request is None:
+            request = dispatch.intent(case_id, cfg)
         if store.record_delivery(delivery, case, cfg.dedup_window, request, lock, current):
             if current:
                 return {"case_id": current["case_id"], "action": "deduplicated"}

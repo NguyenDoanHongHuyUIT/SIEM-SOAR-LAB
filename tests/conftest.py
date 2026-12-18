@@ -64,6 +64,12 @@ def aws_env(request):
 
 
 @pytest.fixture
+def versioned_evidence(aws_env):
+    boto3.client("s3", region_name=REGION).put_bucket_versioning(
+        Bucket="siemsoar-evidence-test", VersioningConfiguration={"Status": "Enabled"})
+
+
+@pytest.fixture
 def store():
     from siemsoar.storage.store import CaseStore
     return CaseStore()

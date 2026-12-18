@@ -100,6 +100,8 @@ def _direct_links(groups, focus, gap):
         return {**report, "state": "anchor_unavailable"}
     group, anchor = anchors[0]
     report.update(state="compared", anchor_delivery_hash=anchor["delivery_hash"],
+                  anchor_source=anchor["source"], anchor_rule_id=anchor["rule_id"],
+                  anchor_evidence_sha256=anchor["evidence_sha256"],
                   entity_hash=group["entity_hash"], run_hash=group["run_hash"])
     base = _instant(anchor["event_time"])
     for row in group["timeline"]:
@@ -118,9 +120,15 @@ def _direct_links(groups, focus, gap):
                 peer = "same" if row["peer_hash"] == anchor["peer_hash"] else "different"
             report["links"].append({"case_id": row["case_id"], "delivery_hash": row["delivery_hash"],
                                     "source": row["source"], "opening": row["opening"],
+                                    "rule_id": row["rule_id"], "evidence_sha256": row["evidence_sha256"],
                                     "delta_microseconds": delta, "peer_comparison": peer})
             continue
         report["skipped_counts"][reason] += 1
+    # Count distinct counterparts. Repeated deliveries from one source are still one source.
+    links = report["links"]
+    report["linked_case_count"] = len({link["case_id"] for link in links})
+    report["linked_sources"] = sorted({link["source"] for link in links})
+    report["same_peer_sources"] = sorted({link["source"] for link in links if link["peer_comparison"] == "same"})
     return report
 
 

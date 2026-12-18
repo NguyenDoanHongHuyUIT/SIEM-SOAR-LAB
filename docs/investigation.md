@@ -59,6 +59,7 @@ Người điều tra chọn `$gapSeconds` theo câu hỏi cần kiểm chứng. 
 
 Mốc so sánh là cảnh báo mở vụ việc chính. Mỗi cặp cần hai vụ việc và hai nguồn khác nhau, cùng định danh tài nguyên và cùng dấu phiên chạy, kể cả trường hợp cả hai đều thiếu dấu. Dữ liệu gốc phải khớp phiên bản, SHA-256 và các trường đối chiếu khi đọc lại S3. Phạm vi EventBridge được lưu riêng. Nếu mốc không đủ điều kiện, kết quả là `anchor_unavailable`. Không thay mốc bằng cảnh báo đến sau.
 
+- `linked_case_count` đếm hồ sơ khác nhau trong các cặp trực tiếp. `linked_sources` liệt kê nguồn đối chiếu một lần mỗi nguồn. `same_peer_sources` chỉ giữ nguồn có ít nhất một địa chỉ đối tác trùng với mốc. Các trường này chỉ xuất hiện khi so sánh được. Nhiều nguồn có thể dùng chung dữ liệu và không chứng minh có tấn công.
 - Tra `anchor_delivery_hash` và `delivery_hash` trong `timeline` để xem nguồn, mã rule, thời gian, mã băm bằng chứng và đường dẫn trường định danh.
 - `delta_microseconds` âm nghĩa là cảnh báo kia xảy ra trước mốc theo thời gian nguồn. GuardDuty ưu tiên `service.eventLastSeen`, tiếp đến `service.eventFirstSeen`, rồi `createdAt`. Wazuh và Suricata qua Wazuh dùng `timestamp`. Đồng hồ các nguồn có thể lệch.
 - `peer_comparison` ghi `same`, `different` hoặc `unavailable`. IP trùng không chứng minh cùng tác nhân. Hai nguồn có thể phản ánh cùng một quan sát.

@@ -89,7 +89,7 @@ def test_wazuh_and_suricata_cases(store, sfn):
     assert store.get_case(b["case_id"])["source"] == "suricata"
 
 
-def test_a_recurring_guardduty_finding_is_not_mistaken_for_a_redelivery(store):
+def test_a_recurring_guardduty_finding_is_not_mistaken_for_a_redelivery(store, versioned_evidence):
     """GuardDuty re-publishes a recurring finding with the SAME id and a new updatedAt/service.count. Only an
     identical event (EventBridge at-least-once delivery) is a duplicate; observed on AWS with sample findings."""
     first = ev.clone(ev.guardduty_instance())
@@ -109,12 +109,23 @@ def test_a_recurring_guardduty_finding_is_not_mistaken_for_a_redelivery(store):
     assert merged["delivery_id"] != record["origin"]["delivery_id"]
     assert merged["evidence"]["key"] != record["raw_ref"]
     assert verify_evidence(record, "siemsoar-evidence-test")
+    assert list(record["merged_selection_replay"].values()) == ["match"]
+    delivery = merged["delivery_id"]
+    merged["delivery_id"] = record["origin"]["delivery_id"]
+    assert not verify_evidence(record, "siemsoar-evidence-test")
+    assert "duplicate_delivery" in record["evidence_checks"].values()
+    merged["delivery_id"] = delivery
+    original = merged["requested_plan"]
+    merged["requested_plan"] = "altered"
+    assert not verify_evidence(record, "siemsoar-evidence-test")
+    assert list(record["merged_selection_replay"].values()) == ["mismatch"]
+    merged["requested_plan"] = original
     merged["evidence"]["sha256"] = "0" * 64
     assert not verify_evidence(record, "siemsoar-evidence-test")
     assert "mismatch" in record["evidence_checks"].values()
 
 
-def test_explain_preserves_rule_revision_and_scope_decision(store, sfn, capsys):
+def test_explain_preserves_rule_revision_and_scope_decision(store, sfn, capsys, versioned_evidence):
     import json
 
     from tools import soarctl
@@ -216,3 +227,12 @@ def test_repeated_delivery_batch_preserves_each_audit_once(store, sfn):
     assert case["alert_count"] == len(events)
     links = lineage(case)["links"]
     assert len(links) == len({r["delivery_hash"] for r in links}) == len(events)
+
+
+def test_merge_reads_only_required_fields_and_skips_dispatch(store, sfn, monkeypatch):
+    cid = ingest_handler.handler(ev.guardduty_instance(fid="opening"))["case_id"]
+    assert set(store.merge_target(cid)) == {"case_id", "status", "alert_count", "sample"}
+    monkeypatch.setattr(pipeline.dispatch, "intent", lambda *_: pytest.fail("unexpected workflow request"))
+    result = ingest_handler.handler(ev.guardduty_instance(fid="next"))
+    assert result == {"action": "deduplicated", "case_id": cid}
+    assert len(sfn.started) == 1
