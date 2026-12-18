@@ -78,3 +78,18 @@ def test_pair_requires_replayed_openings(store):
     assert check(299) == "no_direct_link"
     cases[0]["origin"]["evidence"]["sha256"] = "0" * 64
     assert check(300) == "incomplete_evidence"
+
+
+def test_response_intervals_require_unique_ordered_non_simulated_stages():
+    from evaluation.validation import response_intervals
+
+    actions = ["case_created", "notified:approval", "decision:approval:approve", "status:ISOLATED"]
+    rows = [{"action": action, "ts": f"2026-01-01T00:00:0{i}Z"} for i, action in enumerate(actions)]
+    rows[-1]["detail"] = {"dry_run": False}
+    case = {**opening(), "audit": rows}
+    data = response_intervals([case, dict(case, dry_run=True), dict(case, audit=rows + rows[:1]),
+                               dict(case, audit=[*rows[:-1], dict(rows[-1], ts=rows[0]["ts"])])], set())
+    assert data["seconds"]["approval_to_isolated"]["p50"] == 1
+    assert data["seconds"]["opening_to_isolated"]["n"] == 1
+    assert data["excluded"] == {"simulation_or_unknown": 1, "missing_or_multiple_stages": 1, "invalid_times": 1}
+    assert response_intervals([], set())["seconds"]["approval_to_isolated"]["p50"] is None

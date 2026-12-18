@@ -133,6 +133,33 @@ def _latency(cases, canaries):
     return {"seconds_by_source": {k: summary(v) for k, v in sorted(values.items())}, "excluded": skipped}
 
 
+def response_intervals(cases, canaries):
+    """Describe recorded transitions only. No assumption that isolated cases were attacks."""
+    stages = ("case_created", "notified:approval", "decision:approval:approve", "status:ISOLATED")
+    intervals = {"notification_to_approval": (1, 2), "approval_to_isolated": (2, 3), "opening_to_isolated": (0, 3)}
+    values, excluded = defaultdict(list), Counter()
+    for case in cases:
+        if case.get("sample") is not False or str(case.get("rule_id")) in canaries:
+            excluded["sample_unknown_or_canary"] += 1
+            continue
+        audit = case.get("audit") or []
+        rows = [[row for row in audit if row.get("action") == stage] for stage in stages]
+        if any(len(group) != 1 for group in rows):
+            excluded["missing_or_multiple_stages"] += 1
+            continue
+        if (case.get("dry_run") is True or (rows[-1][0].get("detail") or {}).get("dry_run") is not False
+                or any((row.get("detail") or {}).get("dry_run") is True for row in audit)):
+            excluded["simulation_or_unknown"] += 1
+            continue
+        times = [_time(group[0].get("ts")) for group in rows]
+        if not all(times) or sorted(times) != times:
+            excluded["invalid_times"] += 1
+            continue
+        for name, (start, end) in intervals.items():
+            values[name].append((times[end] - times[start]).total_seconds())
+    return {"seconds": {key: summary(values[key]) for key in intervals}, "excluded": excluded}
+
+
 def _pair_check(replay, rows, a, b, gap):
     if replay is None:
         return "not_requested"
@@ -220,6 +247,7 @@ def main(argv=None):
             verify = evidence_reader(aws.client("s3"), args.verify_bucket)
     canaries = canary_ids(rulesctl.load_metadata())
     report = validate(cases, runs, canaries, verify=verify, gap=args.max_gap_seconds)
+    report["historical_response"] = response_intervals(cases, canaries)
     report["input"] = "offline" if args.offline else "dynamodb"
     report["canary_rules"] = sorted(canaries)
     payload = json.dumps(report, indent=2, ensure_ascii=False)

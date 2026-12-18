@@ -76,3 +76,38 @@ khảo sát, không đại diện môi trường doanh nghiệp. Không dùng l�
 ```powershell
 python -m evaluation.experiment --out reports/assessment.json assess --plan lab/experiment.json --sha256 7e54d05615debd915889a51a31a8961a2fc6755298de8d038ad57719f11375ae --bucket $env:EVIDENCE_BUCKET
 ```
+
+## Phát lại log qua Wazuh trong Docker
+
+[Kế hoạch](replay.json) có trước lần thu log. Hai dòng syslog cũ lấy từ bộ kiểm thử
+rule, mỗi dòng lặp ba lần. [Kết quả](replay-result.json) ghi thời gian từ gửi vào
+hàng đợi đến khi đọc được dòng JSON trong tệp cảnh báo, bao gồm chờ ghi và chu kỳ
+đọc 50 ms. Mỗi lượt chỉ lấy dòng đầu tiên khớp vị trí và nội dung. Đây là kiểm tra
+hồi quy trên hai đầu vào đã biết. Không tính precision, recall hoặc tỷ lệ báo nhầm
+từ các lần phát lại.
+
+1. Dùng Python với `requirements-dev.txt`. Tạo release bằng
+   `python -m tools.rulesctl build --out reports/release --sha <revision>` với mã
+   trong kế hoạch và nguồn rule đúng phiên bản đó. Kiểm tra SHA-256 của XML.
+2. Chạy `docker run -d --network none --name dacn-replay --label dacn.trial=110 wazuh/wazuh-manager:4.14.8`.
+   Đợi analysisd chạy. Dùng các bước cài XML, kiểm tra cú pháp và khởi động lại
+   manager trong [CI](../.github/workflows/ci.yml), thay tên container và thư mục release.
+   Không mở cổng hoặc gắn volume máy chủ. Công cụ kiểm tra mã image và XML trước khi gửi.
+3. Từ thư mục gốc, chạy các lệnh dưới đây. Chọn tên tệp mới cho mỗi lần chạy.
+
+```powershell
+python -m lab.capture --container dacn-replay --out reports/capture.jsonl
+python -m lab.replay reports/capture.jsonl --out reports/replay.json
+python -m pytest tests/unit/test_lab_replay.py
+```
+
+Giữ riêng JSONL gốc. Đối chiếu mã băm với tệp đã lưu. Mã băm không tự chứng thực
+thời điểm chạy hoặc người tạo dữ liệu. Dừng và xóa container thử sau khi thu xong.
+
+Bộ đọc chuyển trực tiếp cả hai loại cảnh báo, kể cả rule shadow, vào hàm ingest
+với S3 và DynamoDB mô phỏng. Step Functions được thay bằng hàm cục bộ. Không chạy
+forwarder, enrich hoặc ứng phó. Hai hồ sơ ở đây chỉ dùng để kiểm tra ghi bằng chứng,
+gộp và phát lại quyết định. Agent `000` là manager, không xác minh được EC2 đích.
+Bài kiểm tra liên kết dùng dữ liệu giả lập riêng, gồm GuardDuty, Wazuh và Suricata.
+Với mốc GuardDuty và cửa sổ 150 giây, Wazuh nằm đúng biên, Suricata nằm ngoài.
+Đổi tài khoản của Wazuh phải loại liên kết trực tiếp còn lại.
