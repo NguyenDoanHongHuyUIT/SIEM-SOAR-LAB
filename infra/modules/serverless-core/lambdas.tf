@@ -23,15 +23,33 @@ locals {
 
   table_arns = [aws_dynamodb_table.cases.arn, "${aws_dynamodb_table.cases.arn}/index/*"]
 
+  # Limit item operations to the partition families used by each handler.
+  ddb_scope = {
+    for purpose, keys in {
+      cases     = ["CASE#*"]
+      ingest    = ["ALERT#*", "DEDUP#*", "CASE#*"]
+      preflight = ["CASE#*", "BREAKER#isolation"]
+      cleanup   = ["ALERT#*", "DEDUP#*"]
+      } : purpose => [
+      { test = "ForAllValues:StringLike", variable = "dynamodb:LeadingKeys", values = keys },
+      { test = "Null", variable = "dynamodb:LeadingKeys", values = ["false"] }
+    ]
+  }
+
   st = {
     ddb = {
-      actions   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
-      resources = local.table_arns
+      actions    = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem"]
+      resources  = [aws_dynamodb_table.cases.arn]
+      conditions = local.ddb_scope.cases
     }
-    ddb_delete = { actions = ["dynamodb:DeleteItem"], resources = [aws_dynamodb_table.cases.arn] }
-    ddb_query  = { actions = ["dynamodb:Query"], resources = local.table_arns }
-    sns        = { actions = ["sns:Publish"], resources = [aws_sns_topic.notify.arn] }
-    ssm        = { actions = ["ssm:GetParameter"], resources = [local.ssm_arn] }
+    ddb_delete = {
+      actions    = ["dynamodb:DeleteItem"]
+      resources  = [aws_dynamodb_table.cases.arn]
+      conditions = local.ddb_scope.cleanup
+    }
+    ddb_query = { actions = ["dynamodb:Query"], resources = local.table_arns }
+    sns       = { actions = ["sns:Publish"], resources = [aws_sns_topic.notify.arn] }
+    ssm       = { actions = ["ssm:GetParameter"], resources = [local.ssm_arn] }
     kms_ssm = {
       actions   = ["kms:Decrypt"]
       resources = ["*"]
@@ -152,7 +170,7 @@ locals {
     ingest = {
       timeout = 30, memory = 256
       statements = [
-        local.st.ddb, local.st.ddb_delete, local.st.s3_raw, local.st.sfn_start,
+        merge(local.st.ddb, { conditions = local.ddb_scope.ingest }), local.st.ddb_delete, local.st.s3_raw, local.st.sfn_start,
         { actions = ["sqs:SendMessage"], resources = [aws_sqs_queue.ingest_dlq.arn] }
       ]
     }
@@ -170,7 +188,7 @@ locals {
     }
     preflight = {
       timeout    = 30, memory = 256
-      statements = [local.st.ddb, local.st.ec2_read, local.st.ec2_modify_instance, local.st.ec2_sg_attach, local.st.ec2_modify_eni, local.st.iam_user_read]
+      statements = [merge(local.st.ddb, { conditions = local.ddb_scope.preflight }), local.st.ec2_read, local.st.ec2_modify_instance, local.st.ec2_sg_attach, local.st.ec2_modify_eni, local.st.iam_user_read]
     }
     save_state = {
       timeout = 30, memory = 256

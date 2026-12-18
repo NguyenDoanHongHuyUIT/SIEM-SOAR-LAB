@@ -125,3 +125,23 @@ Quyền đọc cần có gồm `states:ListStateMachines`, `states:ListExecution
 - `recovery.record_checks` đếm từng bản ghi `manual_recovery`. Chỉ ghi `verified_with_matching_reference` khi audit có `verified=true` và SHA-256 khớp tham chiếu trạng thái trước hành động. Kiểm tra này không đọc lại S3 hay tài nguyên hiện tại. Một ca có thể có nhiều bản ghi, kể cả bản ghi chưa xác minh.
 
 Không tự chạy lại, chuyển trạng thái hoặc khôi phục tài nguyên từ các nhãn này. Với ca lỗi, kiểm tra bằng chứng và thực hiện theo [quy trình xử lý sự cố](runbook.md).
+
+## Kiểm tra quyền và tính toàn vẹn khi nhận cảnh báo
+
+```powershell
+python -m evaluation.iam_review --region us-east-1
+python -m pytest tests/unit/test_pipeline.py tests/unit/test_store.py tests/unit/test_iam_review.py
+```
+
+Lệnh đầu dùng `iam:GetRole` và `iam:SimulatePrincipalPolicy` trên các vai trò của lab. Mỗi hàng ghi hành động, phạm vi, kỳ vọng và quyết định mô phỏng. Mã thoát 1 khi có sai lệch, 2 khi chỉ còn phép thử chưa xác định, 0 khi tất cả khớp. Không đọc giá trị tham số hay ghi vào bảng. Nếu máy lab đã được tháo và vai trò không tồn tại, báo cáo ghi `unavailable`. Đây là tập phép thử chọn trước, không chứng minh toàn bộ quyền hữu hiệu hay khả năng truy cập thực tế.
+
+| Thành phần | Phạm vi cần kiểm chứng |
+|---|---|
+| Host và Manager | Không đọc tham số dự án. Manager chỉ được ghi tên tham số mật khẩu quản trị Wazuh đã khai báo |
+| Lambda và Step Functions | Ghi vụ việc theo `CASE#`, không ghi `RUN#` của thực nghiệm |
+| Ingest | Đọc và ghi thêm `ALERT#`, `DEDUP#`. Chỉ xóa được hai loại khóa này |
+| Preflight | Đọc và cập nhật thêm `BREAKER#isolation` |
+
+Khi nhận mới hoặc gộp cảnh báo, DynamoDB ghi dấu giao nhận, khóa chống trùng, META và audit trong cùng giao dịch. Nếu trạng thái, chủ khóa hoặc bộ đếm thay đổi, luồng đọc lại trước khi thử tiếp. Tối đa 5 vòng trong một lần gọi Lambda, sau đó trả lỗi cho cơ chế thử lại. Ghi giao dịch có thể tăng chi phí DynamoDB. Ghi S3 và khởi chạy Step Functions vẫn nằm ngoài giao dịch. Luôn kiểm tra thiếu bằng chứng S3 và đối chiếu workflow sau gián đoạn.
+
+Bài kiểm thử cục bộ dùng sự kiện giả lập, bao gồm ghi audit bị từ chối, thay đổi xen kẽ và một lô gửi lại. Để đo tải thực tế, chốt trước số lượt, nhịp gửi, tỷ lệ trùng, giới hạn chi phí và tiêu chí dừng. Ghi lại số ID duy nhất, số bản ghi audit, số workflow, độ trễ và lỗi bị giới hạn tài nguyên. Tách riêng lượt thử tải khỏi số đo độ chính xác phát hiện.

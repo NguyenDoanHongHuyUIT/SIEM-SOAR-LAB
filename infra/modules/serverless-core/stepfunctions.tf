@@ -59,6 +59,14 @@ data "aws_iam_policy_document" "sfn_sdk" {
     sid       = "CaseAndAuditRows"
     actions   = ["dynamodb:PutItem", "dynamodb:UpdateItem"]
     resources = [aws_dynamodb_table.cases.arn]
+    dynamic "condition" {
+      for_each = local.ddb_scope.cases
+      content {
+        test     = condition.value.test
+        variable = condition.value.variable
+        values   = condition.value.values
+      }
+    }
   }
 }
 

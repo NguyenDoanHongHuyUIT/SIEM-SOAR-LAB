@@ -18,7 +18,7 @@ from typing import Any
 from botocore.exceptions import ClientError
 
 from . import aws
-from .states import Status, sources_for
+from .states import TERMINAL, Status, sources_for
 from .util import epoch, from_ddb, iso, to_ddb
 
 
@@ -209,20 +209,61 @@ class CaseStore:
             if not _cond_failed(err):
                 raise
 
-    def bump_alert(self, case_id: str, event_time: str, source_id: str, *, origin: dict | None = None) -> int:
-        """Merge an alert into an open case. `merged_at` keeps when each merged alert arrived (same clock as
-        created_at), so a later detection is attributable to the run that caused it instead of looking like a miss."""
-        now = iso()
-        res = self.table.update_item(
-            Key={"pk": f"CASE#{case_id}", "sk": "META"}, UpdateExpression=(
-                "ADD alert_count :one SET last_seen = :t, updated_at = :u, "
-                "merged_at = list_append(if_not_exists(merged_at, :empty), :now)"),
-            ExpressionAttributeValues={":one": 1, ":t": event_time, ":u": now, ":empty": [], ":now": [now]},
-            ConditionExpression="attribute_exists(pk)", ReturnValues="ALL_NEW")
-        count = int(res["Attributes"]["alert_count"])
-        self.audit(case_id, "alert_deduplicated", "system",
-                   {"source_id": source_id, "alert_count": count, "event_time": event_time, "origin": origin})
-        return count
+    def delivery_seen(self, delivery: str) -> bool:
+        return "Item" in self.table.get_item(Key={"pk": f"ALERT#{delivery}", "sk": "SEEN"}, ConsistentRead=True)
+
+    def active_lock(self, key: str) -> dict | None:
+        item = self.table.get_item(Key={"pk": f"DEDUP#{key}", "sk": "LOCK"}, ConsistentRead=True).get("Item")
+        return item if item and item["expires_at"] >= epoch() else None
+
+    def record_delivery(self, delivery: str, case: dict, window: int, lock=None, current=None) -> bool:
+        """Commit receipt, dedup owner, case and provenance together. False requires a fresh read."""
+        now, ts = epoch(), iso()
+        cid = current["case_id"] if current else case["case_id"]
+        pk = f"CASE#{cid}"
+
+        def put(item, condition="attribute_not_exists(pk)", **options):
+            return {"Put": {"TableName": self.name, "Item": to_ddb(item),
+                            "ConditionExpression": condition, **options}}
+
+        receipt = put({"pk": f"ALERT#{delivery}", "sk": "SEEN", "ttl": now + 86400, "case_id": cid})
+        if current is None:
+            owner = put({"pk": f"DEDUP#{case['dedup_key']}", "sk": "LOCK", "case_id": cid,
+                         "expires_at": now + window, "ttl": now + window + 86400},
+                        "attribute_not_exists(pk) OR expires_at < :now", ExpressionAttributeValues={":now": now})
+            meta = put({**case, "pk": pk, "sk": "META", "created_at": ts, "updated_at": ts, "alert_count": 1})
+            action = "case_created"
+            detail = {"source": case["source"], "rule_id": case["rule_id"]}
+        else:
+            if not lock or lock["case_id"] != cid or Status(current["status"]) in TERMINAL:
+                raise ValueError("invalid merge target")
+            # Retain the original expiration. Do not extend the window with each delivery.
+            owner = put(lock, "case_id = :cid AND expires_at = :expiry AND expires_at >= :now",
+                        ExpressionAttributeValues={":cid": cid, ":expiry": lock["expires_at"], ":now": now})
+            count = current["alert_count"] + 1
+            meta = {"Update": {
+                "TableName": self.name, "Key": {"pk": pk, "sk": "META"},
+                "ConditionExpression": "alert_count = :before AND #s = :status",
+                "UpdateExpression": ("SET alert_count = :count, last_seen = :event, updated_at = :ts, "
+                                     "merged_at = list_append(if_not_exists(merged_at, :empty), :append)"),
+                "ExpressionAttributeNames": {"#s": "status"},
+                "ExpressionAttributeValues": {":before": count - 1, ":count": count, ":event": case["event_time"],
+                                              ":status": current["status"], ":ts": ts, ":empty": [], ":append": [ts]}}}
+            action = "alert_deduplicated"
+            detail = {"source_id": case["source_id"], "alert_count": count,
+                      "event_time": case["event_time"], "origin": case["origin"]}
+        audit = put({"pk": pk, "sk": f"AUDIT#{ts}#{secrets.token_hex(8)}", "ts": ts, "action": action,
+                     "actor": "system", "detail": detail})
+        try:
+            self.table.meta.client.transact_write_items(TransactItems=[receipt, owner, meta, audit],
+                                                        ClientRequestToken=secrets.token_hex(16))
+            return True
+        except ClientError as err:
+            reasons = {r.get("Code") for r in err.response.get("CancellationReasons", [])} - {"None", None}
+            if (err.response["Error"]["Code"] == "TransactionCanceledException" and reasons
+                    and reasons <= {"ConditionalCheckFailed", "TransactionConflict"}):
+                return False
+            raise
 
     # ---- approval tokens ----------------------------------------------------------
     def save_token(self, case_id: str, gate: str, token: str, ttl: int) -> None:
