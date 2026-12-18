@@ -116,6 +116,6 @@ def test_docker_mode_mounts_the_workdir_and_uses_the_sensor_variables(monkeypatc
 
 
 def test_the_sensor_bootstrap_applies_the_same_suricata_variables():
-    script = (suricata_pcap_test.ROOT / "suricata" / "bootstrap_sensor.sh").read_text()
+    script = (suricata_pcap_test.ROOT / "infra/hosts/suricata" / "bootstrap_sensor.sh").read_text()
     assert suricata_pcap_test.SENSOR_VARS == {"vars.address-groups.EXTERNAL_NET": "any"}
     assert "EXTERNAL_NET:).*/\\1 \"any\"/" in script

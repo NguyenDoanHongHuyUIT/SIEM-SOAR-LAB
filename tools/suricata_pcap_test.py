@@ -14,7 +14,7 @@ both local rules and the pinned text of the managed ET Open rules.
 Benign captures (procedure "benign") must not raise an alert of a rule in state active/enforce: such an alert would
 become a case. Shadow rules may fire on them; that measured false positive is what keeps them in shadow.
 
-The sensor runs Suricata with EXTERNAL_NET = any (suricata/bootstrap_sensor.sh) so that traffic between lab hosts is
+The sensor runs Suricata with EXTERNAL_NET = any (infra/hosts/suricata/bootstrap_sensor.sh) so that traffic between lab hosts is
 inspected by $EXTERNAL_NET -> $HOME_NET rules; the replay uses the same setting (SENSOR_VARS).
 
 The EVE alert events produced here are the real thing Wazuh later receives; `tools.eve_logtest` feeds them to the Wazuh

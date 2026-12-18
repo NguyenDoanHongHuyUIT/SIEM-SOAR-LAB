@@ -309,7 +309,7 @@ class Runner:
         return {"instance": iid, "output": out[-500:]}
 
     def exec_atomic(self, s: dict, run_id: str) -> dict:
-        """Atomic Red Team test (unmodified upstream YAML) executed on the sensor by scripts/run_atomic.py.
+        """Atomic Red Team test (unmodified upstream YAML) executed on the sensor by infra/hosts/scripts/run_atomic.py.
 
         Order: `prepare` (e.g. back up a file the atomic changes), the atomic, `verify` (proves the behaviour really
         happened: a run whose atomic did nothing is an execution error, never a false negative), then, whatever

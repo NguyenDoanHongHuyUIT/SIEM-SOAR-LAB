@@ -118,7 +118,7 @@ def test_the_manager_installer_url_uses_the_minor_version_line():
     import subprocess
     from pathlib import Path
     root = Path(__file__).resolve().parents[2]
-    script = (root / "wazuh/bootstrap_manager.sh").read_text()
+    script = (root / "infra/hosts/wazuh/bootstrap_manager.sh").read_text()
     line = next(x for x in script.splitlines() if x.strip().startswith("MINOR="))
     tf = (root / "infra/modules/lab-ondemand/variables.tf").read_text()
     default = re.search(r'variable "wazuh_version".*?default\s*=\s*"([\d.]+)"', tf, re.S).group(1)

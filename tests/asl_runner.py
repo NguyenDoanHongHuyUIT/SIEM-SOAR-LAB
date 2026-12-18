@@ -19,9 +19,9 @@ import os
 import re
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 
-ASL = Path(__file__).resolve().parent.parent / "statemachine" / "case_workflow.asl.json"
+from tools.gen_asl import OUT as ASL
+
 FN = {"enrich": "enrich", "notify": "notify", "preflight": "preflight", "save_state": "save_state",
       "contain": "contain", "restore": "restore", "case_ops": "case_ops"}
 

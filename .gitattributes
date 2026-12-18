@@ -3,7 +3,7 @@
 * text=auto eol=lf
 *.sh text eol=lf
 *.tftpl text eol=lf
-wazuh/integrations/custom-eventbridge text eol=lf
+infra/hosts/wazuh/integrations/custom-eventbridge text eol=lf
 *.whl binary
 *.gz binary
 *.pcap binary

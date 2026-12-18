@@ -8,7 +8,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCES = [p for d in ("evaluation", "tools", "simulation", "scripts", "src/lambdas") for p in (ROOT / d).rglob("*.py")]
+SOURCES = [p for d in ("evaluation", "tools", "simulation", "infra/hosts", "src/lambdas") for p in (ROOT / d).rglob("*.py")]
 
 
 def _text_mode_open(call: ast.Call) -> bool:

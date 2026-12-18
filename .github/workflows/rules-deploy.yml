@@ -4,7 +4,7 @@ name: rules-deploy
 on:
   push:
     branches: [main]
-    paths: ["rules/**", "tools/rulesctl.py", "tools/release.py", "scripts/deploy_rules.sh"]
+    paths: ["rules/**", "tools/rulesctl.py", "tools/release.py", "infra/hosts/scripts/deploy_rules.sh"]
   workflow_dispatch:
     inputs:
       rollback_sha:

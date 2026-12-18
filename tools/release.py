@@ -6,7 +6,7 @@
 
 S3 layout (rules bucket):  releases/<sha>/{wazuh,suricata,manifest.json,deployment.json}   releases/current.json
 `current.json` only moves after EVERY reachable target accepted the release (host-side validation + auto rollback
-happen in scripts/deploy_rules.sh). If the on-demand plane is off, the release is stored and picked up at next boot.
+happen in infra/hosts/scripts/deploy_rules.sh). If the on-demand plane is off, the release is stored and picked up at next boot.
 """
 
 from __future__ import annotations

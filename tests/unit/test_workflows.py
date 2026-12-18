@@ -20,20 +20,20 @@ def test_github_yaml_parses(path):
             assert "steps" in job or "uses" in job, f"{path.name}:{name}"
 
 
-def test_every_bootstrap_directory_triggers_the_terraform_workflow():
-    """Terraform uploads these directories to the bootstrap bucket; a change there needs an apply. agent/ was missing
-    from the triggers (2026-10-20): a who-data change merged and nothing deployed it."""
-    import re
-    tf = (ROOT / "infra/modules/lab-ondemand/bootstrap.tf").read_text()
-    block = re.search(r"bootstrap_dirs = \{(.*?)\n  \}", tf, re.S).group(1)  # the map's own closing brace
-    dirs = re.findall(r'"\$\{path\.module\}/\.\./\.\./\.\./([\w-]+)"', block)
-    assert dirs, "no bootstrap directory found"
-    wf = yaml.safe_load((ROOT / ".github/workflows/terraform.yml").read_text())
-    triggers = wf.get("on") or wf.get(True)
+def test_deployment_triggers_cover_host_files_and_workflow():
+    import fnmatch
+
+    paths = [p for p in (ROOT / "infra/hosts").rglob("*") if p.is_file() and "__pycache__" not in p.parts]
+    assert {p.relative_to(ROOT / "infra/hosts").parts[0] for p in paths} == {"agent", "wazuh", "suricata", "scripts"}
+    paths.append(ROOT / "src/workflow/case_workflow.asl.json")
+    wf = _workflow("terraform.yml")
     for event in ("pull_request", "push"):
-        paths = triggers[event]["paths"]
-        for d in dirs:
-            assert f"{d}/**" in paths, f"{d}/ is uploaded by Terraform but does not trigger the {event} workflow"
+        patterns = (wf.get("on") or wf[True])[event]["paths"]
+        for path in paths:
+            assert path.is_file()
+            assert any(fnmatch.fnmatchcase(path.relative_to(ROOT).as_posix(), pattern) for pattern in patterns), path
+    release = _workflow("rules-deploy.yml")
+    assert "infra/hosts/scripts/deploy_rules.sh" in (release.get("on") or release[True])["push"]["paths"]
 
 
 def _workflow(name):

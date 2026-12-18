@@ -79,7 +79,7 @@ Mỗi nhóm gồm ít nhất hai mã sự cố khác nhau. Các bản ghi gộp 
 | Nguồn | Căn cứ nhận diện | Giới hạn |
 |---|---|---|
 | GuardDuty EC2 | Tài khoản, vùng và ID máy trong finding | Nhãn loại tài nguyên phải khớp danh mục đã lưu. Phạm vi EventBridge mâu thuẫn sẽ bị loại. |
-| Wazuh | Tài khoản, vùng trên EventBridge và `agent.name` là ID máy | Dựa trên [cách đăng ký agent của lab](../agent/install_wazuh_agent.sh). Không dùng kết quả tìm theo tên hoặc địa chỉ IP hiện tại để suy ngược quá khứ. |
+| Wazuh | Tài khoản, vùng trên EventBridge và `agent.name` là ID máy | Dựa trên [cách đăng ký agent của lab](../infra/hosts/agent/install_wazuh_agent.sh). Không dùng kết quả tìm theo tên hoặc địa chỉ IP hiện tại để suy ngược quá khứ. |
 | Suricata qua Wazuh | Như Wazuh, kèm `agent.ip` khớp đúng một đầu kết nối EVE | Nếu cảm biến chỉ quan sát lưu lượng đi qua thì ghi `observer_only`. |
 | GuardDuty IAM | Tài khoản và ID khóa dài hạn | Loại khóa tạm thời. Tên người dùng chung không tạo liên kết. |
 
