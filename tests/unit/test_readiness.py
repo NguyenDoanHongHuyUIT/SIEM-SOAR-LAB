@@ -108,3 +108,28 @@ def test_native_catalog_has_no_inferred_hits():
     result = native_coverage(reference, [], {"trials": []}, [], {"rows": []})
     assert result["counts"]["unknown"] and result["counts"]["exact"]
     assert not any(link["verified_hits"] for row in result["rows"] for link in row["links"])
+
+
+def test_benchmark_verifies_exactly_one_committed_request():
+    from evaluation.load_test import MACHINE, _execution, _matches_dispatch
+
+    payload = '{"case_id":"C","config":{}}'
+    case = {"case_id": "C", "execution_arn": _execution("C"), "dispatch_confirmed_at": "now"}
+    request = {"machine": MACHINE, "payload": payload}
+    call = {"stateMachineArn": MACHINE, "name": "C", "input": payload}
+    assert _matches_dispatch(case, request, [call])
+    for calls in ([], [call, call], [dict(call, input=payload + " ")], [dict(call, name="other")]):
+        assert not _matches_dispatch(case, request, calls)
+    assert not _matches_dispatch(dict(case, execution_arn="other"), request, [call])
+    assert not _matches_dispatch(case, {}, [call])
+    assert not _matches_dispatch(case, dict(request, payload="{}"), [dict(call, input="{}")])
+
+
+def test_local_worker_runs_real_dispatch_path():
+    from evaluation.load_test import _worker
+
+    times, counts = _worker((0, 4))
+    assert len(times) == 4
+    assert counts["created"] == counts["workflow_stub_calls"] == 1
+    assert counts["deduplicated"] == 1 and counts["duplicate_delivery"] == 2
+    assert counts["dispatch_mismatch"] == counts["errors"] == 0

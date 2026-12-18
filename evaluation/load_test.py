@@ -11,6 +11,26 @@ from unittest.mock import patch
 
 from evaluation.metrics.statistics import percentile
 
+MACHINE = "arn:aws:states:us-east-1:123456789012:stateMachine:local"
+
+
+def _execution(cid):
+    return MACHINE.replace(":stateMachine:", ":execution:") + ":" + cid
+
+
+def _matches_dispatch(case, request, calls):
+    cid = case["case_id"]
+    payload = request.get("payload")
+    try:
+        body = json.loads(payload)
+    except (ValueError, TypeError):
+        return False
+    return (isinstance(body, dict) and body.get("case_id") == cid and isinstance(body.get("config"), dict)
+            and calls == [{"stateMachineArn": MACHINE, "name": cid, "input": request.get("payload")}]
+            and request.get("machine") == MACHINE and case.get("execution_arn") == _execution(cid)
+            and bool(case.get("dispatch_confirmed_at")))
+
+
 LEVELS = (10, 100, 500, 1000, 5000)
 
 
@@ -26,13 +46,20 @@ def _worker(args):
     elapsed, counts = [], Counter()
     with patch.dict(os.environ, {"AWS_ACCESS_KEY_ID": "testing", "AWS_SECRET_ACCESS_KEY": "testing",
                     "AWS_DEFAULT_REGION": "us-east-1", "AWS_EC2_METADATA_DISABLED": "true",
-                    "CASES_TABLE": "lab-local", "NAME_PREFIX": "local", "EVIDENCE_BUCKET": "local-evidence",
+                    "CASES_TABLE": "lab-local", "STATE_MACHINE_ARN": MACHINE,
+                    "NAME_PREFIX": "local", "EVIDENCE_BUCKET": "local-evidence",
                     "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS": "true"}, clear=True), mock_aws():
         aws.reset()
         try:
             s3 = aws.client("s3")
             s3.create_bucket(Bucket="local-evidence")
             s3.put_bucket_versioning(Bucket="local-evidence", VersioningConfiguration={"Status": "Enabled"})
+            # Only stub the remote call. Exercise the same dispatch path as the handler.
+            def capture(**kwargs):
+                started.append(kwargs)
+                return {"executionArn": _execution(kwargs["name"])}
+
+            aws.client("stepfunctions").start_execution = capture
             for batch in range(0, volume, 20):
                 table = aws.resource("dynamodb").create_table(
                     TableName=f"lab-{batch}", BillingMode="PAY_PER_REQUEST",
@@ -48,8 +75,7 @@ def _worker(args):
                     event = guardduty_instance(fid=fid, sample=True)
                     begin = perf_counter()
                     try:
-                        out = pipeline.ingest(schema.normalize_event(event), store,
-                                              start=lambda cid, calls=started: calls.append(cid) or "local")
+                        out = pipeline.ingest(schema.normalize_event(event), store)
                         counts[out["action"]] += 1
                     except Exception as err:
                         counts["errors"] += 1
@@ -58,6 +84,9 @@ def _worker(args):
                 counts["workflow_stub_calls"] += len(started)
                 observed = []
                 for case in store.list_cases():
+                    key = {"pk": "DISPATCH#" + case["case_id"], "sk": "DISPATCH"}
+                    request = table.get_item(Key=key, ConsistentRead=True).get("Item", {})
+                    counts["dispatch_mismatch"] += int(not _matches_dispatch(case, request, started))
                     audit = store.list_audit(case["case_id"])
                     merged = [r["detail"] for r in audit if r["action"] == "alert_deduplicated"]
                     alerts = [case, *merged]
@@ -92,7 +121,7 @@ def measure(n, pool, workers):
     ok = (len(elapsed) == n and counts["created"] == counts["expected_cases"] == counts["workflow_stub_calls"]
           and counts["deduplicated"] == counts["expected_unique"] - counts["expected_cases"]
           and counts["duplicate_delivery"] == n - counts["expected_unique"]
-          and not any(counts[k] for k in ("missing_unique", "repeated_records", "audit_mismatch", "errors",
+          and not any(counts[k] for k in ("missing_unique", "repeated_records", "audit_mismatch", "dispatch_mismatch", "errors",
                                           "unexpected", "missing_version")))
     return {"events": n, "workers": len(chunks), "elapsed_s": round(seconds, 3), "eps": round(n / seconds, 2),
             "latency_ms": {f"p{k}": percentile(elapsed, k) for k in (50, 95, 99)}, "counts": counts,
@@ -108,7 +137,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     with args.out.open("x", encoding="utf8") as out, ProcessPoolExecutor(max_workers=args.workers) as pool:
         for n in args.levels:
-            row = {"mode": "moto_independent_batches", "batch_size": 20, **measure(n, pool, args.workers)}
+            row = {"dispatch_check": "committed_request_v1", "mode": "moto_independent_batches", "batch_size": 20,
+                   **measure(n, pool, args.workers)}
             print(json.dumps(row), file=out, flush=True)
             print(n, row["passed"], row["eps"], flush=True)
             if not row["passed"]:
