@@ -5,9 +5,9 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from siemsoar import scope
-from siemsoar.explanation import origin_of
-from siemsoar.schema import InvalidEvent, UnsupportedEvent, normalize_event
+from siemsoar.analysis import scope
+from siemsoar.analysis.explanation import origin_of
+from siemsoar.detection.schema import InvalidEvent, UnsupportedEvent, normalize_event
 from siemsoar.util import parse_iso
 
 from evaluation import ROOT

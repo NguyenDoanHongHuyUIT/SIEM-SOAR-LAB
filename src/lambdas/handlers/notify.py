@@ -6,9 +6,9 @@ op=info     : plain status notification.
 
 from __future__ import annotations
 
-from siemsoar.notifier import notify_case
+from siemsoar.response.notifier import notify_case
 from siemsoar.states import Status
-from siemsoar.store import InvalidTransition
+from siemsoar.storage.store import InvalidTransition
 
 from handlers._common import config_of, dry_run_of, load, state_of
 

@@ -63,8 +63,10 @@ def recover(store, case_id: str, actor: str, reason: str, principal: str) -> dic
     (the same procedure as the workflow's restore), verify, and audit who decided and why. A key disabled by an IAM case
     is not re-enabled here: whether to reactivate or rotate it is an IAM decision taken in the console."""
     from botocore.exceptions import WaiterError
-    from siemsoar import aws, evidence, response
-    from siemsoar.schema import PLAN_EC2
+    from siemsoar import aws
+    from siemsoar.detection.schema import PLAN_EC2
+    from siemsoar.response import actions as response
+    from siemsoar.storage import evidence
     case = store.get_case(case_id)
     if case["status"] != "FAILED":
         raise ValueError(f"case is {case['status']}: only a FAILED case is recovered by hand (otherwise use decide)")
@@ -96,7 +98,7 @@ def recover(store, case_id: str, actor: str, reason: str, principal: str) -> dic
 
 def feedback_stats(store) -> dict:
     """Count explicit reviewer verdicts only. A dismissal alone is not a label."""
-    from siemsoar.decisions import reviewed
+    from siemsoar.decision.approval import reviewed
 
     stats: dict[str, dict] = defaultdict(lambda: {"cases": 0, "false_positive": 0, "reasons": defaultdict(int)})
     for case in store.list_cases():
@@ -170,15 +172,15 @@ def main(argv: list[str] | None = None) -> int:
     lab.add_argument("--hours", type=float, default=4)
     args = ap.parse_args(argv)
     if args.cmd == "playbooks":
-        from siemsoar.playbooks import catalog
+        from siemsoar.decision.playbooks import catalog
 
         print(json.dumps(catalog(), indent=2))
         return 0
     _env(args.prefix)
 
-    from siemsoar.decisions import DecisionRejected, apply_decision
-    from siemsoar.schema import severity_summary
-    from siemsoar.store import CaseNotFound, CaseStore
+    from siemsoar.decision.approval import DecisionRejected, apply_decision
+    from siemsoar.detection.schema import severity_summary
+    from siemsoar.storage.store import CaseNotFound, CaseStore
 
     if args.cmd == "lab":
         from tools import labctl
@@ -258,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
         case.pop("raw", None)
         audit = store.list_audit(args.case_id)
         if args.cmd == "explain":
-            from siemsoar.explanation import decision_record, verify_evidence
+            from siemsoar.analysis.explanation import decision_record, verify_evidence
             result = decision_record(case, audit)
             if args.verify_bucket and not verify_evidence(result, args.verify_bucket):
                 print(json.dumps(result, indent=2, default=str))
@@ -277,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
                 case = store.get_case(args.case_id)
                 detail["investigation"] = review_reference(args.investigation, case)
                 if args.verify_bucket:
-                    from siemsoar.explanation import decision_record, verify_evidence
+                    from siemsoar.analysis.explanation import decision_record, verify_evidence
                     record = decision_record(case, store.list_audit(args.case_id))
                     if (not verify_evidence(record, args.verify_bucket) or record.get("scope_consistent") is not True
                             or record.get("scope_audit_matches") is not True):

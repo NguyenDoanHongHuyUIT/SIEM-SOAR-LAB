@@ -156,7 +156,7 @@ class Runner:
         os.environ.setdefault("NAME_PREFIX", prefix)
         os.environ.setdefault("CASES_TABLE", f"{prefix}-cases")
         from siemsoar import aws
-        from siemsoar.store import CaseStore
+        from siemsoar.storage.store import CaseStore
         self.aws, self.prefix, self.dry_run, self.wait = aws, prefix, dry_run, wait
         self.store = CaseStore()
         account = aws.client("sts").get_caller_identity()["Account"]
@@ -167,7 +167,7 @@ class Runner:
 
     # ---- discovery ----------------------------------------------------------------
     def instance(self, role: str) -> str:
-        from siemsoar import response
+        from siemsoar.response import actions as response
         found = response.find_instances({"siemsoar:role": role, "siemsoar:plane": "ondemand"})
         ids = [i["id"] for i in sorted(found, key=lambda i: i["tags"].get("Name", ""))]  # lab-target-1 before -2
         if not ids:  # an error, not SystemExit: inside a run it must be recorded, not end the process unrecorded
@@ -180,7 +180,7 @@ class Runner:
         Lab 2026-10-19: a second host-useradd ran on the sensor 80 s after a case had isolated it (SSM still reached the
         host). Its alert merged into the open case and, correctly, blocked the analyst's restore three times: the
         system cannot tell a test from an intruder still active. A contained host is decided on first."""
-        from siemsoar import response
+        from siemsoar.response import actions as response
         iid = self.instance(role)
         info = response.describe_instance(iid)
         holder = info["tags"].get(response.CASE_TAG)  # set by the containment step, removed by a verified restore
@@ -266,7 +266,7 @@ class Runner:
             return None
 
     def private_ip(self, role: str) -> str:
-        from siemsoar import response
+        from siemsoar.response import actions as response
         return response.describe_instance(self.instance(role))["private_ip"]
 
     def context(self, s: dict) -> dict[str, str]:
@@ -427,7 +427,7 @@ class Runner:
         """A matching window alone must never auto-dismiss an operational case."""
         if run.get("kind") != "guardduty_sample" or run.get("malicious") is not False:
             return []
-        from siemsoar.decisions import DecisionRejected, apply_decision
+        from siemsoar.decision.approval import DecisionRejected, apply_decision
         closed = []
         for case in cases:
             if case.get("sample") is not True or case.get("source") != "guardduty":
@@ -486,7 +486,7 @@ class Runner:
         raise TimeoutError(f"{case_id} never reached {statuses}")
 
     def check_double_click(self, s: dict, run_id: str) -> list[dict]:
-        from siemsoar.decisions import DecisionRejected, apply_decision
+        from siemsoar.decision.approval import DecisionRejected, apply_decision
         case_id = self._open_case_via(s["trigger"], run_id)
         self._wait_status(case_id, {"NOTIFIED"})
 
@@ -504,8 +504,9 @@ class Runner:
                 {"name": "case DISMISSED once", "ok": case["status"] == "DISMISSED", "detail": case_id}]
 
     def check_mid_failure(self, s: dict, run_id: str) -> list[dict]:
-        from siemsoar import evidence, response
-        from siemsoar.decisions import apply_decision
+        from siemsoar.decision.approval import apply_decision
+        from siemsoar.response import actions as response
+        from siemsoar.storage import evidence
         iid = self.attack_target("suricata-sensor")
         original = response.eni_groups(response.describe_instance(iid))
         self._set_fault("contain", s["fault"])
@@ -537,7 +538,7 @@ class Runner:
         return checks
 
     def check_slack_down(self, s: dict, run_id: str) -> list[dict]:
-        from siemsoar.decisions import apply_decision
+        from siemsoar.decision.approval import apply_decision
         self._set_fault("notify", s["fault"])
         try:
             case_id = self._open_case_via(s["trigger"], run_id)

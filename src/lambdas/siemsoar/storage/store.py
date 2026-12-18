@@ -17,9 +17,9 @@ from typing import Any
 
 from botocore.exceptions import ClientError
 
-from . import aws
-from .states import TERMINAL, Status, sources_for
-from .util import epoch, from_ddb, iso, to_ddb
+from siemsoar import aws
+from siemsoar.states import TERMINAL, Status, sources_for
+from siemsoar.util import epoch, from_ddb, iso, to_ddb
 
 
 class CaseNotFound(KeyError):
@@ -50,7 +50,7 @@ def _cond_failed(err: ClientError) -> bool:
 
 class CaseStore:
     def __init__(self, table_name: str | None = None):
-        from .config import settings
+        from siemsoar.config import settings
 
         self.name = table_name or settings().table
         self.table = aws.resource("dynamodb").Table(self.name)
@@ -212,7 +212,18 @@ class CaseStore:
         item = self.table.get_item(Key={"pk": f"DEDUP#{key}", "sk": "LOCK"}, ConsistentRead=True).get("Item")
         return item if item and item["expires_at"] >= epoch() else None
 
-    def record_delivery(self, delivery: str, case: dict, window: int, lock=None, current=None) -> bool:
+    def get_dispatch(self, cid):
+        key = {"pk": f"DISPATCH#{cid}", "sk": "DISPATCH"}
+        return self.table.get_item(Key=key, ConsistentRead=True)["Item"]
+
+    def confirm_dispatch(self, cid, arn):
+        self.table.update_item(
+            Key={"pk": f"CASE#{cid}", "sk": "META"},
+            UpdateExpression="SET execution_arn = :arn, dispatch_confirmed_at = if_not_exists(dispatch_confirmed_at, :ts)",
+            ConditionExpression="attribute_exists(pk) AND (attribute_not_exists(execution_arn) OR execution_arn = :arn)",
+            ExpressionAttributeValues={":arn": arn, ":ts": iso()})
+
+    def record_delivery(self, delivery: str, case: dict, window: int, request: dict, lock=None, current=None) -> bool:
         """Commit receipt, dedup owner, case and provenance together. False requires a fresh read."""
         now, ts = epoch(), iso()
         cid = current["case_id"] if current else case["case_id"]
@@ -252,9 +263,9 @@ class CaseStore:
                      "actor": "system", "detail": detail})
         writes = [receipt, owner, meta, audit]
         if current is None:
-            from .config import settings
-            from .dispatch import intent
-            writes.insert(1, put(intent(cid, settings())))
+            if request["pk"] != f"DISPATCH#{cid}" or request["sk"] != "DISPATCH":
+                raise ValueError("dispatch does not belong to opening case")
+            writes.insert(1, put(request))
         try:
             self.table.meta.client.transact_write_items(TransactItems=writes,
                                                         ClientRequestToken=secrets.token_hex(16))

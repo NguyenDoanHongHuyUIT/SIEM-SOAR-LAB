@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from siemsoar.playbooks import revision
+from siemsoar.decision.playbooks import revision
 
 from evaluation.evidence.provenance import live_history
 from evaluation.metrics.trials import canary_ids

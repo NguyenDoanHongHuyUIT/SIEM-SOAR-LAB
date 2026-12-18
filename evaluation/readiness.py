@@ -7,8 +7,9 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from siemsoar import playbooks, scope
-from siemsoar.explanation import policy_digest
+from siemsoar.analysis import scope
+from siemsoar.decision import playbooks
+from siemsoar.decision.policy import policy_digest
 
 from evaluation import ROOT
 from evaluation.evidence.case_context import asset, feedback, timeline

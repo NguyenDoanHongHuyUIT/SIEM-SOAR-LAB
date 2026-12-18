@@ -4,7 +4,8 @@ import json
 
 import boto3
 import pytest
-from siemsoar import aws, response
+from siemsoar import aws
+from siemsoar.response import actions as response
 
 R = "ap-southeast-1"
 

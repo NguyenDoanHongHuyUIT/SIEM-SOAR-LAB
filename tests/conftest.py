@@ -65,7 +65,7 @@ def aws_env(request):
 
 @pytest.fixture
 def store():
-    from siemsoar.store import CaseStore
+    from siemsoar.storage.store import CaseStore
     return CaseStore()
 
 
@@ -85,7 +85,8 @@ class FakeSfn:
         if self.fail_start:
             raise RuntimeError("boom")
         self.started.append(kw)
-        return {"executionArn": f"arn:exec:{kw['name']}"}
+        arn = kw["stateMachineArn"].replace(":stateMachine:", ":execution:")
+        return {"executionArn": f"{arn}:{kw['name']}"}
 
     def send_task_success(self, taskToken, output):
         if self.fail_success:

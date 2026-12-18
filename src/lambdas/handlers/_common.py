@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from siemsoar.store import CaseStore
+from siemsoar.storage.store import CaseStore
 
 
 def state_of(event: dict) -> dict:

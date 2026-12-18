@@ -3,8 +3,8 @@ import hashlib
 import json
 from datetime import UTC, datetime
 
-from siemsoar import playbooks
-from siemsoar.entities import fingerprint
+from siemsoar.decision import playbooks
+from siemsoar.detection.entities import fingerprint
 
 from evaluation.evidence.case_context import asset
 from evaluation.evidence.case_context import timeline as incident_timeline

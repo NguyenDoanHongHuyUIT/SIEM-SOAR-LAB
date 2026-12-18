@@ -7,8 +7,9 @@ import tomllib
 import boto3
 import pytest
 from handlers import enrich
-from siemsoar import pipeline, schema
-from siemsoar import policy as pol
+from siemsoar import pipeline
+from siemsoar.decision import policy as pol
+from siemsoar.detection import schema
 
 from tests.fixtures import events as ev
 from tests.fixtures.real_alerts import REAL_FIM_ALERT, REAL_SURICATA_ALERT, sshd_alert

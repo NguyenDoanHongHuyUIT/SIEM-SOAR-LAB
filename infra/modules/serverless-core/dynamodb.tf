@@ -1,4 +1,4 @@
-# Single-table design, see src/lambdas/siemsoar/store.py for the item layout.
+# Single-table design, see src/lambdas/siemsoar/storage/store.py for the item layout.
 resource "aws_dynamodb_table" "cases" {
   name             = "${var.name_prefix}-cases"
   billing_mode     = "PAY_PER_REQUEST"

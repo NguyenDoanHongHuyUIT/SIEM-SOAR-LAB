@@ -6,11 +6,13 @@ import logging
 
 from botocore.exceptions import ClientError
 
-from . import aws, faults, playbooks, slack
-from .config import settings
-from .explanation import decision_context
-from .schema import severity_summary
-from .ssm import get_param
+from siemsoar import aws, faults
+from siemsoar.analysis.explanation import decision_context
+from siemsoar.config import settings
+from siemsoar.decision import playbooks
+from siemsoar.detection.schema import severity_summary
+from siemsoar.response import slack
+from siemsoar.ssm import get_param
 
 log = logging.getLogger("notify")
 

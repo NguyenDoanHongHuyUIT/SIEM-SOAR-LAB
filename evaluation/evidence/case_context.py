@@ -2,8 +2,8 @@
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 
-from siemsoar.decisions import reviewed
-from siemsoar.policy import policy
+from siemsoar.decision.approval import reviewed
+from siemsoar.decision.policy import policy
 
 from evaluation.evidence.provenance import lineage
 

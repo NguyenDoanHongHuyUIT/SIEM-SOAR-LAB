@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 URL_RE = re.compile(r"https://[^\s\"'<>)\]]+")
-SOURCES = [ROOT / "rules" / "metadata", ROOT / "src" / "lambdas" / "siemsoar" / "policy.toml", ROOT / "rules" / "wazuh",
+SOURCES = [ROOT / "rules" / "metadata", ROOT / "src/lambdas/siemsoar/decision/policy.toml", ROOT / "rules" / "wazuh",
            ROOT / "rules" / "suricata"]
 USER_AGENT = "siem-soar-lab-refcheck/1.0 (+https://github.com)"
 

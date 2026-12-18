@@ -5,9 +5,9 @@ from unittest.mock import Mock
 import pytest
 from botocore.exceptions import ClientError
 from handlers.enrich import resolve_agent
-from siemsoar import scope
-from siemsoar.explanation import origin_of
-from siemsoar.schema import PLAN_IAM, normalize_event
+from siemsoar.analysis import scope
+from siemsoar.analysis.explanation import origin_of
+from siemsoar.detection.schema import PLAN_IAM, normalize_event
 
 from evaluation.assurance import detector, report, review_dlq
 from evaluation.monitoring.telemetry import delivery_health, read_metrics

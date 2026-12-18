@@ -6,10 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 from handlers import enrich, preflight
-from siemsoar import playbooks, policy, scope
+from siemsoar.analysis import scope
+from siemsoar.analysis.explanation import origin_of
+from siemsoar.decision import playbooks, policy
+from siemsoar.detection.schema import normalize_event
 from siemsoar.errors import PreflightFailed
-from siemsoar.explanation import origin_of
-from siemsoar.schema import normalize_event
 
 from evaluation.intel.investigation import investigate, review_reference
 from tests.fixtures.events import guardduty_instance

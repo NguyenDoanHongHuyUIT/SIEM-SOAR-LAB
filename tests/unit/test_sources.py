@@ -256,7 +256,7 @@ def test_guardduty_findings_use_the_latest_activity_like_the_schema_and_keep_the
 
 
 def test_baseline_plans_are_the_soar_plan_names():
-    from siemsoar import schema
+    from siemsoar.detection import schema
     assert set(src.PLAN_OF_RESOURCE.values()) == {schema.PLAN_EC2, schema.PLAN_IAM}
 
 

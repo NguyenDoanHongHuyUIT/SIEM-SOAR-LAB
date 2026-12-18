@@ -1,6 +1,7 @@
 import pytest
 from handlers import ingest as ingest_handler
-from siemsoar import pipeline, schema
+from siemsoar import pipeline
+from siemsoar.detection import schema
 from siemsoar.states import Status
 
 from tests.fixtures import events as ev
@@ -102,7 +103,7 @@ def test_a_recurring_guardduty_finding_is_not_mistaken_for_a_redelivery(store):
     b = pipeline.ingest(schema.normalize_event(again), store, start=lambda cid: "arn:exec")
     assert b["action"] == "deduplicated" and b["case_id"] == a["case_id"]
     assert store.get_case(a["case_id"])["alert_count"] == 2
-    from siemsoar.explanation import decision_record, verify_evidence
+    from siemsoar.analysis.explanation import decision_record, verify_evidence
     record = decision_record(store.get_case(a["case_id"]), store.list_audit(a["case_id"]))
     merged = next(row["origin"] for row in record["history"] if row["action"] == "alert_deduplicated")
     assert merged["delivery_id"] != record["origin"]["delivery_id"]

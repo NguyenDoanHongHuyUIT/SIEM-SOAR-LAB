@@ -59,7 +59,7 @@ def main():
     in_scope([], [], args.since)
     from siemsoar import aws
     from siemsoar.config import settings
-    from siemsoar.store import CaseStore
+    from siemsoar.storage.store import CaseStore
 
     from evaluation.evidence.source_check import reader
     from tools.rulesctl import load_metadata

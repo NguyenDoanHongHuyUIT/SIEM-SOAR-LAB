@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 from siemsoar import aws, pipeline
-from siemsoar.schema import normalize_event
+from siemsoar.detection.schema import normalize_event
 
 from evaluation.intel import intelligence as ti
 from tests.fixtures.events import WAZUH_FIM, guardduty_instance

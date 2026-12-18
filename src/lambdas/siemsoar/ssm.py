@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from . import aws
+from siemsoar import aws
 
 _CACHE: dict[str, tuple[float, str]] = {}
 TTL = 300

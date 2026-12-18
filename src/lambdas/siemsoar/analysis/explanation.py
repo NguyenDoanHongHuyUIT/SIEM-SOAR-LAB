@@ -3,19 +3,16 @@
 import hashlib
 import json
 import re
-from functools import cache
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from . import aws, entities, playbooks, scope
-from .policy import POLICY_PATH, policy
-from .schema import normalize_guardduty, normalize_wazuh
-from .util import from_ddb, to_ddb
-
-
-@cache
-def policy_digest() -> str:
-    return hashlib.sha256(POLICY_PATH.read_bytes()).hexdigest()
+from siemsoar import aws
+from siemsoar.analysis import scope
+from siemsoar.decision import playbooks
+from siemsoar.decision.policy import policy, policy_digest
+from siemsoar.detection import entities
+from siemsoar.detection.schema import normalize_detail
+from siemsoar.util import from_ddb, to_ddb
 
 
 def origin_of(alert: dict, evidence: dict | None) -> dict:
@@ -194,8 +191,7 @@ def replay_selection(record, body):
         return "truncated"
     try:
         detail = json.loads(body)
-        normalize = normalize_guardduty if record["source"] == "guardduty" else normalize_wazuh
-        alert = normalize(detail)
+        alert = normalize_detail(record["source"], detail)
         alert["envelope_scope"] = origin.get("envelope_scope") or {}
         replay = from_ddb(to_ddb(origin_of(alert, None)))
     except (KeyError, AttributeError, TypeError, ValueError, OverflowError):

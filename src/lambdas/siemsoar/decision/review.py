@@ -1,8 +1,8 @@
 """Human evidence gate for host and network rules. A request group alone cannot authorize action."""
 import re
 
-from . import playbooks
-from .policy import policy
+from siemsoar.decision import playbooks
+from siemsoar.decision.policy import policy
 
 
 def required(case):

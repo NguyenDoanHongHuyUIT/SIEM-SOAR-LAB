@@ -30,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCENARIO_DIR = Path(__file__).resolve().parent / "scenarios"
 REF_DIR = ROOT / "rules" / "reference"
 PCAP_DIR = ROOT / "rules" / "pcaps"
-GD_MAPPING = ROOT / "src" / "lambdas" / "siemsoar" / "guardduty_attack.json"
+GD_MAPPING = ROOT / "src" / "lambdas" / "siemsoar" / "decision" / "guardduty_attack.json"
 
 SCENARIO_KINDS = {"ssm_shell", "atomic", "guardduty_sample", "stratus", "pcap_replay", "robustness"}
 EVIDENCE_KINDS = {"atomic", "stratus", "pcap_replay"}  # their technique comes from a public source, not from us

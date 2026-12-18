@@ -4,10 +4,10 @@ import re
 
 from botocore.exceptions import ClientError
 
-from .config import settings
-from .explanation import policy_digest
-from .playbooks import revision
-from .util import epoch, iso
+from siemsoar.config import settings
+from siemsoar.decision.playbooks import revision
+from siemsoar.decision.policy import policy_digest
+from siemsoar.util import epoch
 
 
 def intent(cid, cfg):
@@ -18,12 +18,18 @@ def intent(cid, cfg):
             "ttl": epoch() + 86400}
 
 
-def confirm(store, cid, arn):
-    store.table.update_item(
-        Key={"pk": f"CASE#{cid}", "sk": "META"},
-        UpdateExpression="SET execution_arn = :arn, dispatch_confirmed_at = if_not_exists(dispatch_confirmed_at, :ts)",
-        ConditionExpression="attribute_exists(pk) AND (attribute_not_exists(execution_arn) OR execution_arn = :arn)",
-        ExpressionAttributeValues={":arn": arn, ":ts": iso()})
+def execution_arn(machine, cid):
+    return machine.replace(":stateMachine:", ":execution:") + ":" + cid
+
+
+def submit(client, cid, request):
+    """Send the exact input committed with the opening alert, including frozen operational settings."""
+    machine = request["machine"]
+    result = client.start_execution(stateMachineArn=machine, name=cid, input=request["payload"])
+    expected = execution_arn(machine, cid)
+    if result.get("executionArn") != expected:
+        raise ValueError("unexpected execution reference")
+    return expected
 
 
 def recover(store, client, cid):
@@ -32,7 +38,7 @@ def recover(store, client, cid):
     case = store.get_case(cid)
     if case.get("execution_arn"):
         return "confirmed"
-    item = store.table.get_item(Key={"pk": f"DISPATCH#{cid}", "sk": "DISPATCH"}, ConsistentRead=True)["Item"]
+    item = store.get_dispatch(cid)
     cfg = settings()
     expected = intent(cid, cfg)
     if (not cfg.state_machine_arn or case.get("case_id") != cid or item["expires"] <= epoch()
@@ -40,20 +46,18 @@ def recover(store, client, cid):
             or (case.get("origin") or {}).get("policy_sha256") != item["policy_sha256"]):
         raise ValueError("stale or inconsistent dispatch")
     machine = cfg.state_machine_arn
-    arn = machine.replace(":stateMachine:", ":execution:") + ":" + cid
+    arn = execution_arn(machine, cid)
     try:
         previous = client.describe_execution(executionArn=arn)
     except ClientError as exc:
         if exc.response["Error"]["Code"] != "ExecutionDoesNotExist" or case["status"] != "NEW":
             raise
-        execution = client.start_execution(stateMachineArn=machine, name=cid, input=item["payload"])
-        if execution["executionArn"] != arn:
-            raise ValueError("unexpected execution reference") from exc
+        submit(client, cid, item)
         result = "submitted"
     else:
         if (previous.get("input") != item["payload"] or previous.get("stateMachineArn") != machine
                 or previous.get("name") != cid or previous.get("executionArn") != arn):
             raise ValueError("existing execution does not match")
         result = "reconciled"
-    confirm(store, cid, arn)
+    store.confirm_dispatch(cid, arn)
     return result

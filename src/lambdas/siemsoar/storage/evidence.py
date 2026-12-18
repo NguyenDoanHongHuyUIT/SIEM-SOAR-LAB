@@ -4,11 +4,31 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 
 from botocore.exceptions import ClientError
 
-from . import aws
-from .config import settings
+from siemsoar import aws
+from siemsoar.config import settings
+
+log = logging.getLogger("ingest")
+
+
+def store_raw(alert: dict) -> dict | None:
+    """Persist the raw alert as evidence (best effort: never block case creation)."""
+    bucket = settings().evidence_bucket
+    if not bucket:
+        return None
+    body = json.dumps(alert["raw"], default=str).encode()
+    digest = hashlib.sha256(body).hexdigest()
+    key = f"raw/{alert['event_time'][:10]}/{alert['source']}-{digest}.json"
+    try:
+        result = aws.client("s3").put_object(Bucket=bucket, Key=key, Body=body, ContentType="application/json")
+        return {"key": key, "sha256": digest, "version_id": result.get("VersionId"),
+                "truncated": bool(alert["raw"].get("_truncated"))}
+    except ClientError:
+        log.warning("raw alert store failed", exc_info=True)
+        return None
 
 
 class EvidenceExists(Exception):

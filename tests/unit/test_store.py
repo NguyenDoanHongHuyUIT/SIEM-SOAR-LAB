@@ -1,6 +1,6 @@
 import pytest
 from siemsoar.states import Status
-from siemsoar.store import CaseNotFound, InvalidTransition, TokenMissing, TokenUsed
+from siemsoar.storage.store import CaseNotFound, InvalidTransition, TokenMissing, TokenUsed
 
 
 def _case(cid="C-1", **kw):

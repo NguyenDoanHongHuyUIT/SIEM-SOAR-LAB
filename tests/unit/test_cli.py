@@ -50,7 +50,7 @@ def test_offline_validation_matches_original_entrypoint(tmp_path):
 def test_history_reads_are_isolated_between_commands(monkeypatch):
     from types import SimpleNamespace
 
-    from siemsoar import store
+    from siemsoar.storage import store
 
     from evaluation.evidence import provenance
 

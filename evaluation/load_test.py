@@ -16,8 +16,9 @@ LEVELS = (10, 100, 500, 1000, 5000)
 
 def _worker(args):
     from moto import mock_aws
-    from siemsoar import aws, pipeline, schema
-    from siemsoar.store import CaseStore
+    from siemsoar import aws, pipeline
+    from siemsoar.detection import schema
+    from siemsoar.storage.store import CaseStore
 
     from tests.fixtures.events import guardduty_instance
 

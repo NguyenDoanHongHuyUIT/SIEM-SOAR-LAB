@@ -10,7 +10,8 @@ import boto3
 import pytest
 from handlers import ingest as ingest_handler
 from handlers import notify, slack_interact
-from siemsoar import notifier, slack, ssm
+from siemsoar import ssm
+from siemsoar.response import notifier, slack
 
 from tests.fixtures import events as ev
 
@@ -217,7 +218,8 @@ def test_the_decision_card_is_closed_whatever_channel_decided(store, sfn, monkey
     """A card that keeps its buttons after a CLI/SNS-fallback decision invites a click that can only be rejected."""
     import boto3
     from handlers import notify
-    from siemsoar import decisions, slack
+    from siemsoar.decision import approval as decisions
+    from siemsoar.response import slack
     ssm = boto3.client("ssm", region_name="ap-southeast-1")
     for name, value in (("bot_token", "xoxb-test"), ("channel", "C0TEST")):
         ssm.put_parameter(Name=f"/siemsoar/slack/{name}", Value=value, Type="String", Overwrite=True)
@@ -295,7 +297,7 @@ def test_slack_follow_up_uses_chat_update_without_a_response_url(store, sfn, not
 
 # ------------------------------------------------------------------ dismiss reason
 def test_a_dismiss_reason_is_kept_on_the_case_and_shown_in_the_notice(store, sfn, notified, monkeypatch):
-    from siemsoar import decisions
+    from siemsoar.decision import approval as decisions
     sent = []
     monkeypatch.setattr(notifier, "sns_publish", lambda subject, text: sent.append(text))
     decisions.apply_decision(store, notified, "approval", "dismiss", actor="cli:U1", channel="cli", reason=" benign_admin ")

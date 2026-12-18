@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 from siemsoar import aws, pipeline
-from siemsoar.schema import normalize_event
+from siemsoar.detection.schema import normalize_event
 
 from evaluation.evidence.correlation import correlate, evidence_reader
 from tests.fixtures.events import SURICATA, WAZUH_FIM, guardduty_instance, guardduty_key

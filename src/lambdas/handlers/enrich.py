@@ -4,11 +4,13 @@ samples) or lies outside the containment scope (protected, not zone=workload, IA
 from __future__ import annotations
 
 from botocore.exceptions import ClientError
-from siemsoar import aws, playbooks, response, review, scope
+from siemsoar import aws
+from siemsoar.analysis import scope
 from siemsoar.config import settings
-from siemsoar.explanation import policy_digest
-from siemsoar.policy import policy
-from siemsoar.schema import PLAN_EC2, PLAN_IAM, PLAN_NONE
+from siemsoar.decision import playbooks, review
+from siemsoar.decision.policy import policy, policy_digest
+from siemsoar.detection.schema import PLAN_EC2, PLAN_IAM, PLAN_NONE
+from siemsoar.response import actions as response
 from siemsoar.util import iso
 
 from handlers._common import dry_run_of, load

@@ -11,9 +11,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import playbooks, review
-from .explanation import decision_context
-from .schema import severity_summary
+from siemsoar.analysis.explanation import decision_context
+from siemsoar.decision import playbooks, review
+from siemsoar.detection.schema import severity_summary
 
 log = logging.getLogger("slack")
 SIG_TOLERANCE = 300

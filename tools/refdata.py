@@ -13,7 +13,7 @@ Wazuh rule can chain `<if_sid>` onto a rule that does not exist in the deployed 
 Each snapshot records where it came from and the SHA-256 of the exact upstream bytes, so a reviewer can re-derive it.
 
 Output: rules/reference/attack-enterprise-<version>.json, rules/reference/wazuh-<version>.json and
-src/lambdas/siemsoar/guardduty_attack.json (read at run time by the normaliser, so it ships inside the Lambda package).
+src/lambdas/siemsoar/decision/guardduty_attack.json (read at run time by the normaliser, so it ships inside the Lambda package).
 """
 
 from __future__ import annotations
@@ -147,7 +147,7 @@ CTID_COMMIT = "a85e55af3c9fa55359a98621745b9b039a088bec"
 CTID_RELEASE, CTID_ATTACK = "12.12.2024", "16.1"
 CTID_URL = ("https://raw.githubusercontent.com/center-for-threat-informed-defense/mappings-explorer/{commit}/"
             "mappings/aws/attack-{attack}/aws-{release}/enterprise/aws-{release}_attack-{attack}-enterprise.json")
-GD_SNAPSHOT = ROOT / "src" / "lambdas" / "siemsoar" / "guardduty_attack.json"  # ships inside the Lambda package
+GD_SNAPSHOT = ROOT / "src" / "lambdas" / "siemsoar" / "decision" / "guardduty_attack.json"  # ships inside the Lambda package
 # `Category:ResourceType/Name[.Variant][!DNS]`; `&` occurs in Backdoor:EC2/C&CActivity.B
 FINDING_RE = re.compile(r"\b[A-Z][A-Za-z]+:[A-Za-z0-9]+/[A-Za-z0-9&_.!]+")
 

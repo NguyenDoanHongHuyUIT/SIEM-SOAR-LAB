@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from botocore.exceptions import ClientError
-from siemsoar import aws, playbooks, response, review, scope
+from siemsoar import aws
+from siemsoar.analysis import scope
 from siemsoar.config import settings
+from siemsoar.decision import playbooks, review
+from siemsoar.decision.policy import policy, policy_digest
+from siemsoar.detection.schema import PLAN_EC2, PLAN_IAM
 from siemsoar.errors import BreakerOpen, PreflightFailed
-from siemsoar.explanation import policy_digest
-from siemsoar.policy import policy
-from siemsoar.schema import PLAN_EC2, PLAN_IAM
+from siemsoar.response import actions as response
 
 from handlers._common import config_of, dry_run_of, load, state_of
 
