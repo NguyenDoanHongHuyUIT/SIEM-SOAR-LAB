@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from siemsoar.decisions import reviewed
 from siemsoar.policy import policy
 
-from evaluation.provenance import lineage
+from evaluation.evidence.provenance import lineage
 
 
 def asset(case):

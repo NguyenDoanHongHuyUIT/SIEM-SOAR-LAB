@@ -9,7 +9,7 @@ from pathlib import Path
 from time import perf_counter
 from unittest.mock import patch
 
-from evaluation.evaluate import percentile  # loads project packages
+from evaluation.metrics.statistics import percentile
 
 LEVELS = (10, 100, 500, 1000, 5000)
 
@@ -99,12 +99,12 @@ def measure(n, pool, workers):
             "aws_throttles": None, "aws_cost": None}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--levels", nargs="+", type=int, choices=LEVELS, default=LEVELS)
     parser.add_argument("--workers", type=int, choices=range(1, 9), default=3)
     parser.add_argument("--out", type=Path, required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     with args.out.open("x", encoding="utf8") as out, ProcessPoolExecutor(max_workers=args.workers) as pool:
         for n in args.levels:
             row = {"mode": "moto_independent_batches", "batch_size": 20, **measure(n, pool, args.workers)}

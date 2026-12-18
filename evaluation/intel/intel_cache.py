@@ -6,7 +6,7 @@ import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 
-from evaluation import intelligence
+from evaluation.intel import intelligence
 
 
 def lookup(provider, ip, *, days, cache_file=None, ttl=None):

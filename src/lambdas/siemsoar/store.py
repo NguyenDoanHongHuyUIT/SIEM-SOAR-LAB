@@ -181,10 +181,6 @@ class CaseStore:
                 return False
             raise
 
-    def forget_delivery(self, source_id: str) -> None:
-        """Undo first_delivery() when processing failed, so the EventBridge retry is not mistaken for a duplicate."""
-        self.table.delete_item(Key={"pk": f"ALERT#{source_id}", "sk": "SEEN"})
-
     def acquire_dedup(self, dedup_key: str, case_id: str, window: int) -> str | None:
         """Atomically claim the dedup window. Returns None if acquired, else the existing case id."""
         now = epoch()

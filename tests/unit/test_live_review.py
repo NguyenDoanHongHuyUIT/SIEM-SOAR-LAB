@@ -3,8 +3,8 @@ import json
 import pytest
 
 from evaluation import evaluate as ev
+from evaluation.evidence.provenance import read_history, trace
 from evaluation.live import application, snapshot
-from evaluation.provenance import read_history, trace
 from tests.fixtures.trials import trials
 
 

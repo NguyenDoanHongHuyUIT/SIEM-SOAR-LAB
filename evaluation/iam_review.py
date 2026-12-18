@@ -62,13 +62,17 @@ def review(iam, prefix, region, target_count=0):
     return {"mode": "iam_simulation", "region": region, "counts": Counter(r["state"] for r in rows), "rows": rows}
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prefix", default="siemsoar")
     parser.add_argument("--region", required=True)
     parser.add_argument("--target-count", type=int, choices=range(6), default=0,
                         help="number of lab target roles in this deployment")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     report = review(boto3.client("iam", region_name=args.region), args.prefix, args.region, args.target_count)
     print(json.dumps(report, indent=2))
-    raise SystemExit(1 if report["counts"]["mismatch"] else 2 if report["counts"]["unavailable"] else 0)
+    return 1 if report["counts"]["mismatch"] else 2 if report["counts"]["unavailable"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

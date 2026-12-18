@@ -5,18 +5,19 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from evaluation import evaluate as ev  # initializes the Lambda package path
-
-# isort: split
 from siemsoar import scope
 from siemsoar.explanation import origin_of
 from siemsoar.schema import InvalidEvent, UnsupportedEvent, normalize_event
+from siemsoar.util import parse_iso
 
-from evaluation.correlation import correlate
-from evaluation.provenance import alert_link, lineage, read_history
-from evaluation.telemetry import delivery_health, read_metrics
+from evaluation import ROOT
+from evaluation.evaluate import attribution as attribute_case
+from evaluation.evidence.correlation import correlate
+from evaluation.evidence.provenance import alert_link, lineage, live_history
+from evaluation.metrics.statistics import summary
+from evaluation.monitoring.telemetry import delivery_health, read_metrics
 
-CATALOG = (ev.ROOT / "rules/reference/guardduty-finding-types.json").read_bytes()
+CATALOG = (ROOT / "rules/reference/guardduty-finding-types.json").read_bytes()
 ACTIVE = json.loads(CATALOG)["active"]
 
 
@@ -101,14 +102,14 @@ def report(cases=None, runs=(), manifests=(), events=None):
             action = item.get("action")
             if action:
                 stages[action] += 1
-                ts = ev.parse_iso(item.get("ts"))
+                ts = parse_iso(item.get("ts"))
                 if ts and (action not in latest or ts > latest[action]):
                     latest[action] = ts
-        created, start = (ev.parse_iso(case.get(k)) for k in ("created_at", "event_time"))
+        created, start = (parse_iso(case.get(k)) for k in ("created_at", "event_time"))
         delay = (created - start).total_seconds() if created and start else None
         if delay is not None and delay >= 0:
             delays.append(delay)
-        attribution = ev.attribution(case, runs)
+        attribution = attribute_case(case, runs)
         details.append({"case_id": case["case_id"], "status": case.get("status"), "alerts": alerts,
                         "opening_origin": {k: attribution[k] for k in ("kind", "basis")},
                         "event_to_case_seconds": delay, "lineage": chain["state"],
@@ -122,7 +123,7 @@ def report(cases=None, runs=(), manifests=(), events=None):
                "duplicate_ids": sum(n > 1 for n in deliveries.values()) if deliveries else 0,
                "decision_traces": sum(bool(c["decision_trace"]) for c in details),
                "audit_counts": stages, "last_audit": {k: t.isoformat() for k, t in latest.items()},
-               "event_to_case_seconds": ev.summary(delays), "details": details}
+               "event_to_case_seconds": summary(delays), "details": details}
     return {"catalog_sha256": hashlib.sha256(CATALOG).hexdigest(),
             "history": history if cases is not None else None,
             "shadow": shadow(events, manifests, deliveries) if events is not None else None}
@@ -172,7 +173,7 @@ def review_dlq(export, history):
     return {"states": Counter(row["state"] for row in rows), "rows": rows}
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--live", action="store_true")
@@ -184,7 +185,7 @@ def main():
     parser.add_argument("--workflows", action="store_true", help="compare live cases to Step Functions executions")
     parser.add_argument("--minutes", type=int, default=60)
     parser.add_argument("--out", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not (args.live or args.cases or args.events) or (args.runs and not args.cases):
         parser.error("provide --live, --cases [--runs] or --events")
     if args.workflows and not args.live:
@@ -201,13 +202,12 @@ def main():
     if args.live:
         from siemsoar import aws
         from siemsoar.config import settings
-        from siemsoar.store import CaseStore
 
-        cases, runs = read_history(CaseStore().table)
+        cases, runs = live_history()
     result = report(cases, runs, [read(m) for m in args.manifest], read(args.events))
     if args.live:
         if args.workflows:
-            from evaluation.workflows import reconcile
+            from evaluation.monitoring.workflows import reconcile
             result["workflows"] = reconcile(aws.client("stepfunctions"), settings().name_prefix, cases)
         result["delivery"] = delivery_health(aws.client("events"), aws.client("lambda"), aws.client("sqs"),
                                              settings().name_prefix)

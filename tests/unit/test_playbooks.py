@@ -11,7 +11,7 @@ from siemsoar.errors import PreflightFailed
 from siemsoar.explanation import origin_of
 from siemsoar.schema import normalize_event
 
-from evaluation.investigation import investigate, review_reference
+from evaluation.intel.investigation import investigate, review_reference
 from tests.fixtures.events import guardduty_instance
 from tools import gen_asl, soarctl
 from tools.playbooks import MODULES, _validate_graph, assemble, ec2, iam

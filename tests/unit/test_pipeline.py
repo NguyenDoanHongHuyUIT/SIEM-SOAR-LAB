@@ -204,7 +204,7 @@ def test_stale_read_rereads_before_commit(store, sfn, monkeypatch, race):
 
 
 def test_repeated_delivery_batch_preserves_each_audit_once(store, sfn):
-    from evaluation.provenance import lineage
+    from evaluation.evidence.provenance import lineage
 
     events = [ev.guardduty_instance(fid=f"fixture-{i}") for i in range(20)]
     results = [ingest_handler.handler(event)["action"] for event in [*events, *reversed(events)]]

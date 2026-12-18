@@ -10,7 +10,7 @@ from siemsoar import entities
 from siemsoar.schema import normalize_guardduty, normalize_wazuh
 from siemsoar.util import from_ddb, to_ddb
 
-from evaluation.provenance import lineage
+from evaluation.evidence.provenance import lineage
 
 
 def evidence_reader(client, bucket):

@@ -1,5 +1,16 @@
 # Đánh giá (Chương 6)
 
+## Tìm mã theo chức năng
+
+| Thư mục | Nội dung |
+|---|---|
+| [metrics](../evaluation/metrics/) | Điều kiện chọn lượt thử, phiên bản quy tắc, thống kê và định dạng Markdown |
+| [evidence](../evaluation/evidence/) | Đọc lịch sử, đối chiếu bằng chứng, bối cảnh và liên kết giữa các cảnh báo |
+| [intel](../evaluation/intel/) | Hồ sơ điều tra, tra cứu IP và bộ nhớ đệm cục bộ |
+| [monitoring](../evaluation/monitoring/) | Nguồn dữ liệu AWS, trạng thái dịch vụ và đối chiếu workflow |
+
+Các lệnh chạy từ thư mục gốc vẫn gọi cùng hàm xử lý. Mã Python tự viết cần đổi đường dẫn nếu nhập trực tiếp module đã di chuyển, ví dụ `from evaluation.evidence.provenance import read_history`.
+
 [Xem cách đối chiếu nguồn cảnh báo, chỉ số vận hành và Shadow Mode](assurance.md).
 
 Quy trình: chạy kịch bản lặp lại → mỗi lượt có `run_id`, **máy mục tiêu**, kỹ thuật, độc hại/lành tính và kỳ vọng (ground truth)
@@ -79,7 +90,7 @@ này và sự cố bị bỏ sót cần xem thêm ở bảng chất lượng rul
 * **Lượt chạy lỗi thực thi** (SSM/atomic/Stratus lỗi, lệnh `verify:` thất bại) mang `execution_error` và bị loại khỏi FN, coverage; **case từ GuardDuty sample** (`sample: true`) bị loại khỏi TP/FP và độ trễ.
 
 ## Baseline (6.3)
-Baseline = GuardDuty gửi email mặc định + người tự cách ly bằng AWS Console. **Đo, không giả định, không bấm giờ tay**: `evaluation/sources.py` lấy các GuardDuty finding thật (loại sample), tìm lệnh cách ly đầu tiên của một **người** (CloudTrail: `ModifyInstanceAttribute`, `StopInstances`, `UpdateAccessKey` … bởi principal không phải role của SOAR) trên đúng tài nguyên trong 6 giờ sau finding, và đếm các lệnh thay đổi trạng thái (`readOnly=false`) của người đó trong khoảng đó = số thao tác thủ công. Chỉ tính lệnh gọi từ **Console** (CloudTrail `sessionCredentialFromConsole = "true"`, [tài liệu AWS](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-record-contents.html)). Lệnh của script cùng credential, ví dụ runner xóa key cũ của `lab-victim` trước mỗi lượt Stratus, không phải người phản ứng với cảnh báo. Cần các buổi diễn tập người thật cách ly bằng Console, lặp ≥ 5 lần: chạy `aws-stratus-cloudtrail-stop`, **không** bấm thẻ Slack, khi có cảnh báo thì vô hiệu key trong IAM Console. Không có đường nhập số bấm giờ tay.
+Baseline = GuardDuty gửi email mặc định + người tự cách ly bằng AWS Console. **Đo, không giả định, không bấm giờ tay**: `evaluation/monitoring/sources.py` lấy các GuardDuty finding thật (loại sample), tìm lệnh cách ly đầu tiên của một **người** (CloudTrail: `ModifyInstanceAttribute`, `StopInstances`, `UpdateAccessKey` … bởi principal không phải role của SOAR) trên đúng tài nguyên trong 6 giờ sau finding, và đếm các lệnh thay đổi trạng thái (`readOnly=false`) của người đó trong khoảng đó = số thao tác thủ công. Chỉ tính lệnh gọi từ **Console** (CloudTrail `sessionCredentialFromConsole = "true"`, [tài liệu AWS](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-record-contents.html)). Lệnh của script cùng credential, ví dụ runner xóa key cũ của `lab-victim` trước mỗi lượt Stratus, không phải người phản ứng với cảnh báo. Cần các buổi diễn tập người thật cách ly bằng Console, lặp ≥ 5 lần: chạy `aws-stratus-cloudtrail-stop`, **không** bấm thẻ Slack, khi có cảnh báo thì vô hiệu key trong IAM Console. Không có đường nhập số bấm giờ tay.
 `evaluate` so **cùng một khoảng**: từ lúc phát hiện sẵn sàng (baseline: finding được tạo; SOAR: case được tạo từ finding) đến khi ngăn chặn xong. Cả hai đều gồm thời gian người phản ứng. `containment_seconds` (từ lúc duyệt) chỉ là bước tự động, không dùng để so. Số thao tác: baseline đếm lệnh Console thay đổi trạng thái; SOAR đếm quyết định trên chính case (`approved_at`, `restoring_at`, …).
 
 ## Tiêu chí thành công (6.4) ↔ kiểm tra

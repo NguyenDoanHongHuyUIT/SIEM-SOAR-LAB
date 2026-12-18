@@ -134,7 +134,7 @@ def main(argv: list[str] | None = None) -> int:
     related.add_argument("--since", help="inclusive event time, ISO 8601 with offset")
     related.add_argument("--until", help="exclusive event time, ISO 8601 with offset")
     related.add_argument("--verify-bucket", help="require matching versioned S3 details for each alert")
-    from evaluation.intelligence import ABUSE_DEFAULT_DAYS, PROVIDERS
+    from evaluation.intel.intelligence import ABUSE_DEFAULT_DAYS, PROVIDERS
 
     investigation = sub.add_parser("investigate", help="build an investigation without changing AWS cases")
     investigation.add_argument("case_id")
@@ -182,10 +182,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "lab":
         from tools import labctl
-        timed = {"up": labctl.up, "extend": labctl.extend}.get(args.action)
-        out = timed(args.prefix, args.hours) if timed else getattr(labctl, args.action)(args.prefix)
-        print(json.dumps(out, indent=2))
-        return 0
+        return labctl.main(["--prefix", args.prefix, args.action, "--hours", str(args.hours)])
 
     store = CaseStore()
     if args.cmd in {"audit-checkpoint", "audit-verify"}:
@@ -216,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd in {"related", "investigate"}:
             from siemsoar import aws
 
-            from evaluation.correlation import correlate, evidence_reader
+            from evaluation.evidence.correlation import correlate, evidence_reader
 
             candidates = {case["case_id"]: case}
             resource = case.get("resource_id")
@@ -228,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
                 candidate["audit"] = store.list_audit(candidate["case_id"])
             verify = evidence_reader(aws.client("s3"), args.verify_bucket) if args.verify_bucket else None
             if args.cmd == "investigate":
-                from evaluation.investigation import investigate
+                from evaluation.intel.investigation import investigate
 
                 if args.out and (args.out.exists() or not args.out.parent.is_dir()):
                     ap.error("--out requires a new file in an existing directory")
@@ -275,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.investigation:
             if args.gate != "approval":
                 ap.error("--investigation is for the approval gate only")
-            from evaluation.investigation import review_reference
+            from evaluation.intel.investigation import review_reference
             try:
                 case = store.get_case(args.case_id)
                 detail["investigation"] = review_reference(args.investigation, case)

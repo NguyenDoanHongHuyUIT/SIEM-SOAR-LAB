@@ -1,18 +1,19 @@
 """Read-only, run-level validation of SOAR case openings against recorded trial results."""
 import argparse
 import json
-import os
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
 from itertools import combinations
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "lambdas"))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from evaluation.correlation import _direct_links, correlate, evidence_reader  # noqa: E402
-from evaluation.evaluate import attribute, exclusion, summary  # noqa: E402
-from evaluation.provenance import lineage, read_history  # noqa: E402
+from evaluation.evidence.correlation import _direct_links, correlate, evidence_reader  # noqa: E402
+from evaluation.evidence.provenance import lineage, live_history  # noqa: E402
+from evaluation.metrics.statistics import summary
+from evaluation.metrics.trials import attribute, canary_ids, exclusion  # noqa: E402
 from simulation.catalog import case_in_run, merged_in_run  # noqa: E402
 from tools import rulesctl  # noqa: E402
 
@@ -213,14 +214,11 @@ def main(argv=None):
     if args.offline:
         cases, runs = (json.loads(path.read_bytes()) for path in args.offline)
     else:
-        os.environ.setdefault("NAME_PREFIX", args.prefix)
-        os.environ.setdefault("CASES_TABLE", f"{args.prefix}-cases")
-        from siemsoar.store import CaseStore
-        cases, runs = read_history(CaseStore().table)
+        cases, runs = live_history(args.prefix)
         if args.verify_bucket:
             from siemsoar import aws
             verify = evidence_reader(aws.client("s3"), args.verify_bucket)
-    canaries = {str(m["rule_id"]) for m in rulesctl.load_metadata().values() if m.get("canary")}
+    canaries = canary_ids(rulesctl.load_metadata())
     report = validate(cases, runs, canaries, verify=verify, gap=args.max_gap_seconds)
     report["input"] = "offline" if args.offline else "dynamodb"
     report["canary_rules"] = sorted(canaries)

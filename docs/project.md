@@ -125,7 +125,7 @@ Nghĩa là: logic được test tự động, và luồng đầu-cuối đã ch�
 | 5.2 nhóm 1–8 | bootstrap OIDC; Wazuh/agent; CloudTrail→S3 + GuardDuty→EventBridge; rule as code; case workflow/Slack/task token; response/restore; simulation/ground truth; vận hành/teardown (`export_evidence`) |
 | 5.4 Kịch bản | `simulation/scenarios/*.yml` |
 | 6.2 Chỉ số | `evaluation/evaluate.py` · [Kiểm chứng theo lượt và mẫu báo cáo](validation.md) |
-| 6.3 Baseline | `evaluation/sources.py` (CloudTrail: lệnh cách ly từ Console của người) + `evaluate` so cùng khoảng finding → ngăn chặn |
+| 6.3 Baseline | `evaluation/monitoring/sources.py` (CloudTrail: lệnh cách ly từ Console của người) + `evaluate` so cùng khoảng finding → ngăn chặn |
 | 6.5 Giới hạn | [docs/limitations.md](limitations.md) |
 
 **Điểm khác/bổ sung so với đề cương** (có chủ đích): (1) Wazuh đẩy alert *active* lên EventBridge bằng integration tự

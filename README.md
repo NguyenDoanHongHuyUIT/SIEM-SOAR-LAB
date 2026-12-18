@@ -30,6 +30,20 @@ Step Functions điều phối các bước trong [workflow](src/workflow/case_wo
 | Thực nghiệm và phân tích số liệu | [simulation](simulation/) · [evaluation](evaluation/) · [lab](lab/) |
 | Kiểm thử | [tests](tests/) · [GitHub Actions](.github/workflows/) |
 
+## Lệnh thường dùng
+
+Chạy từ thư mục gốc. Gõ `python -m tools` để xem danh sách lệnh. Nếu chỉ nhập tên nhóm lệnh, CLI hiện hướng dẫn.
+
+| Mục đích | Lệnh |
+|---|---|
+| Xem các đường ứng phó đã biên dịch | `python -m tools soar playbooks` |
+| Kiểm tra quy tắc | `python -m tools rules lint` |
+| Xem hướng dẫn quản lý lab | `python -m tools lab --help` |
+| Đối chiếu dữ liệu ngoại tuyến | `python -m tools validate --offline cases.json runs.json` |
+| Tạo báo cáo ngoại tuyến | `python -m tools report --offline cases.json runs.json --out reports` |
+
+Các lệnh cũ như `python -m tools.soarctl` và `python -m evaluation.evaluate` vẫn dùng được. Xem [cấu trúc phần đánh giá](docs/evaluation.md).
+
 ## Kiểm tra cục bộ
 
 ```sh

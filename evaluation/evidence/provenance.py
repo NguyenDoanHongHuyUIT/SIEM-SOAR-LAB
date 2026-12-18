@@ -1,8 +1,16 @@
 """Project only trace metadata. Never copy raw audit details, identities, keys or resource IDs."""
 import hashlib
+import os
 from collections import Counter, defaultdict
 
 from siemsoar.util import from_ddb
+
+
+def live_history(prefix=None):
+    """Resolve the requested table once. Preserve explicit environment overrides."""
+    from siemsoar.store import CaseStore
+    table = os.getenv("CASES_TABLE") or (f"{prefix}-cases" if prefix is not None else None)
+    return read_history(CaseStore(table).table)
 
 
 def read_history(table):

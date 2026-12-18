@@ -6,10 +6,11 @@ from unittest.mock import Mock
 import pytest
 from botocore.exceptions import ClientError
 
-from evaluation import activity, operations
+from evaluation import activity
 from evaluation.dashboard import render_dashboard
 from evaluation.evaluate import compute_metrics
-from evaluation.source_check import reader
+from evaluation.evidence.source_check import reader
+from evaluation.monitoring import operations
 
 CASE = {"case_id": "C", "status": "NEW", "source": "wazuh", "source_id": "id", "raw_ref": "raw/x",
         "rule_id": "100110", "title": "Stored <title>", "audit": [

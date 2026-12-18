@@ -60,13 +60,13 @@ def replay(lines, rule):
             "counts": counts, "rows": rows}
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--rule", type=Path, required=True)
     ap.add_argument("--fetch", action="store_true", help="download and verify the pinned source once")
     ap.add_argument("--events", type=Path)
     ap.add_argument("--out", type=Path)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.fetch:
         with urlopen(URL, timeout=20) as response:
             content = response.read(65536)
