@@ -31,8 +31,10 @@ def read_metrics(client, prefix, minutes=60, now=None):
                 row["status"] = "unavailable"
 
     for source in ("guardduty", "wazuh"):
-        collect(source, "AWS/Events", "RuleName", f"{prefix}-{source}", ("Invocations", "FailedInvocations"))
-    collect("ingest", "AWS/Lambda", "FunctionName", f"{prefix}-ingest", ("Invocations", "Errors", "Throttles"))
+        collect(source, "AWS/Events", "RuleName", f"{prefix}-{source}", ("Invocations", "FailedInvocations",
+                                                                         "InvocationsFailedToBeSentToDlq"))
+    collect("ingest", "AWS/Lambda", "FunctionName", f"{prefix}-ingest", ("Invocations", "Errors", "Throttles",
+                                                                             "AsyncEventsDropped", "DeadLetterErrors"))
     collect("dlq", "AWS/SQS", "QueueName", f"{prefix}-ingest-dlq", ("ApproximateNumberOfMessagesVisible",), "Maximum")
     try:
         alarms = client.describe_alarms(AlarmNames=[f"{prefix}-workflow-failed"])["MetricAlarms"]
@@ -42,3 +44,51 @@ def read_metrics(client, prefix, minutes=60, now=None):
     except (BotoCoreError, ClientError, KeyError, ValueError):
         series["workflow"] = {"status": "unavailable", "value": None}
     return {"start": start.isoformat(), "end": end.isoformat(), "period_seconds": 60, "series": series}
+
+
+def delivery_health(events, functions, sqs, prefix):
+    """Inspect configuration and approximate queue counts. Never receive messages or expose ARNs."""
+    checks = {}
+    errors = (BotoCoreError, ClientError, KeyError, ValueError, TypeError)
+    queue = function = None
+    counts = None
+    try:
+        url = sqs.get_queue_url(QueueName=f"{prefix}-ingest-dlq")["QueueUrl"]
+        attrs = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=[
+            "QueueArn", "ApproximateNumberOfMessages", "ApproximateNumberOfMessagesNotVisible",
+            "ApproximateNumberOfMessagesDelayed"])["Attributes"]
+        queue = attrs["QueueArn"]
+        counts = {name: int(attrs["ApproximateNumberOfMessages" + suffix]) for name, suffix in
+                  (("visible", ""), ("in_flight", "NotVisible"), ("delayed", "Delayed"))}
+        checks["queue"] = "backlog" if any(counts.values()) else "empty"
+    except errors:
+        checks["queue"] = "unavailable"
+
+    def compare(actual, expected):
+        if not expected:
+            return "unavailable"
+        return "match" if actual == expected else "mismatch" if actual else "missing"
+
+    try:
+        cfg = functions.get_function_configuration(FunctionName=f"{prefix}-ingest")
+        function = cfg["FunctionArn"]
+        checks["lambda.dlq"] = compare(cfg.get("DeadLetterConfig", {}).get("TargetArn"), queue)
+    except errors:
+        checks["lambda.dlq"] = "unavailable"
+    for source in ("guardduty", "wazuh"):
+        rule = f"{prefix}-{source}"
+        try:
+            checks[source] = events.describe_rule(Name=rule)["State"]
+            page = events.list_targets_by_rule(Rule=rule)
+            if page.get("NextToken") or len(page["Targets"]) != 1:
+                checks[source + ".target"] = "unexpected_target_count"
+                checks[source + ".dlq"] = "unavailable"
+                continue
+            target = page["Targets"][0]
+            checks[source + ".target"] = compare(target["Arn"], function)
+            checks[source + ".dlq"] = compare(target.get("DeadLetterConfig", {}).get("Arn"), queue)
+        except errors:
+            checks.setdefault(source, "unavailable")
+            checks[source + ".target"] = checks[source + ".dlq"] = "unavailable"
+    return {"checks": checks, "approximate_messages": counts,
+            "attention": sorted(k for k, v in checks.items() if v not in {"match", "ENABLED", "empty"})}

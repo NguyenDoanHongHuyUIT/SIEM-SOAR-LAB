@@ -87,3 +87,24 @@ Mỗi nhóm gồm ít nhất hai mã sự cố khác nhau. Các bản ghi gộp 
 - Không nối cảnh báo mẫu, lượt chạy mang mã khác nhau, mã giao trùng hoặc dữ liệu có mâu thuẫn. Nếu cả hai thiếu mã lượt chạy, nhóm chỉ có nghĩa là cùng tài nguyên. Không thể suy ra nguồn phát sinh thực tế. Không gán lại định danh cho hồ sơ cũ.
 - `shared_peer_hashes` cho biết địa chỉ đối tác trùng giữa các nguồn trong cùng nhóm. IP và khoảng cách thời gian không tự tạo liên kết. Các giá trị băm giúp giảm lộ định danh trong báo cáo, không bảo đảm ẩn danh.
 - Một nhóm có thể gồm các hoạt động hoàn toàn độc lập. Số nhóm đa nguồn không phải số cuộc tấn công. Kết quả chỉ phục vụ điều tra, không thay đổi trạng thái, quyết định hoặc phê duyệt. Khi thêm nguồn mới, xác định vai trò của máy quan sát, trường định danh, phạm vi và kiểm thử các trường hợp trùng giả trước khi cho phép liên kết.
+
+## Kiểm tra hàng đợi lỗi
+
+Trong báo cáo `--live`, xem `delivery.attention` và `delivery.checks`. Lệnh đọc trạng thái hai rule, đích Lambda, địa chỉ hàng đợi lỗi và số tin gần đúng theo trạng thái. Cần quyền đọc `events:DescribeRule`, `events:ListTargetsByRule`, `lambda:GetFunctionConfiguration`, `sqs:GetQueueUrl` và `sqs:GetQueueAttributes`. Kết quả `unavailable` cần kiểm tra quyền và tài nguyên. Hàng đợi rỗng không chứng minh mọi sự kiện đã đến. Đối chiếu thêm log tại nguồn, DynamoDB, S3 và Step Functions.
+
+Cả hai tầng dùng hàng đợi `siemsoar-ingest-dlq` mã hóa, lưu tối đa 14 ngày. [EventBridge](https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-rule-dlq.html) giữ sự kiện không giao được cho đích. [Lambda](https://docs.aws.amazon.com/lambda/latest/dg/invocation-async-retain-records.html) giữ sự kiện bất đồng bộ khi xử lý thất bại sau các lần thử. Sự kiện mà handler chủ động trả `ignored` hoặc lỗi lưu bằng chứng đã được xử lý trong mã có thể không xuất hiện ở đây.
+
+Nếu alarm `*-dlq-write-failed` bật, kiểm tra quyền gửi, kích thước sự kiện và log nguồn ngay cả khi hàng đợi trống. Xem `InvocationsFailedToBeSentToDlq` theo rule và `DeadLetterErrors` theo hàm. Khi thiếu điểm CloudWatch, báo cáo ghi `no_data`. Ba alarm mới có thể phát sinh chi phí.
+
+### Đối chiếu trước khi phục hồi
+
+Dùng bản xuất SQS đã có, dạng JSON chứa mảng `Messages` với `Body` và `MessageAttributes`. Giữ tệp ở nơi hạn chế truy cập vì nó có thể chứa log gốc. Công cụ không gọi ReceiveMessage, DeleteMessage hoặc phát lại sự kiện.
+
+```powershell
+python -m evaluation.assurance --live --dlq-export reports/messages.json --out reports/review-dlq.json
+```
+
+1. Xem `dlq_review.rows`. Thuộc tính `RULE_ARN` và `ERROR_CODE` gợi ý lỗi giao của EventBridge. `RequestID` và `ErrorCode` gợi ý lỗi xử lý Lambda. Đây chỉ là dấu hiệu từ bản xuất.
+2. Với `observed_id`, đối chiếu cả vụ việc mở và bản ghi gộp, trạng thái, phiên bản S3 và lịch sử thực thi. ID trùng không chứng minh nội dung khớp hoặc workflow đã hoàn tất. Nếu thiếu execution, kiểm tra Step Functions theo case ID trước khi xử lý tiếp.
+3. Với `not_observed`, kiểm tra phạm vi lịch sử, log nhận và khóa chống trùng. Giữ riêng bản ghi lỗi, mẫu, thiếu ID, mơ hồ hoặc mâu thuẫn. Không tự sửa dữ liệu gốc hay gửi lại hàng loạt.
+4. Chỉ xem xét phục hồi sau khi xác minh nguồn, nguyên nhân lỗi và nguy cơ tác động lặp. Giữ nguyên định danh giao nhận. Người vận hành xác nhận kết quả bằng log và lịch sử vụ việc trước khi xử lý tin trong hàng đợi.

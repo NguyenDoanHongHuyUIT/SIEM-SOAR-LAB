@@ -14,7 +14,7 @@ from siemsoar.schema import InvalidEvent, UnsupportedEvent, normalize_event
 
 from evaluation.correlation import correlate
 from evaluation.provenance import alert_link, lineage, read_history
-from evaluation.telemetry import read_metrics
+from evaluation.telemetry import delivery_health, read_metrics
 
 CATALOG = (ev.ROOT / "rules/reference/guardduty-finding-types.json").read_bytes()
 ACTIVE = json.loads(CATALOG)["active"]
@@ -128,6 +128,50 @@ def report(cases=None, runs=(), manifests=(), events=None):
             "shadow": shadow(events, manifests, deliveries) if events is not None else None}
 
 
+def review_dlq(export, history):
+    """Compare exported SQS messages with delivery IDs. No trust in attributes, no automatic replay."""
+    messages = export.get("Messages", []) if isinstance(export, dict) else None
+    if not isinstance(messages, list):
+        raise ValueError("expected SQS Messages array")
+    recorded = {}
+    for case in history["details"]:
+        for alert in case["alerts"]:
+            if key := alert["delivery_hash"]:
+                recorded.setdefault(key, []).append(case)
+    rows = []
+    for i, message in enumerate(messages):
+        row = {"index": i, "attribute_hint": "unknown", "state": "invalid_event"}
+        rows.append(row)
+        if not isinstance(message, dict):
+            continue
+        attrs = message.get("MessageAttributes")
+        if isinstance(attrs, dict):
+            bridge = {"RULE_ARN", "ERROR_CODE"} <= attrs.keys()
+            function = {"RequestID", "ErrorCode"} <= attrs.keys()
+            if bridge != function:
+                row["attribute_hint"] = "eventbridge" if bridge else "lambda"
+        try:
+            event = json.loads(message["Body"])
+            alert = normalize_event(event)
+            key = alert_link({"origin": origin_of(alert, None)}, None)["delivery_hash"]
+        except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+            continue
+        row.update(delivery_hash=key, sample=alert.get("sample"), state="not_observed" if key else "missing_id")
+    counts = Counter(r["delivery_hash"] for r in rows if r.get("delivery_hash"))
+    for row in rows:
+        key = row.get("delivery_hash")
+        if not key:
+            continue
+        matches = recorded.get(key, [])
+        if counts[key] > 1 or len(matches) > 1:
+            row["state"] = "ambiguous"
+        elif matches:
+            case = matches[0]
+            row.update(state="conflict" if case["lineage"] == "conflict" else "observed_id",
+                       case_id=case["case_id"], execution_recorded=case["execution_recorded"], status=case["status"])
+    return {"states": Counter(row["state"] for row in rows), "rows": rows}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -135,12 +179,15 @@ def main():
     mode.add_argument("--cases", type=Path)
     parser.add_argument("--runs", type=Path)
     parser.add_argument("--events", type=Path)
+    parser.add_argument("--dlq-export", type=Path, help="inspect a local SQS response against case history")
     parser.add_argument("--manifest", action="append", type=Path, default=[])
     parser.add_argument("--minutes", type=int, default=60)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if not (args.live or args.cases or args.events) or (args.runs and not args.cases):
         parser.error("provide --live, --cases [--runs] or --events")
+    if args.dlq_export and not (args.live or args.cases):
+        parser.error("--dlq-export requires --live or --cases")
     if not 1 <= args.minutes <= 1440:
         parser.error("--minutes must be between 1 and 1440")
 
@@ -156,7 +203,13 @@ def main():
         cases, runs = read_history(CaseStore().table)
     result = report(cases, runs, [read(m) for m in args.manifest], read(args.events))
     if args.live:
+        result["delivery"] = delivery_health(aws.client("events"), aws.client("lambda"), aws.client("sqs"),
+                                             settings().name_prefix)
         result["metrics"] = read_metrics(aws.client("cloudwatch"), settings().name_prefix, args.minutes)
+    if args.dlq_export:
+        if args.out and args.out.resolve() == args.dlq_export.resolve():
+            parser.error("output would overwrite the queue export")
+        result["dlq_review"] = review_dlq(read(args.dlq_export), result["history"])
     payload = json.dumps(result, ensure_ascii=False, indent=2)
     if args.out:
         args.out.write_text(payload + "\n", encoding="utf-8")
