@@ -146,6 +146,8 @@ def main(argv: list[str] | None = None) -> int:
     investigation.add_argument("--verify-bucket", help="replay versioned evidence from S3")
     investigation.add_argument("--lookup-ip", help="send this verified public peer IP only to the selected providers")
     investigation.add_argument("--provider", action="append", choices=sorted(PROVIDERS), default=[])
+    investigation.add_argument("--cache-file")
+    investigation.add_argument("--cache-ttl-seconds", type=int)
     investigation.add_argument("--abuse-days", type=int,
                                help=f"AbuseIPDB report window (provider default {ABUSE_DEFAULT_DAYS} days)")
     investigation.add_argument("--out", type=Path, help="save to a new local JSON file, without overwriting")
@@ -232,7 +234,8 @@ def main(argv: list[str] | None = None) -> int:
                 try:
                     result = investigate(candidates.values(), args.case_id, verify=verify, include=args.include_case,
                                          reason=args.reason, address=args.lookup_ip, providers=args.provider,
-                                         days=args.abuse_days, max_gap_seconds=args.max_gap_seconds)
+                                         days=args.abuse_days, max_gap_seconds=args.max_gap_seconds,
+                                         cache_file=args.cache_file, cache_ttl=args.cache_ttl_seconds)
                 except (ValueError, OverflowError) as exc:
                     ap.error(str(exc))
                 payload = json.dumps(result, indent=2, ensure_ascii=False)

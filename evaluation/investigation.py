@@ -6,14 +6,14 @@ from datetime import UTC, datetime
 from siemsoar import playbooks
 from siemsoar.entities import fingerprint
 
-from evaluation import intelligence
+from evaluation import intel_cache, intelligence
 from evaluation.case_context import asset
 from evaluation.case_context import timeline as incident_timeline
 from evaluation.correlation import correlate
 
 
 def investigate(candidates, focus, *, verify=None, include=(), reason=None, address=None, providers=(), days=None,
-                max_gap_seconds=None):
+                max_gap_seconds=None, cache_file=None, cache_ttl=None):
     """No IP from a log is forwarded automatically. Match an explicit address to the replayed peer."""
     selected = {focus, *include}
     reason = (reason or "").strip()
@@ -59,13 +59,16 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
     }
     if "direct_comparison" in result:
         dossier["direct_comparison"] = result["direct_comparison"]
+    if not ip and (cache_file is not None or cache_ttl is not None):
+        raise ValueError("cache requires --lookup-ip and --provider")
     if not ip:
         return dossier
     peer = fingerprint("ip", ip)
     matches = [r for r in timeline if r.get("peer_hash") == peer]
     if not matches or group["run_hash"] or any(c.get("run_id") or c.get("sample") for c in cases):
         raise ValueError("no eligible peer in the replayed evidence, or sample/run marker present")
-    reports = [intelligence.lookup(name, ip, days=days if days is not None else intelligence.ABUSE_DEFAULT_DAYS)
+    reports = [intel_cache.lookup(name, ip, cache_file=cache_file, ttl=cache_ttl,
+                                  days=days if days is not None else intelligence.ABUSE_DEFAULT_DAYS)
                for name in dict.fromkeys(providers)]
     dossier["intelligence"] = {"peer_hash": peer, "delivery_hashes": [r["delivery_hash"] for r in matches],
                                "reports": reports}
