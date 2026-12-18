@@ -1,0 +1,34 @@
+{
+  "mode": "isolated_wazuh_replay",
+  "revision": "d0bf5f3f3702ae156ec7d0e0ea80c572a0d581b2",
+  "frozen_at": "2026-12-18T09:30:41.968644+00:00",
+  "image": "sha256:412f665c77af5497780d29d0d9f069d7a169c5eca45e9a3a47a587d9cfc99b55",
+  "rules_sha256": "c366d2477ad2936b4056dca541a7d3aaab8de161ee9deace41f2374f550df26a",
+  "timeout_seconds": 20,
+  "repetitions": 3,
+  "inputs": [
+    {
+      "path": "rules/metadata/wazuh-100110.yml",
+      "index": 1,
+      "log_sha256": "a4540bcae7c9fadb81da7c0711a956740a070cee3b8c2fd65d455c95f81e586d",
+      "expected_rule": "100110",
+      "requested": "ec2_isolate",
+      "initial_plan": "none"
+    },
+    {
+      "path": "rules/metadata/wazuh-100112.yml",
+      "index": 0,
+      "log_sha256": "fea9bbb5670c4186875bbe4832ac2a8109cdcfe711becd8f4a67c7af120ccccc",
+      "expected_rule": "100112",
+      "requested": "none",
+      "initial_plan": "none"
+    }
+  ],
+  "operational_metrics": false,
+  "correlation": {
+    "collector": "collector_only",
+    "fixture_gap_seconds": 150,
+    "fixture_direct_links": 1,
+    "fixture_wrong_account_links": 0
+  }
+}
