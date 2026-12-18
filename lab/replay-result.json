@@ -1,0 +1,79 @@
+{
+  "mode": "isolated_wazuh_replay",
+  "operational_metrics": false,
+  "capture_sha256": "f22b64278f4cbdbe81ad65515ea948e8b39e19a556ae8625028d5b31fb0e449e",
+  "plan_sha256": "265077e1fedc8b7ddf1881f9a16fef6bb7c9708e50acfe75ea4d59fb6b098122",
+  "assessed": "2026-12-18T09:35:51.164141+00:00",
+  "observed": [
+    {
+      "expected_rule": "100110",
+      "rule": "100110",
+      "requested": "ec2_isolate",
+      "initial_plan": "none",
+      "elapsed_ms": 704.24,
+      "ingest": "created",
+      "passed": true
+    },
+    {
+      "expected_rule": "100112",
+      "rule": "100112",
+      "requested": "none",
+      "initial_plan": "none",
+      "elapsed_ms": 1006.37,
+      "ingest": "created",
+      "passed": true
+    },
+    {
+      "expected_rule": "100110",
+      "rule": "100110",
+      "requested": "ec2_isolate",
+      "initial_plan": "none",
+      "elapsed_ms": 1259.56,
+      "ingest": "deduplicated",
+      "passed": true
+    },
+    {
+      "expected_rule": "100112",
+      "rule": "100112",
+      "requested": "none",
+      "initial_plan": "none",
+      "elapsed_ms": 1007.28,
+      "ingest": "deduplicated",
+      "passed": true
+    },
+    {
+      "expected_rule": "100110",
+      "rule": "100110",
+      "requested": "ec2_isolate",
+      "initial_plan": "none",
+      "elapsed_ms": 1006.23,
+      "ingest": "deduplicated",
+      "passed": true
+    },
+    {
+      "expected_rule": "100112",
+      "rule": "100112",
+      "requested": "none",
+      "initial_plan": "none",
+      "elapsed_ms": 1006.72,
+      "ingest": "deduplicated",
+      "passed": true
+    }
+  ],
+  "cases": [
+    {
+      "rule": "100112",
+      "deliveries": 3,
+      "verified": true,
+      "collector_only": true
+    },
+    {
+      "rule": "100110",
+      "deliveries": 3,
+      "verified": true,
+      "collector_only": true
+    }
+  ],
+  "passed": true,
+  "median_queue_to_file_ms": 1006.545
+}

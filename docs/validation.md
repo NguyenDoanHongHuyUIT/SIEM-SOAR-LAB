@@ -77,3 +77,14 @@ python -m evaluation.experiment --out reports/assessment.json assess --plan repo
 ```
 
 `freeze` không chạy kịch bản. `assess` kiểm tra mã băm, đối chiếu phiên bản kịch bản cục bộ và chỉ xét các bản kỳ vọng của runner ghi sau mốc chốt. Lượt khác trên cùng tài nguyên vẫn tham gia kiểm tra chồng lấn. Mọi lượt đủ điều kiện cùng kịch bản sau mốc đó đều được tính, kể cả lượt vượt số lượng dự kiến. Khi `counts_match` sai, cần giải thích chênh lệch trước khi kết luận. Dấu thời gian trên máy và tệp băm không phải chứng thực độc lập. Báo cáo chụp tại thời điểm đọc, không tự phê duyệt hay thay đổi hệ thống.
+
+### Thời gian xử lý trong lịch sử
+
+`historical_response` trong báo cáo CLI dùng toàn bộ lịch sử đầu vào, tách khỏi các
+lượt thực nghiệm đã chốt. Mỗi hồ sơ phải có đúng một lần ghi nhận cho từng bước
+`case_created`, `notified:approval`, `decision:approval:approve` và `status:ISOLATED`
+theo thứ tự thời gian. Loại mẫu, canary, hồ sơ không rõ trạng thái mẫu, mốc thiếu,
+trùng, sai thứ tự, có dấu hiệu mô phỏng hoặc thiếu xác nhận `dry_run=false` khi cô lập.
+Thời gian thông báo tính từ lúc hệ thống ghi nhật ký. Trạng thái ISOLATED phản ánh
+nhật ký của workflow. Phép đo này không chứng minh tác động trên tài nguyên hay
+tính đúng đắn của quyết định. Khi không có hồ sơ đủ điều kiện, trung vị là null.
