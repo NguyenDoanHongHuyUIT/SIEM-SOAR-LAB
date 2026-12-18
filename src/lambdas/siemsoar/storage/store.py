@@ -212,6 +212,14 @@ class CaseStore:
         item = self.table.get_item(Key={"pk": f"DEDUP#{key}", "sk": "LOCK"}, ConsistentRead=True).get("Item")
         return item if item and item["expires_at"] >= epoch() else None
 
+    def merge_target(self, cid: str) -> dict | None:
+        """Read only the fields needed to condition a merge, even on a large enriched case."""
+        result = self.table.get_item(
+            Key={"pk": f"CASE#{cid}", "sk": "META"}, ConsistentRead=True,
+            ProjectionExpression="case_id, #status, #sample, alert_count",
+            ExpressionAttributeNames={"#status": "status", "#sample": "sample"})
+        return from_ddb(result["Item"]) if "Item" in result else None
+
     def get_dispatch(self, cid):
         key = {"pk": f"DISPATCH#{cid}", "sk": "DISPATCH"}
         return self.table.get_item(Key=key, ConsistentRead=True)["Item"]
@@ -223,7 +231,7 @@ class CaseStore:
             ConditionExpression="attribute_exists(pk) AND (attribute_not_exists(execution_arn) OR execution_arn = :arn)",
             ExpressionAttributeValues={":arn": arn, ":ts": iso()})
 
-    def record_delivery(self, delivery: str, case: dict, window: int, request: dict, lock=None, current=None) -> bool:
+    def record_delivery(self, delivery: str, case: dict, window: int, request: dict | None, lock=None, current=None) -> bool:
         """Commit receipt, dedup owner, case and provenance together. False requires a fresh read."""
         now, ts = epoch(), iso()
         cid = current["case_id"] if current else case["case_id"]
@@ -263,7 +271,7 @@ class CaseStore:
                      "actor": "system", "detail": detail})
         writes = [receipt, owner, meta, audit]
         if current is None:
-            if request["pk"] != f"DISPATCH#{cid}" or request["sk"] != "DISPATCH":
+            if not request or request["pk"] != f"DISPATCH#{cid}" or request["sk"] != "DISPATCH":
                 raise ValueError("dispatch does not belong to opening case")
             writes.insert(1, put(request))
         try:

@@ -54,7 +54,8 @@ Thiếu thẻ bảo vệ tùy chọn được ghi là `present=false`. Theo chí
 
 ### Đọc kết quả kiểm chứng
 
-- `evidence_checks` so sánh SHA-256 với nội dung S3. Khi có VersionId, lệnh đọc đúng phiên bản đó.
+- `evidence_checks` so sánh SHA-256 với nội dung S3. Cảnh báo mở và cảnh báo gộp phải có VersionId, phiên bản S3 trả về phải trùng khớp. Thiếu phiên bản trả về `unversioned` nếu hồ sơ không ghi phiên bản, hoặc `version_mismatch` nếu S3 không trả đúng phiên bản yêu cầu.
+- `merged_selection_replay` kiểm tra riêng từng cảnh báo gộp theo vị trí trong `history`. Cùng nguồn và mã lần gửi xuất hiện hai lần sẽ gây lỗi `duplicate_delivery`. Tái hiện đề xuất giúp phát hiện sai lệch, không xác nhận hành động là cần thiết.
 - `selection_replay` chạy lại bước chọn đề xuất ban đầu từ bản ghi gốc và so sánh với dữ liệu đã lưu. Chỉ thực hiện khi SHA-256 của chính sách khớp. Phiên bản mã chuẩn hóa và danh mục cũng có thể làm kết quả thay đổi. Khi điều tra, dùng đúng commit đã triển khai.
 - `scope_consistent` cho đề xuất hành động kiểm tra lại điều kiện từ các quan sát đã lưu, chính sách và dấu vân tay mục tiêu. Với đề xuất chỉ xem xét, trường này chỉ kiểm tra phiên bản và kết quả cuối. `scope_audit_matches` so sánh với lần ghi `enriched` cuối cùng. Các đối chiếu nội bộ không chứng thực độc lập nguồn gửi hoặc trạng thái AWS trong quá khứ.
 - Lệnh trả mã 2 khi kiểm chứng không đầy đủ hoặc mâu thuẫn. Không điền lại thông số cho hồ sơ cũ. Tại preflight, hồ sơ thiếu dấu vết phiên bản 2 hoặc không khớp với tham số của Step Functions sẽ dừng trước khi thay đổi tài nguyên. Kiểm tra các ca đang chờ trước khi cập nhật Lambda.

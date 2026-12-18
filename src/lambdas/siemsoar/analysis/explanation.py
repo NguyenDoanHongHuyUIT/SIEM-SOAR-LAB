@@ -180,7 +180,7 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
     return record
 
 
-def replay_selection(record, body):
+def replay_selection(record, body, *, merged=False):
     """Check the recorded selection against the original detail, only under the same policy."""
     origin = record.get("origin") or {}
     if origin.get("policy_sha256") != policy_digest():
@@ -191,7 +191,7 @@ def replay_selection(record, body):
         return "truncated"
     try:
         detail = json.loads(body)
-        alert = normalize_detail(record["source"], detail)
+        alert = normalize_detail(origin["source"] if merged else record["source"], detail)
         alert["envelope_scope"] = origin.get("envelope_scope") or {}
         replay = from_ddb(to_ddb(origin_of(alert, None)))
     except (KeyError, AttributeError, TypeError, ValueError, OverflowError):
@@ -199,6 +199,8 @@ def replay_selection(record, body):
     keys = ("selection", "initial_target_sha256", "delivery_id", "requested_plan", "rule_revision", "basis",
             "source", "rule_id", "run_id_conflict", "severity_source", "severity_native", "severity_id")
     fields = ("source", "source_id", "rule_id", "event_time", "sample", "severity_native", "severity_id", "severity")
+    if merged:
+        fields = ("source_id", "event_time")
     if "entity" in origin:
         keys += ("entity",)
     mismatch = (any(origin.get(k) != replay.get(k) for k in keys)
@@ -212,34 +214,60 @@ def verify_evidence(record: dict, bucket: str) -> bool:
 
     record["selection_replay"] = "unavailable"
 
-    def check(ref: dict | None, opening=False) -> str:
+    record["merged_selection_replay"] = {}
+    seen = set()
+
+    def check(ref: dict | None, alert=None, label=None) -> str:
         if not ref or not ref.get("key") or not ref.get("sha256"):
             return "unavailable"
+        if alert is not None:
+            key = ref["key"]
+            if not isinstance(key, str) or not key.startswith("raw/") or (alert is record and key != record.get("raw_ref")):
+                return "reference_mismatch"
+            version = ref.get("version_id")
+            if not isinstance(version, str) or not version or version == "null":
+                return "unversioned"
+            origin = alert.get("origin") or {}
+            identity = (origin.get("source"), origin.get("delivery_id"))
+            if not all(isinstance(value, str) and value for value in identity):
+                return "missing_identity"
+            if identity in seen:
+                return "duplicate_delivery"
+            seen.add(identity)
         args = {"Bucket": bucket, "Key": ref["key"]}
         if ref.get("version_id"):
             args["VersionId"] = ref["version_id"]
         try:
-            with client.get_object(**args)["Body"] as stream:
-                if opening:
+            obj = client.get_object(**args)
+            with obj["Body"] as stream:
+                if "VersionId" in args and obj.get("VersionId") != args["VersionId"]:
+                    return "version_mismatch"
+                if alert is not None:
                     body = stream.read(1048577)
                     if len(body) > 1048576:
                         return "oversized"
                     digest = hashlib.sha256(body).hexdigest()
                     if digest == ref["sha256"]:
-                        record["selection_replay"] = replay_selection(record, body)
+                        if alert is record:
+                            record["selection_replay"] = replay_selection(record, body)
+                        else:
+                            record["merged_selection_replay"][label] = replay_selection(alert, body, merged=True)
                 else:
                     digest = hashlib.file_digest(stream, "sha256").hexdigest()
         except (BotoCoreError, ClientError, OSError) as exc:
             return f"read_error: {type(exc).__name__}"
         return "match" if digest == ref["sha256"] else "mismatch"
 
-    checks = {"opening_alert": check((record.get("origin") or {}).get("evidence"), opening=True)}
+    checks = {"opening_alert": check((record.get("origin") or {}).get("evidence"), alert=record)}
     if record.get("pre_action_state_ref") or record.get("containment_verification"):
         checks["pre_action_state"] = check(record.get("pre_action_state_ref"))
     for i, row in enumerate(record["history"]):
         if row["action"] == "alert_deduplicated":
-            checks[f"history[{i}]"] = check((row.get("origin") or {}).get("evidence"))
+            label = f"history[{i}]"
+            record["merged_selection_replay"][label] = "unavailable"
+            checks[label] = check((row.get("origin") or {}).get("evidence"), row, label)
     record["evidence_checks"] = checks
     return (record["alert_count_matches_history"] and all(result == "match" for result in checks.values())
+            and all(state == "match" for state in record["merged_selection_replay"].values())
             and record["selection_replay"] == "match" and record.get("scope_consistent") is not False
             and record.get("scope_audit_matches") is not False)

@@ -154,6 +154,8 @@ def test_direct_comparison_cli_and_snapshot(store, capsys):
     assert soarctl.main(["related", focus, *options]) == 0
     report = json.loads(capsys.readouterr().out)["direct_comparison"]
     assert report["state"] == "compared" and report["max_gap_seconds_inclusive"] == 300
+    assert report["linked_case_count"] == 2 and report["linked_sources"] == ["suricata", "wazuh"]
+    assert report["same_peer_sources"] == []
     assert [(r["case_id"], r["delta_microseconds"], r["peer_comparison"]) for r in report["links"]] == [
         (other, 0, "unavailable"), (last, 300_000_000, "different")]
     assert soarctl.main(["investigate", focus, *options, "--include-case", other, "--include-case", last,
@@ -180,6 +182,13 @@ def test_no_transitive_links_or_fallback_anchor(store):
     link, = result["links"]
     assert link["case_id"] == b["case_id"] and link["peer_comparison"] == "same"
     assert result["skipped_counts"] == {"outside_gap": 1, "same_case": 1}
+    reverse = compare(b)
+    # At 10:02:30 both 10:00 and 10:05 are exactly 150s away.
+    assert [r["case_id"] for r in reverse["links"]].count(a["case_id"]) == 2
+    assert len(reverse["links"]) == 3 and reverse["linked_case_count"] == 2
+    assert reverse["linked_sources"] == reverse["same_peer_sources"] == ["guardduty", "suricata"]
+    assert reverse["anchor_evidence_sha256"] == b["origin"]["evidence"]["sha256"]
+    assert reverse["links"][0]["evidence_sha256"] == a["origin"]["evidence"]["sha256"]
     assert any(r["delta_microseconds"] == -150_000_000 for r in compare(c)["links"])
     a["origin"]["evidence"]["sha256"] = "0" * 64
     assert compare(a)["state"] == "anchor_unavailable" and not compare(a)["links"]

@@ -74,7 +74,7 @@ def test_no_raw_evidence_no_action(store, monkeypatch):
     assert trace["reason"] == "raw_evidence_incomplete" and not trace["complete"]
 
 
-def test_independent_replay_and_target_binding(store, monkeypatch):
+def test_independent_replay_and_target_binding(store, monkeypatch, versioned_evidence):
     event = guardduty_instance()
     cid = _start(store, event)
     monkeypatch.setattr(enrich.response, "describe_instance", lambda _: {
@@ -111,3 +111,24 @@ def test_malformed_protection_tag_is_unknown():
     assert scope.protection({"protect": "unsure"}, "protect") is None
     assert scope.protection({"protect": "TRUE"}, "protect") is True
     assert scope.protection({"protect": "false"}, "protect") is False
+
+
+@pytest.mark.parametrize("fault,expected", [("wrong_key", "reference_mismatch"), ("no_version", "unversioned"),
+                                            ("wrong_version", "version_mismatch")])
+def test_replay_requires_pinned_opening(store, monkeypatch, versioned_evidence, fault, expected):
+    from siemsoar import aws
+
+    cid = _start(store, guardduty_instance())
+    record = decision_record(store.get_case(cid), store.list_audit(cid))
+    ref = record["origin"]["evidence"]
+    if fault == "wrong_key":
+        record["raw_ref"] = "raw/other"
+    elif fault == "no_version":
+        ref["version_id"] = "null"
+    else:
+        client = aws.client("s3")
+        get = client.get_object
+        monkeypatch.setattr(client, "get_object", lambda **kw: {**get(**kw), "VersionId": "unrelated"})
+    assert not verify_evidence(record, "siemsoar-evidence-test")
+    assert record["evidence_checks"]["opening_alert"] == expected
+    assert record["selection_replay"] == "unavailable"
