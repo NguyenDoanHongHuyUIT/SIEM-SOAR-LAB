@@ -16,6 +16,23 @@ locals {
 data "aws_caller_identity" "me" {}
 data "aws_region" "current" {}
 
+# AmazonSSMManagedInstanceCore allows parameter reads. Neither EC2 role needs to read project parameters.
+data "aws_iam_policy_document" "protect_parameters" {
+  statement {
+    sid       = "DenyProjectParameterReads"
+    effect    = "Deny"
+    actions   = ["ssm:GetParameter", "ssm:GetParameters", "ssm:GetParameterHistory"]
+    resources = ["arn:aws:ssm:*:${local.account_id}:parameter/${var.name_prefix}/*"]
+  }
+  # Recursive parent-path reads must be blocked at the parent path too.
+  statement {
+    sid       = "DenyRecursiveParameterReads"
+    effect    = "Deny"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["*"]
+  }
+}
+
 # ---- Wazuh manager
 resource "aws_iam_role" "manager" {
   name               = "${var.name_prefix}-lab-manager"
@@ -28,6 +45,7 @@ resource "aws_iam_role_policy_attachment" "manager_ssm" {
 }
 
 data "aws_iam_policy_document" "manager" {
+  source_policy_documents = [data.aws_iam_policy_document.protect_parameters.json]
   statement {
     sid       = "PushActiveAlertsToEventBridge"
     actions   = ["events:PutEvents"]
@@ -51,7 +69,7 @@ data "aws_iam_policy_document" "manager" {
   statement {
     sid       = "StoreWazuhAdminPassword"
     actions   = ["ssm:PutParameter"]
-    resources = ["arn:aws:ssm:${local.region}:${local.account_id}:parameter/${var.name_prefix}/wazuh/*"]
+    resources = ["arn:aws:ssm:${local.region}:${local.account_id}:parameter/${var.name_prefix}/wazuh/admin_password"]
   }
 }
 
@@ -78,6 +96,7 @@ resource "aws_iam_role_policy_attachment" "host_ssm" {
 }
 
 data "aws_iam_policy_document" "host" {
+  source_policy_documents = [data.aws_iam_policy_document.protect_parameters.json]
   statement {
     actions   = ["s3:GetObject"]
     resources = ["${var.rules_bucket_arn}/*"]

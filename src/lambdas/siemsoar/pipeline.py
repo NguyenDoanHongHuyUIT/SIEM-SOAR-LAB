@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import random
+import time
 from collections.abc import Callable
 
 from botocore.exceptions import ClientError
@@ -46,45 +48,17 @@ def _start(case_id: str) -> str:
 
 def ingest(alert: dict, store: CaseStore | None = None,
            start: Callable[[str], str] | None = None) -> dict:
-    """Returns {"case_id", "action": created|deduplicated|duplicate_delivery}.
-
-    EventBridge delivers at least once, so the alert id is recorded first. If anything below fails the record is
-    removed again, otherwise the retry EventBridge schedules would be dropped as a "duplicate" and the alert lost.
-    """
+    """Persist each delivery once, then dispatch the workflow for a newly opened case."""
     store = store or CaseStore()
+    start = start or _start
     delivery = f"{alert['source']}:{alert.get('delivery_id') or alert['source_id']}"
-    if not store.first_delivery(delivery):
-        return {"action": "duplicate_delivery", "source_id": alert["source_id"]}
-    try:
-        return _open_or_merge(alert, store, start or _start)
-    except BaseException:
-        store.forget_delivery(delivery)
-        raise
-
-
-def _open_or_merge(alert: dict, store: CaseStore, start: Callable[[str], str]) -> dict:
+    duplicate = {"action": "duplicate_delivery", "source_id": alert["source_id"]}
+    if store.delivery_seen(delivery):
+        return duplicate
     cfg, case_id = settings(), new_case_id()
-    for _ in range(2):  # second pass only if the dedup target is already closed
-        existing = store.acquire_dedup(alert["dedup_key"], case_id, cfg.dedup_window)
-        if existing is None:
-            break
-        try:
-            current = store.get_case(existing)
-            # A pre-upgrade sample lock may still use the ordinary finding key.
-            closed = is_terminal(current["status"]) or bool(current.get("sample")) != bool(alert.get("sample"))
-        except CaseNotFound:  # lock left behind by an ingest that crashed before create_case
-            closed = True
-        if closed:
-            store.release_dedup(alert["dedup_key"], existing)
-            continue
-        store.bump_alert(existing, alert["event_time"], alert["source_id"], origin=origin_of(alert, store_raw(alert)))
-        return {"case_id": existing, "action": "deduplicated"}
-    else:  # pragma: no cover - contention on a closed case twice in a row
-        raise RuntimeError("could not acquire dedup lock")
-
     resource = alert["resource"]
     evidence = store_raw(alert)
-    store.create_case({
+    case = {
         "case_id": case_id, "status": Status.NEW.value, "source": alert["source"],
         "source_id": alert["source_id"], "rule_id": alert["rule_id"], "title": alert["title"],
         "description": alert["description"], "severity": alert["severity"], "severity_id": alert["severity_id"],
@@ -95,12 +69,36 @@ def _open_or_merge(alert: dict, store: CaseStore, start: Callable[[str], str]) -
         "sample": alert.get("sample", False), "run_id": alert.get("run_id"),
         "extra": alert.get("extra"), "raw_ref": evidence["key"] if evidence else None,
         "origin": origin_of(alert, evidence),
-    })
+    }
+    for attempt in range(5):
+        if attempt:
+            # Spread contenders across the next retry, bounded well below the ingest timeout.
+            time.sleep(random.uniform(0, 0.02 * 2 ** (attempt - 1)))
+            if store.delivery_seen(delivery):
+                return duplicate
+        lock = store.active_lock(alert["dedup_key"])
+        current = None
+        if lock:
+            try:
+                current = store.get_case(lock["case_id"])
+            except CaseNotFound:
+                pass  # stale legacy lock
+            if (not current or is_terminal(current["status"])
+                    or bool(current.get("sample")) != bool(alert.get("sample"))):
+                store.release_dedup(alert["dedup_key"], lock["case_id"])
+                continue
+        if store.record_delivery(delivery, case, cfg.dedup_window, lock, current):
+            if current:
+                return {"case_id": current["case_id"], "action": "deduplicated"}
+            break
+    else:
+        raise RuntimeError("delivery contention: retry with fresh case state")
     try:
         execution_arn = start(case_id)
     except Exception as err:
         store.release_dedup(alert["dedup_key"], case_id)
         store.transition(case_id, Status.FAILED, detail={"reason": "start_execution_failed", "error": str(err)})
+        store.forget_delivery(delivery)
         raise
     store.update_case(case_id, execution_arn=execution_arn)
     log.info("case created", extra={"ctx": {"case_id": case_id, "source": alert["source"]}})

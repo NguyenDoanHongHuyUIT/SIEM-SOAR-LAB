@@ -143,3 +143,75 @@ def test_missing_evidence_never_counts_as_verified(store, sfn, capsys, monkeypat
     record = json.loads(capsys.readouterr().out)
     assert record["evidence_checks"]["opening_alert"] == "unavailable"
     assert "Low" in record["origin"]["basis"] and record["effective_plan"] == "none"
+
+
+@pytest.mark.parametrize("opening", [True, False])
+def test_failed_audit_rolls_back_entire_delivery(store, sfn, monkeypatch, opening):
+    if not opening:
+        original = ingest_handler.handler(ev.guardduty_instance(fid="base"))["case_id"]
+    client = store.table.meta.client
+    write = client.transact_write_items
+
+    def reject_audit(**kwargs):
+        kwargs["TransactItems"][-1]["Put"]["ConditionExpression"] = "attribute_exists(pk)"
+        return write(**kwargs)
+
+    alert = schema.normalize_event(ev.guardduty_instance(fid="retry-me"))
+    with monkeypatch.context() as patch:
+        patch.setattr(client, "transact_write_items", reject_audit)
+        with pytest.raises(RuntimeError, match="contention"):
+            pipeline.ingest(alert, store)
+    if opening:
+        assert not store.list_cases() and not store.active_lock(alert["dedup_key"])
+    else:
+        assert store.get_case(original)["alert_count"] == 1
+        assert len(store.list_audit(original)) == 1
+    assert pipeline.ingest(alert, store)["action"] == ("created" if opening else "deduplicated")
+    assert pipeline.ingest(alert, store)["action"] == "duplicate_delivery"
+    assert len(sfn.started) == 1
+
+
+@pytest.mark.parametrize("race", ["counter", "close", "same_delivery", "new_owner"])
+def test_stale_read_rereads_before_commit(store, sfn, monkeypatch, race):
+    base = None if race == "new_owner" else ingest_handler.handler(ev.guardduty_instance(fid="base"))["case_id"]
+    event = schema.normalize_event(ev.guardduty_instance(fid="incoming"))
+    commit = store.record_delivery
+
+    def interleave(*args):
+        monkeypatch.setattr(store, "record_delivery", commit)
+        if race == "close":
+            store.transition(base, Status.NOTIFIED)
+            store.transition(base, Status.DISMISSED)
+        elif race == "same_delivery":
+            pipeline.ingest(event, store)
+        else:
+            pipeline.ingest(schema.normalize_event(ev.guardduty_instance(fid="other")), store)
+        return commit(*args)
+
+    monkeypatch.setattr(store, "record_delivery", interleave)
+    result = pipeline.ingest(event, store)
+    if race == "close":
+        assert result["action"] == "created" and store.get_case(base)["alert_count"] == 1
+        assert len(sfn.started) == 2
+        return
+    assert result["action"] == ("duplicate_delivery" if race == "same_delivery" else "deduplicated")
+    assert len(sfn.started) == 1
+    case, = store.list_cases()
+    count = 3 if race == "counter" else 2
+    assert case["alert_count"] == count
+    assert sorted(a["detail"]["alert_count"] for a in store.list_audit(case["case_id"])
+                  if a["action"] == "alert_deduplicated") == list(range(2, count + 1))
+
+
+def test_repeated_delivery_batch_preserves_each_audit_once(store, sfn):
+    from evaluation.provenance import lineage
+
+    events = [ev.guardduty_instance(fid=f"fixture-{i}") for i in range(20)]
+    results = [ingest_handler.handler(event)["action"] for event in [*events, *reversed(events)]]
+    assert results.count("created") == 1 and results.count("duplicate_delivery") == 20
+    assert results.count("deduplicated") == 19 and len(sfn.started) == 1
+    case, = store.list_cases()
+    case["audit"] = store.list_audit(case["case_id"])
+    assert case["alert_count"] == len(events)
+    links = lineage(case)["links"]
+    assert len(links) == len({r["delivery_hash"] for r in links}) == len(events)
