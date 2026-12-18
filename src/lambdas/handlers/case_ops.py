@@ -151,7 +151,7 @@ def _finalize_status(status: Status, reason: str):
 
 
 OPS = {"expire": _expire, "fail_safe": _fail_safe,
-       "acknowledged": _finalize_status(Status.ACKNOWLEDGED, "no_response_plan_ack")}
+       "acknowledged": _finalize_status(Status.ACKNOWLEDGED, "acknowledged_without_response")}
 
 
 def handler(event, context=None):

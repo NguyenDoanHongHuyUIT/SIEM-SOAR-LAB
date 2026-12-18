@@ -1,0 +1,78 @@
+# Kiểm chứng quyết định ứng phó
+
+```mermaid
+flowchart LR
+    GD[GuardDuty] --> E[EventBridge]
+    S[Suricata] --> W[Wazuh] --> E
+    E --> L[Ingest] --> B[S3 + DynamoDB]
+    L --> SF[Step Functions]
+    SF --> P[Enrich + scope]
+    P --> H{Human review}
+    H -->|Acknowledge or dismiss| N[No change]
+    H -->|Eligible approval| C[Preflight] --> R[Response + verification]
+    A[Compiled ASL catalog] -. design only .-> D[Local Shuffle]
+    X[Windows Sysmon JSONL via Wazuh] -. offline .-> Y[Pinned Sigma replay]
+```
+
+## Kiểm tra hành động
+
+Nguồn Wazuh và Suricata đi qua cùng bộ kiểm tra. Ở chế độ thật, điều kiện xét duyệt nằm trong
+`wazuh.response.reviewable` của policy.toml, kiểm tra chéo với metadata khi chạy test. Hiện chỉ
+`wazuh:100110:ec2_isolate` có trong danh sách. Thẻ phiên bản do nguồn gửi là dấu vết, không chứng minh
+bản triển khai trên máy chủ. Khi thiếu phiên bản quy tắc, phiên bản S3, hoặc điều kiện không khớp,
+SOAR hạ đề xuất xuống chỉ xem xét. Việc tạo tài khoản có thể hợp lệ. Không đủ chứng cứ thì chọn
+Acknowledge without containment, không gán nhãn báo nhầm nếu chưa kết luận.
+
+Để duyệt cô lập, người trực xem hồ sơ tạo bởi `soarctl investigate`. Lệnh `soarctl decide` cần thêm
+`--investigation`, `--verify-bucket` và `--reason`. CLI kiểm tra lại dữ liệu nguồn, quyết định và nhật ký
+trước khi người trực xác nhận. Không ghi bí mật vào lý do. Phần preflight đối chiếu dấu vết duyệt trước
+hành động. Thay đổi dữ liệu yêu cầu rà soát lại. Chính sách này không thay đổi đường duyệt GuardDuty.
+Độ chính xác của đánh giá con người và độ tin cậy của máy chạy CLI vẫn cần được quản lý riêng.
+
+## Shuffle cục bộ
+
+Chạy từ thư mục gốc với Docker Compose, Python và requests.
+
+```powershell
+python lab/shuffle/lab.py up
+python lab/shuffle/sync.py --initialize
+python lab/shuffle/sync.py
+python lab/shuffle/lab.py ps
+```
+
+Chỉ dùng --initialize lần đầu khi chưa có tài khoản. Chờ backend hoàn tất khởi tạo trước khi đăng ký.
+Mở http://127.0.0.1:13001 bằng analyst@dacn.invalid. Mật khẩu ngẫu nhiên DACN_SHUFFLE_PASSWORD ở
+`%LOCALAPPDATA%\dacn-shadow\shuffle.env` trên Windows. Không chia sẻ tệp. Dừng bằng
+`python lab/shuffle/lab.py stop`. Giữ cả volume và tệp cấu hình riêng khi cần chạy lại.
+
+Bản nháp chỉ chứa các đường xử lý trong playbooks.json dưới dạng chú thích và biến. Script so sánh
+kết quả đọc lại với bản nguồn và từ chối bản công khai hoặc có action, trigger, branch. Không có
+Orborus, Docker socket, quyền AWS hoặc dữ liệu cảnh báo. Backend và OpenSearch chỉ nối mạng nội bộ.
+Chưa so sánh thời gian chạy, xử lý lỗi hoặc khả năng khôi phục. Step Functions vẫn điều phối duy nhất.
+
+## Windows và Sigma
+
+Cấu hình mẫu `windows/sysmon-agent.xml` cho Wazuh Agent trên Windows đã cài Sysmon. Đầu vào là JSONL
+Wazuh có data.win.system và data.win.eventdata. Giữ log riêng trong reports. Dùng archives khi đo độ
+bao phủ nguồn vì alerts có thể đã lọc mất sự kiện. Chưa cài agent hoặc bật thu thập lên máy cá nhân.
+
+```powershell
+python -m evaluation.sysmon_shadow --fetch --rule reports/sigma-user-add.yml
+python -m evaluation.sysmon_shadow --rule reports/sigma-user-add.yml --events reports/windows.jsonl --out reports/windows-review.json
+```
+
+Bộ đọc chỉ hỗ trợ [một quy tắc SigmaHQ](https://github.com/SigmaHQ/sigma/blob/9860d0e7c7dff5cb1bc465b3fb4f0c9a781a1072/rules/windows/process_creation/proc_creation_win_net_user_add.yml)
+đã ghim SHA-256. Kiểm tra chuỗi trong dữ liệu tiến trình không xác nhận tài khoản được tạo thành công.
+Báo cáo chỉ giữ mã băm dòng và trạng thái so khớp. Không gửi lên AWS, không tính vào kết quả phát hiện.
+
+## Kế hoạch thực nghiệm
+
+`experiment.json` khóa trước hai kịch bản và ba lần lặp mỗi kịch bản. Dùng SHA-256
+`7e54d05615debd915889a51a31a8961a2fc6755298de8d038ad57719f11375ae`.
+Đối chiếu 100110 trong danh sách siem_alerts của cả hai nhóm. Thiếu bản ghi quan sát thì loại khỏi
+mẫu. Phân biệt tín hiệu SIEM với việc mở vụ việc và đề xuất hành động. Ba lượt mỗi nhóm chỉ phục vụ
+khảo sát, không đại diện môi trường doanh nghiệp. Không dùng lịch sử trước thời điểm khóa kế hoạch.
+
+```powershell
+python -m evaluation.experiment --out reports/assessment.json assess --plan lab/experiment.json --sha256 7e54d05615debd915889a51a31a8961a2fc6755298de8d038ad57719f11375ae --bucket $env:EVIDENCE_BUCKET
+```

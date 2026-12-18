@@ -11,7 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import playbooks
+from . import playbooks, review
 from .explanation import decision_context
 from .schema import severity_summary
 
@@ -90,6 +90,11 @@ def card_blocks(case: dict, gate: str) -> list[dict]:
         if case.get("response_plan", {}).get("type", "none") == "none":
             actions = [_button("Acknowledge", f"{cid}|approval|acknowledge", "decide_acknowledge", "primary"),
                        _button("False positive", f"{cid}|approval|dismiss", "decide_dismiss")]
+        elif review.required(case):
+            blocks.append({"type": "section", "text": {"type": "plain_text", "text":
+                           "Rule request only. Containment requires CLI evidence verification and an analyst reason."}})
+            actions = [_button("Acknowledge without containment", f"{cid}|approval|acknowledge", "decide_acknowledge"),
+                       _button("Dismiss (false positive)", f"{cid}|approval|dismiss", "decide_dismiss")]
         else:
             # the Medium level: approving states what the analyst could not establish (AWS's recommendation)
             said = f" ({case['approve_statement']})" if case.get("approve_statement") else ""

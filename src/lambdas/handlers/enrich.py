@@ -4,7 +4,7 @@ samples) or lies outside the containment scope (protected, not zone=workload, IA
 from __future__ import annotations
 
 from botocore.exceptions import ClientError
-from siemsoar import aws, playbooks, response, scope
+from siemsoar import aws, playbooks, response, review, scope
 from siemsoar.config import settings
 from siemsoar.explanation import policy_digest
 from siemsoar.policy import policy
@@ -147,6 +147,10 @@ def handler(event, context=None):
     decision["policy_sha256"] = policy_digest()
     decision["opening_sha256"] = ref.get("sha256")
     decision["target_sha256"] = scope.target_hash(plan)
+    if (not block and not dry_run_of(event) and review.required({**case, "dry_run": False})
+            and decision["effective"] != PLAN_NONE
+            and not review.eligible({**case, "response_plan": plan})):
+        block = "rule_review_unavailable"
     if block and not case.get("sample") and (plan["type"] != PLAN_NONE or plan.get("requested")):
         decision.update(effective=PLAN_NONE, complete=False, reason=block)
     if decision["effective"] != PLAN_NONE:
@@ -154,7 +158,8 @@ def handler(event, context=None):
     decision["resolved_via"] = plan.get("resolved_via")
     facts = scope.derive(plan, observations)
     exists = facts.get("instance_exists", facts.get("user_exists"))
-    notes = {"provider_sample": "Review only (sample finding)", "instance_exists": "target instance not found",
+    notes = {"rule_review_unavailable": "Unverified rule, lifecycle or versioned evidence. Review only.",
+             "provider_sample": "Review only (sample finding)", "instance_exists": "target instance not found",
              "protected": f"target carries {settings().protected_tag}=true: notify only",
              "workload": f"instance is not in zone={policy()['scope']['workload_zone']} (tag {settings().zone_tag}): notify only",
              "allowed_prefix": f"IAM user {plan.get('params', {}).get('user_name')} is outside the containment scope",

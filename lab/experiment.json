@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "frozen_at": "2026-12-18T07:30:42.508467+00:00",
+  "hypothesis": "Rule 100110 should alert for the planned account creation and stay silent for the service-account control.",
+  "gap_seconds": 120,
+  "gap_rationale": "Exploratory design only. Compare observations over the default collection interval. No claim of statistical power.",
+  "repetitions": 3,
+  "workflow_sha256": "e40bd6cf35fc4b81ca76e56588b610b761da0dc92186e2da2aa7dee832193c6a",
+  "scenarios": {
+    "host-useradd": {
+      "kind": "atomic",
+      "malicious": true,
+      "expect": [
+        {
+          "source": "wazuh",
+          "rule_id": "100110",
+          "case": true,
+          "expected_plan": "ec2_isolate"
+        },
+        {
+          "source": "wazuh",
+          "rule_id": "100100",
+          "case": false
+        },
+        {
+          "source": "wazuh",
+          "rule_id": "100102",
+          "case": false
+        }
+      ],
+      "techniques": [
+        "T1136.001"
+      ],
+      "target_role": "sensor",
+      "settle_seconds": 120,
+      "scenario_sha256": "472c05122a68bb76f89860a37848240cf3668ca363ebbfc68f8b373a8eeae026"
+    },
+    "host-benign-service-account": {
+      "kind": "ssm_shell",
+      "malicious": false,
+      "expect": [
+        {
+          "source": "wazuh",
+          "rule_id": "100112",
+          "case": false
+        },
+        {
+          "source": "wazuh",
+          "rule_id": "100100",
+          "case": false,
+          "false_positive": true
+        },
+        {
+          "source": "wazuh",
+          "rule_id": "100102",
+          "case": false,
+          "false_positive": true
+        }
+      ],
+      "techniques": [],
+      "target_role": "sensor",
+      "settle_seconds": 120,
+      "scenario_sha256": "c51d8334808d4b14370bd802f03b961afefdc3ba0ee042399a3c08b0210d638b"
+    }
+  }
+}

@@ -6,7 +6,7 @@ import json
 
 from botocore.exceptions import ClientError
 
-from . import aws, playbooks
+from . import aws, playbooks, review
 from .states import Status
 from .store import CaseStore, InvalidTransition, TokenError
 from .util import iso
@@ -55,16 +55,21 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
             if decision == "approve_and_stop":
                 raise DecisionRejected("approve_and_stop is only for an instance isolation; use approve")
             raise DecisionRejected("unsupported playbook approval")
+        if decision in APPROVING and review.required(case):
+            if channel != "cli" or not review.valid(case, reference, reason):
+                raise DecisionRejected("requires an eligible rule, verified investigation and analyst reason via CLI")
         if decision in APPROVING and case.get("decision_trace"):
             selected = playbooks.binding(case["response_plan"])
             if not selected or selected != case["decision_trace"].get("playbook"):
                 raise DecisionRejected("playbook changed or missing, review the case again")
-        if decision == "acknowledge" and plan != "none":
+        if decision == "acknowledge" and plan != "none" and not review.required(case):
             raise DecisionRejected("this case has a response plan; use approve or dismiss")
         target = APPROVAL_DECISIONS[decision]
         # the reason is written with the status (one conditional write), before the workflow can notify the dismissal
         attrs = {"fp_reason": reason} if reason and decision == "dismiss" else {}
         if decision in APPROVING:
+            if review.required(case):
+                attrs["approval_rationale"] = reason
             attrs["approval_decision"] = decision  # written with the status: which of the approve variants was taken
         if reference:
             attrs["approval_investigation"] = reference
@@ -78,6 +83,8 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
             previous = store.get_case(case_id)
             if reference and previous.get("alert_count") != case.get("alert_count"):
                 raise DecisionRejected("new alert during review, refresh the investigation") from err
+            if decision in APPROVING and review.required(case) and previous.get("approval_rationale") != reason:
+                raise DecisionRejected("approval rationale changed during retry") from err
             if (err.current != target or previous.get("approval_investigation") != reference
                     or (decision in APPROVING and previous.get("approval_decision", "approve") != decision)):
                 raise DecisionRejected(f"already handled (status {err.current})") from err
