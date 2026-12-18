@@ -14,14 +14,14 @@ offline against the botocore model of the API (shape of every parameter), so typ
 
 import json
 import os
-from pathlib import Path
 
 import boto3
 import pytest
 from botocore.session import get_session
 from botocore.validate import validate_parameters
 
-ASL_PATH = Path(__file__).resolve().parents[2] / "statemachine" / "case_workflow.asl.json"
+from tools.gen_asl import OUT as ASL_PATH
+
 REGION = os.environ.get("AWS_REGION", "ap-southeast-1")
 
 STOPPED = {"StoppingInstances": [{"InstanceId": "i-0abc", "CurrentState": {"Code": 64, "Name": "stopping"},

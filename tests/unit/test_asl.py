@@ -4,7 +4,7 @@ from pathlib import Path
 
 from tools import gen_asl
 
-ASL = json.loads((Path(__file__).resolve().parents[2] / "statemachine" / "case_workflow.asl.json").read_text())
+ASL = json.loads(gen_asl.OUT.read_text())
 STATES = ASL["States"]
 
 

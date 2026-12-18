@@ -60,7 +60,7 @@ jobs:
           python -m tools.rulesctl lifecycle --base "origin/${{ github.base_ref }}" $REVERT
       - name: Build release (also proves the generated Wazuh/Suricata files parse)
         run: python -m tools.rulesctl build --out dist --sha "${GITHUB_SHA}"
-      # Same engine line as the lab sensor (ppa:oisf/suricata-7.0, see suricata/bootstrap_sensor.sh): the official
+      # Same engine line as the lab sensor (ppa:oisf/suricata-7.0, see infra/hosts/suricata/bootstrap_sensor.sh): the official
       # OISF-maintained container, so the runner's apt state and file permissions do not matter
       - name: "suricata -T and pcap replay (every metadata test - true positives, near-misses, benign traffic)"
         run: python -m tools.suricata_pcap_test --rules "dist/${GITHUB_SHA}/suricata/siemsoar.rules" --docker-image jasonish/suricata:7.0
@@ -153,9 +153,7 @@ jobs:
       - name: shellcheck bootstrap and deploy scripts
         run: |
           sudo apt-get install -y shellcheck
-          shellcheck -S warning wazuh/bootstrap_manager.sh suricata/bootstrap_sensor.sh scripts/deploy_rules.sh \
-            agent/install_wazuh_agent.sh agent/bootstrap_target.sh \
-            wazuh/integrations/custom-eventbridge
+          shellcheck -S warning infra/hosts/*/*.sh infra/hosts/wazuh/integrations/custom-eventbridge
 
   secret-scan:
     name: secret scan (gitleaks on the checked-out tree)

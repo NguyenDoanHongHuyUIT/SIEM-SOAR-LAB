@@ -17,8 +17,9 @@ from pathlib import Path
 from tools.playbooks import assemble
 from tools.playbooks.states import VERIFY_RETRY, info, task, wait_for_decision
 
-OUT = Path(__file__).resolve().parent.parent / "statemachine" / "case_workflow.asl.json"
-CATALOG = OUT.parent.parent / "src/lambdas/siemsoar/playbooks.json"
+SRC = Path(__file__).resolve().parents[1] / "src"
+OUT = SRC / "workflow/case_workflow.asl.json"
+CATALOG = SRC / "lambdas/siemsoar/playbooks.json"
 
 
 def compile_workflow():

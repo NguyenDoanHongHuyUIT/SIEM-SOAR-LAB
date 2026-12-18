@@ -1067,7 +1067,7 @@ def test_the_upstream_cleanup_runs_for_scenarios_that_declare_none(monkeypatch):
 
 
 def test_atomic_source_requires_a_commit_and_caches_by_commit(tmp_path, monkeypatch):
-    from scripts import run_atomic
+    from infra.hosts.scripts import run_atomic
 
     sha = "a" * 40
     calls = []
@@ -1324,13 +1324,13 @@ ART_TEST = {"name": "SSH Credential Stuffing From Linux", "supported_platforms":
 
 @pytest.mark.skipif(not hasattr(__import__("os"), "killpg"), reason="process groups: Linux lab hosts / CI only")
 def test_run_atomic_kills_a_test_that_outlives_its_timeout():
-    from scripts import run_atomic
+    from infra.hosts.scripts import run_atomic
     out = run_atomic._shell("bash", "echo started; sleep 30 & sleep 30", 1)
     assert out.timed_out and out.returncode is None and "started" in out.stdout
 
 
 def test_run_atomic_renders_inputs_and_the_atomics_path(tmp_path):
-    from scripts import run_atomic
+    from infra.hosts.scripts import run_atomic
     text = run_atomic.render(ART_TEST["executor"]["command"], ART_TEST, {"target_host": "10.0.1.5"}, tmp_path)
     assert f'cp "{tmp_path}/T1110.004/src/credstuffuserpass.txt" /tmp/' in text and text.endswith("ssh 10.0.1.5")
     with pytest.raises(ValueError, match="not input arguments"):
@@ -1341,7 +1341,7 @@ def test_run_atomic_renders_inputs_and_the_atomics_path(tmp_path):
 def test_run_atomic_fetches_src_files_and_stops_on_a_missing_prerequisite(tmp_path, monkeypatch, capsys):
     import yaml as _yaml
 
-    from scripts import run_atomic
+    from infra.hosts.scripts import run_atomic
     sha = "b" * 40
     root = tmp_path / sha / "atomics" / "T1110.004"
     root.mkdir(parents=True)

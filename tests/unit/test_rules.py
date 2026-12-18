@@ -9,6 +9,7 @@ import yaml
 from tools import rulesctl
 
 ROOT = Path(__file__).resolve().parents[2]
+HOSTS = ROOT / "infra/hosts"
 
 
 def test_repository_rules_lint_clean():
@@ -69,10 +70,10 @@ def test_a_new_higher_level_official_child_of_the_suricata_rule_fails_lint(scrat
 
 def test_level_3_mapping_rules_reach_the_integration():
     """A level 3 alert is logged (log_alert_level default 3, not overridden) and the integration selects by group only."""
-    additions = (ROOT / "wazuh" / "ossec_manager_additions.xml").read_text()
+    additions = (HOSTS / "wazuh" / "ossec_manager_additions.xml").read_text()
     assert "<level>" not in additions and "log_alert_level" not in additions
     assert "siemsoar_active,siemsoar_enforce" in additions
-    assert "log_alert_level" not in (ROOT / "wazuh" / "bootstrap_manager.sh").read_text()
+    assert "log_alert_level" not in (HOSTS / "wazuh" / "bootstrap_manager.sh").read_text()
 
 
 def test_lint_requires_metadata_for_every_rule(scratch):
@@ -393,7 +394,7 @@ def test_fim_watches_directories_not_files():
     """A real-time watch on a file dies when useradd/usermod/visudo replace it by rename: on the lab and on
     wazuh-manager 4.14.8 only the first of three changes alerted. Every real-time entry must be a directory."""
     import re
-    xml = (ROOT / "agent/ossec_agent_additions.xml").read_text()
+    xml = (HOSTS / "agent/ossec_agent_additions.xml").read_text()
     # Wazuh's OS_XML parser rejects a line break inside a tag ("Error reading XML file etc/ossec.conf"): one line each
     assert not re.search(r"<[^>]*\n[^>]*>", re.sub(r"<!--.*?-->", "", xml, flags=re.S)), "line break inside a tag"
     for attrs, paths in re.findall(r"<directories([^>]*)>([^<]+)</directories>", xml):
@@ -406,7 +407,7 @@ def test_audit_rules_follow_the_wazuh_documented_forms():
     """Only the rule shapes and keys of the Wazuh system-calls-monitoring documentation: execve by euid 0 (rule 80792)
     and file watches with the audit-wazuh-{r,w,a,x} keys of the manager's audit-keys CDB list."""
     import re
-    lines = [ln.strip() for ln in (ROOT / "agent/siemsoar.rules").read_text().splitlines() if ln.strip() and not ln.startswith("#")]
+    lines = [ln.strip() for ln in (HOSTS / "agent/siemsoar.rules").read_text().splitlines() if ln.strip() and not ln.startswith("#")]
     keys = {"audit-wazuh-c", "audit-wazuh-r", "audit-wazuh-w", "audit-wazuh-a", "audit-wazuh-x"}
     for ln in lines:
         assert (re.fullmatch(r"-a always,exit -F euid=0 -F arch=b(64|32) -S execve -k audit-wazuh-c", ln)
@@ -414,7 +415,7 @@ def test_audit_rules_follow_the_wazuh_documented_forms():
         assert ln.split("-k ")[1] in keys
     assert {"-a always,exit -F euid=0 -F arch=b64 -S execve -k audit-wazuh-c",
             "-a always,exit -F euid=0 -F arch=b32 -S execve -k audit-wazuh-c"} <= set(lines)
-    xml = (ROOT / "agent/ossec_agent_additions.xml").read_text()
+    xml = (HOSTS / "agent/ossec_agent_additions.xml").read_text()
     assert "<log_format>audit</log_format>" in xml and "<location>/var/log/audit/audit.log</location>" in xml
 
 
@@ -422,14 +423,14 @@ def test_agent_install_keeps_kernel_auditing_on_and_fails_when_who_data_does_not
     """Lab 2026-10-20: unattended-upgrade upgraded systemd, journald restarted with Ubuntu's Audit=no and turned kernel
     auditing off on both targets (audit_enabled=0 by systemd-journald, 07:11:19); the next refresh reported Success
     while syscheckd had switched who-data to real-time (6913)."""
-    sh = (ROOT / "agent/install_wazuh_agent.sh").read_text()
+    sh = (HOSTS / "agent/install_wazuh_agent.sh").read_text()
     assert "printf '[Journal]\\nAudit=yes\\n' > /etc/systemd/journald.conf.d/60-siemsoar-audit.conf" in sh
     assert sh.index("Audit=yes") < sh.index("apt-get install -y auditd")      # before auditd, which enables auditing
     assert 'APT::Periodic::Unattended-Upgrade "0";' in sh and "disable --now apt-daily-upgrade.timer" in sh
     assert "logcollector.queue_size=16384" in sh
     tail = sh[sh.index("systemctl restart wazuh-agent"):]
     assert "grep -q '^enabled 1'" in tail and 'grep -q "(6019)"' in tail and tail.count("exit 1") == 2
-    mgr = (ROOT / "wazuh/bootstrap_manager.sh").read_text()
+    mgr = (HOSTS / "wazuh/bootstrap_manager.sh").read_text()
     assert 'APT::Periodic::Unattended-Upgrade "0";' in mgr
 
 
@@ -438,7 +439,7 @@ def test_eve_input_drops_suricata_stats_events_only():
     minute. The agent drops them (<ignore>, documented localfile option); alerts and protocol events still go through.
     Line prefixes as written by Suricata 7.0.17 on the lab sensor."""
     import re
-    xml = (ROOT / "suricata/ossec_eve_localfile.xml").read_text()
+    xml = (HOSTS / "suricata/ossec_eve_localfile.xml").read_text()
     assert not re.search(r"<[^>]*\n[^>]*>", re.sub(r"<!--.*?-->", "", xml, flags=re.S)), "line break inside a tag"
     ignores = re.findall(r'<ignore type="PCRE2">([^<]+)</ignore>', xml)
     assert len(ignores) == 1
@@ -474,7 +475,7 @@ def test_real_suricata_accepts_rules_and_every_pcap_test_passes(tmp_path):
 # ------------------------------------------------------------------ wazuh custom integration
 def _load_integration():
     import importlib.util
-    spec = importlib.util.spec_from_file_location("custom_eventbridge", ROOT / "wazuh/integrations/custom-eventbridge.py")
+    spec = importlib.util.spec_from_file_location("custom_eventbridge", HOSTS / "wazuh/integrations/custom-eventbridge.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod

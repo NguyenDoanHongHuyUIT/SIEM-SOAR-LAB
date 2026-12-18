@@ -13,7 +13,7 @@ markers = ["real_aws: runs against the real AWS API with the caller's credential
 [tool.ruff]
 line-length = 130
 target-version = "py312"
-extend-exclude = ["infra"]
+extend-exclude = ["infra/**/.terraform", "infra/**/.build"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S"]

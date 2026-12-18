@@ -87,7 +87,7 @@ resource "aws_sfn_state_machine" "case" {
   role_arn = aws_iam_role.sfn.arn
   type     = "STANDARD"
 
-  definition = templatefile("${path.module}/../../../statemachine/case_workflow.asl.json", {
+  definition = templatefile("${path.module}/../../../src/workflow/case_workflow.asl.json", {
     fn_enrich     = aws_lambda_function.fn["enrich"].arn
     fn_notify     = aws_lambda_function.fn["notify"].arn
     fn_preflight  = aws_lambda_function.fn["preflight"].arn
