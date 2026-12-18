@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 from siemsoar import aws
 
-from evaluation.correlation import evidence_reader
+from evaluation.evidence.correlation import evidence_reader
 from evaluation.validation import validate
 from tests.unit.test_correlation import BUCKET, _events, _ingest
 

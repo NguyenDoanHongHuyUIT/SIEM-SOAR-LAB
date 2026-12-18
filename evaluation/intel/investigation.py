@@ -6,10 +6,10 @@ from datetime import UTC, datetime
 from siemsoar import playbooks
 from siemsoar.entities import fingerprint
 
-from evaluation import intel_cache, intelligence
-from evaluation.case_context import asset
-from evaluation.case_context import timeline as incident_timeline
-from evaluation.correlation import correlate
+from evaluation.evidence.case_context import asset
+from evaluation.evidence.case_context import timeline as incident_timeline
+from evaluation.evidence.correlation import correlate
+from evaluation.intel import intel_cache, intelligence
 
 
 def investigate(candidates, focus, *, verify=None, include=(), reason=None, address=None, providers=(), days=None,

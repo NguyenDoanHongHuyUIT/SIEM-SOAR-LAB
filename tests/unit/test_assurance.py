@@ -10,7 +10,7 @@ from siemsoar.explanation import origin_of
 from siemsoar.schema import PLAN_IAM, normalize_event
 
 from evaluation.assurance import detector, report, review_dlq
-from evaluation.telemetry import delivery_health, read_metrics
+from evaluation.monitoring.telemetry import delivery_health, read_metrics
 from tests.fixtures.events import SURICATA, WAZUH_FIM, clone, guardduty_instance
 from tools import rulesctl
 

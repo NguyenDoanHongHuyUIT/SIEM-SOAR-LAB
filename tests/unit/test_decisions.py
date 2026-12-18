@@ -134,7 +134,7 @@ def test_retry_resumes_a_case_approved_before_the_decision_was_recorded(store, s
 
 @pytest.mark.parametrize("concurrent_alert", [False, True])
 def test_reviewed_decision(store, sfn, tmp_path, monkeypatch, concurrent_alert):
-    from evaluation.investigation import investigate, review_reference
+    from evaluation.intel.investigation import investigate, review_reference
 
     cid = _notified_case(store)
     case = store.get_case(cid)

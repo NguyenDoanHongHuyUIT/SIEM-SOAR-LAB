@@ -5,7 +5,7 @@ from unittest.mock import Mock
 import pytest
 from botocore.exceptions import ClientError
 
-from evaluation.workflows import reconcile
+from evaluation.monitoring.workflows import reconcile
 
 MACHINE = "arn:aws:states:us-east-1:123456789012:stateMachine:test-case-workflow"
 CID = "C-20261218T112233-aabbcc"

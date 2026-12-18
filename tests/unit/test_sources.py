@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from evaluation import sources as src
+from evaluation.monitoring import sources as src
 
 
 def t(hour, minute=0):

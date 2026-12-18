@@ -172,11 +172,3 @@ def finding_reference() -> dict:
 @cache
 def finding_techniques() -> dict[str, list[str]]:
     return finding_reference()["finding_types"]
-
-
-def reload_for_tests(text: str | None = None) -> dict:
-    """Drop the cache; with `text`, validate that document instead (returns it, does not replace the cache)."""
-    policy.cache_clear()
-    finding_reference.cache_clear()
-    finding_techniques.cache_clear()
-    return validate(tomllib.loads(text)) if text is not None else policy()

@@ -7,7 +7,7 @@ import pytest
 from siemsoar import aws, pipeline
 from siemsoar.schema import normalize_event
 
-from evaluation import intelligence as ti
+from evaluation.intel import intelligence as ti
 from tests.fixtures.events import WAZUH_FIM, guardduty_instance
 from tools import soarctl
 

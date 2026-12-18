@@ -2,22 +2,20 @@
 import argparse
 import hashlib
 import json
-import os
 import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from evaluation import evaluate as ev
-
-# isort: split
 from siemsoar import playbooks, scope
 from siemsoar.explanation import policy_digest
 
-from evaluation.case_context import asset, feedback, timeline
-from evaluation.correlation import evidence_reader
-from evaluation.provenance import lineage, read_history
-from evaluation.source_check import reader
+from evaluation import ROOT
+from evaluation.evidence.case_context import asset, feedback, timeline
+from evaluation.evidence.correlation import evidence_reader
+from evaluation.evidence.provenance import lineage, live_history
+from evaluation.evidence.source_check import reader
+from evaluation.metrics.trials import canary_ids
 from evaluation.validation import validate
 from simulation.catalog import EVIDENCE_KINDS, GD_MAPPING, load_scenarios
 from tools import rulesctl
@@ -144,7 +142,7 @@ def coverage(meta, reference, scenarios, runs, validation, cases, receipts):
 
 def native_coverage(reference, runs, trials, cases, receipts):
     mapping = json.loads(GD_MAPPING.read_bytes())
-    active = json.loads((ev.ROOT / "rules/reference/guardduty-finding-types.json").read_bytes())["active"]
+    active = json.loads((ROOT / "rules/reference/guardduty-finding-types.json").read_bytes())["active"]
     eligible = {r["case_id"] for r in receipts["rows"] if r["opening"] and r["state"] == "verified"}
     origins = {c["case_id"]: c for c in cases}
     scenarios = load_scenarios()
@@ -176,9 +174,9 @@ def native_coverage(reference, runs, trials, cases, receipts):
 
 def build(cases, runs, client=None, bucket=None):
     meta = rulesctl.load_metadata()
-    reference = (ev.ROOT / "rules/reference/attack-enterprise-20.0.json").read_bytes()
+    reference = (ROOT / "rules/reference/attack-enterprise-20.0.json").read_bytes()
     receipts = integrity(cases, client, bucket)
-    trials = validate(cases, runs, {str(r["rule_id"]) for r in meta.values() if r.get("canary")})
+    trials = validate(cases, runs, canary_ids(meta))
     decisions = []
     for case in cases:
         preview = playbooks.preview(case)
@@ -192,21 +190,18 @@ def build(cases, runs, client=None, bucket=None):
             "assets": [asset(c) for c in cases], "timeline": timeline(cases), "feedback": feedback(cases)}
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--live", action="store_true", help="read case history from DynamoDB")
     ap.add_argument("--verify-bucket", help="also read S3 object versions")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.verify_bucket and not args.live:
         ap.error("--verify-bucket requires --live")
     cases, runs, client = [], [], None
     if args.live:
         from siemsoar import aws
-        from siemsoar.store import CaseStore
-        os.environ.setdefault("NAME_PREFIX", "siemsoar")
-        os.environ.setdefault("CASES_TABLE", "siemsoar-cases")
-        cases, runs = read_history(CaseStore().table)
+        cases, runs = live_history("siemsoar")
         if args.verify_bucket:
             client = aws.client("s3")
     report = build(cases, runs, client, args.verify_bucket)

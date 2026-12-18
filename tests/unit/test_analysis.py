@@ -9,8 +9,9 @@ from handlers import enrich
 from siemsoar import aws, scope
 from siemsoar.explanation import policy_digest
 
-from evaluation import analysis, intel_cache, intelligence
-from evaluation.correlation import correlate, evidence_reader
+from evaluation import analysis
+from evaluation.evidence.correlation import correlate, evidence_reader
+from evaluation.intel import intel_cache, intelligence
 from tests.unit.test_correlation import BUCKET, _events, _ingest
 
 
@@ -58,7 +59,7 @@ def test_rule_releases(monkeypatch):
     run = {"run_id": "x", "rules_release": sha, "started_at": stamp, "ended_at": stamp,
            "malicious": True, "settle_seconds": 120, "expect": [{"rule_id": 1, "source": "wazuh"}],
            "siem_alerts": [{"rule_id": "1", "timestamp": stamp}]}
-    monkeypatch.setattr(analysis.ev, "release_metadata", lambda _: {"wazuh-1.yml"})
+    monkeypatch.setattr(analysis.releases, "release_metadata", lambda _: {"wazuh-1.yml"})
 
     def rows():
         return analysis.rule_evidence([run], [run], meta)["rules"]["wazuh-1"]["releases"]

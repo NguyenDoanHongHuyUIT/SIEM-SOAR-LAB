@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 from siemsoar import aws
 
-from evaluation.case_context import asset, feedback, timeline
+from evaluation.evidence.case_context import asset, feedback, timeline
 from evaluation.experiment import assess, catalog, freeze
 from evaluation.readiness import coverage, integrity
 from tests.unit.test_correlation import BUCKET, _events, _ingest
@@ -102,8 +102,9 @@ def test_local_batch_reports_actual_discrepancies(monkeypatch):
 def test_native_catalog_has_no_inferred_hits():
     import json
 
-    from evaluation.readiness import ev, native_coverage
-    reference = json.loads((ev.ROOT / "rules/reference/attack-enterprise-20.0.json").read_bytes())
+    from evaluation import ROOT
+    from evaluation.readiness import native_coverage
+    reference = json.loads((ROOT / "rules/reference/attack-enterprise-20.0.json").read_bytes())
     result = native_coverage(reference, [], {"trials": []}, [], {"rows": []})
     assert result["counts"]["unknown"] and result["counts"]["exact"]
     assert not any(link["verified_hits"] for row in result["rows"] for link in row["links"])

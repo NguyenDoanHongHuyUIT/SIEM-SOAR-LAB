@@ -6,11 +6,10 @@ from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
-from evaluation import evaluate as ev
-
-# isort: split
 from siemsoar.playbooks import revision
 
+from evaluation.evidence.provenance import live_history
+from evaluation.metrics.trials import canary_ids
 from evaluation.validation import validate
 from simulation.catalog import load_scenarios
 from tools import rulesctl
@@ -88,7 +87,7 @@ def assess(plan, cases, runs, canaries, verify=None):
     return report
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out", type=Path, required=True)
     actions = ap.add_subparsers(dest="command", required=True)
@@ -103,7 +102,7 @@ def main():
     read.add_argument("--plan", type=Path, required=True)
     read.add_argument("--sha256", required=True)
     read.add_argument("--bucket")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     options = catalog()
     if args.command == "catalog":
         result = options
@@ -117,11 +116,10 @@ def main():
         if not plan.get("scenarios") or any(options.get(k) != v for k, v in plan["scenarios"].items()):
             ap.error("scenario definitions changed or missing")
         from siemsoar import aws
-        from siemsoar.store import CaseStore
 
-        from evaluation.correlation import evidence_reader
-        cases, runs = ev.read_history(CaseStore().table)
-        canaries = {str(m["rule_id"]) for m in rulesctl.load_metadata().values() if m.get("canary")}
+        from evaluation.evidence.correlation import evidence_reader
+        cases, runs = live_history()
+        canaries = canary_ids(rulesctl.load_metadata())
         verify = evidence_reader(aws.client("s3"), args.bucket) if args.bucket else None
         result = assess(plan, cases, runs, canaries, verify)
         result["plan_sha256"] = args.sha256.lower()

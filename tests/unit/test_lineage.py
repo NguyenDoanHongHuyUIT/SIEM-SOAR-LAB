@@ -7,8 +7,8 @@ from siemsoar.util import iso
 
 from evaluation.dashboard import render_dashboard
 from evaluation.evaluate import compute_metrics, decision_quality
-from evaluation.provenance import lineage, read_history
-from evaluation.source_check import reader
+from evaluation.evidence.provenance import lineage, read_history
+from evaluation.evidence.source_check import reader
 from tests.fixtures import events
 
 

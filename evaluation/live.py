@@ -4,8 +4,9 @@ import time
 from wsgiref.simple_server import make_server
 
 from evaluation.dashboard import render_dashboard
-from evaluation.evaluate import compute_metrics, in_scope, read_history
-from evaluation.operations import PROBES, collect
+from evaluation.evaluate import compute_metrics, in_scope
+from evaluation.evidence.provenance import read_history
+from evaluation.monitoring.operations import PROBES, collect
 
 
 def snapshot(table, metadata, since, operations=None, check=None):
@@ -60,7 +61,7 @@ def main():
     from siemsoar.config import settings
     from siemsoar.store import CaseStore
 
-    from evaluation.source_check import reader
+    from evaluation.evidence.source_check import reader
     from tools.rulesctl import load_metadata
     table, metadata = CaseStore().table, load_metadata()
     clients = {name: aws.fast_client(name) for name in PROBES}

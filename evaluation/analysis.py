@@ -6,14 +6,13 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from evaluation import evaluate as ev
-
-# isort: split
 from siemsoar import playbooks, scope
 from siemsoar.explanation import policy_digest
 
-from evaluation.correlation import correlate, evidence_reader
-from evaluation.provenance import read_history
+from evaluation.evidence.correlation import correlate, evidence_reader
+from evaluation.evidence.provenance import live_history
+from evaluation.metrics import releases
+from evaluation.metrics.trials import canary_ids
 from evaluation.readiness import integrity
 from evaluation.validation import _time, validate
 from tools import rulesctl
@@ -66,7 +65,7 @@ def rule_evidence(runs, trials, meta):
         if run.get("run_id") not in eligible:
             continue
         sha, alerts = run.get("rules_release"), run.get("siem_alerts")
-        files = ev.release_metadata(sha) if re.fullmatch("[0-9a-f]{40}", str(sha)) else None
+        files = releases.release_metadata(sha) if re.fullmatch("[0-9a-f]{40}", str(sha)) else None
         if not files:
             skipped["unknown_release"] += 1
             continue
@@ -141,7 +140,7 @@ def hunt(replay, verified, gap):
                     yield {"entity_hash": group["entity_hash"], "seconds": delta, "left": left, "right": right}
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--verify-bucket", required=True)
     ap.add_argument("--minutes", type=int, required=True)
@@ -149,13 +148,12 @@ def main():
     ap.add_argument("--workload-zone")
     ap.add_argument("--iam-prefix")
     ap.add_argument("--out", type=Path, required=True)
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.minutes <= 0 or args.gap_seconds < 0 or any(
             s is not None and not s.strip() for s in (args.workload_zone, args.iam_prefix)):
         ap.error("invalid observation window, gap or empty candidate")
     from siemsoar import aws
-    from siemsoar.store import CaseStore
-    cases, runs = read_history(CaseStore().table)
+    cases, runs = live_history()
     now = datetime.now(UTC)
     s3 = aws.client("s3")
     receipts = integrity(cases, s3, args.verify_bucket)
@@ -163,7 +161,7 @@ def main():
     openings = {r["case_id"] for r in receipts["rows"] if r["opening"] and r["state"] == "verified"}
     replay = correlate(cases, verify=evidence_reader(s3, args.verify_bucket), include_singletons=True)
     meta = rulesctl.load_metadata()
-    validation = validate(cases, runs, {str(r["rule_id"]) for r in meta.values() if r.get("canary")})
+    validation = validate(cases, runs, canary_ids(meta))
     report = {"created_at": now.isoformat(), "minutes": args.minutes, "gap_seconds": args.gap_seconds,
               "deliveries": deliveries(cases, now, args.minutes), "integrity": receipts,
               "eligible_trials": len(validation["trials"]), "excluded": validation["exclusion_counts"],

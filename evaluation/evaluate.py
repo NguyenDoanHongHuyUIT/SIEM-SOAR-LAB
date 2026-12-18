@@ -16,7 +16,7 @@ Cases closed by the simulation's own ground truth (`sim:ground-truth`) are never
   python -m evaluation.evaluate [--prefix siemsoar] [--out reports] [--days 30] [--since ISO]
                                 [--offline cases.json runs.json]
 
-The baseline (manual response) is measured from CloudTrail only (evaluation/sources.py); there is no input for
+The baseline (manual response) is measured from CloudTrail only (evaluation/monitoring/sources.py); there is no input for
 self-reported stopwatch times.
 
 compute_metrics() is pure (lists in, dict out) so it is unit tested without AWS.
@@ -27,24 +27,32 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import statistics
 import sys
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-sys.path.insert(0, str(ROOT / "src" / "lambdas"))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    import evaluation  # noqa: F401 - initialize checkout paths for direct script execution
 
 from siemsoar.decisions import reviewed  # noqa: E402
 from siemsoar.util import parse_iso  # noqa: E402
 
-from evaluation.provenance import lineage, read_history, trace  # noqa: E402
+from evaluation import ROOT as ROOT  # noqa: E402
+from evaluation.evidence.provenance import lineage, live_history, trace  # noqa: E402
+from evaluation.evidence.provenance import read_history as read_history
+from evaluation.metrics import UNKNOWN_PLAN  # noqa: E402
+from evaluation.metrics.markdown import render_markdown  # noqa: E402
+from evaluation.metrics.releases import release_metadata, rule_was_deployed  # noqa: E402
+from evaluation.metrics.statistics import _with_intervals, percentile, summary  # noqa: E402
+from evaluation.metrics.statistics import clopper_pearson as clopper_pearson
+from evaluation.metrics.trials import attribute, canary_ids, exclusion, execution_failed, expectation_state  # noqa: E402
 from simulation.catalog import SIM_ACTOR_RE, case_in_run, merged_in_run  # noqa: E402
 
 GROUND_TRUTH_ACTOR = "sim:ground-truth"
-UNKNOWN_PLAN = "unknown"
 
 
 def manual_steps(case: dict) -> int:
@@ -52,68 +60,8 @@ def manual_steps(case: dict) -> int:
     return sum(1 for key in ("approved_at", "restoring_at", "dismissed_at", "acknowledged_at") if case.get(key))
 
 
-def percentile(values: list[float], p: int) -> float | None:
-    """p-th percentile with linear interpolation (statistics.quantiles, 'inclusive' = the usual definition)."""
-    if not values:
-        return None
-    if len(values) == 1:
-        return round(values[0], 2)
-    return round(statistics.quantiles(values, n=100, method="inclusive")[p - 1], 2)
-
-
-def summary(values: list[float]) -> dict:
-    vals = [v for v in values if v is not None]
-    return {"n": len(vals), "mean": round(statistics.fmean(vals), 2) if vals else None,
-            "p50": percentile(vals, 50), "p95": percentile(vals, 95), "max": round(max(vals), 2) if vals else None}
-
-
-def attribute(case: dict, runs: list[dict]) -> tuple[dict | None, dict | None]:
-    """(run, matched expectation) for a case: the single run it belongs to (catalog.case_in_run) and the expectation
-    on its rule, if the run listed one. Overlapping runs on the same target make the case ambiguous: (None, None).
-    A run whose execution failed is a candidate only when no executed run claims the case: it carried out nothing
-    (lab session 3: a Stratus run that never started had no target, so its window also covered the next run's case)."""
-    if (case.get("origin") or {}).get("run_id_conflict"):
-        return None, None
-    owners = [r for r in runs if case_in_run(case, r)]
-    if len(owners) > 1:
-        owners = [r for r in owners if not execution_failed(r)] or owners
-    if len(owners) != 1:
-        return None, None
-    run = owners[0]
-    matches = [e for e in run.get("expect", []) if str(e["rule_id"]) == str(case["rule_id"])
-               and e["source"] == case["source"]]
-    exp = matches[0] if len(matches) == 1 else None
-    return run, exp
-
-
 def _human_fp(case: dict) -> bool:
     return reviewed(case) and case.get("verdict") == "false_positive"
-
-
-def execution_failed(run: dict) -> bool:
-    """True when the scenario itself could not be carried out (SSM/atomic/Stratus error, failed `verify:` command).
-
-    Such a run says nothing about detection: counting its expectations as false negatives would blame the rule for an
-    attack that never happened.
-    """
-    if run.get("execution_error"):
-        return True
-    return any(c.get("name") == "execution" and not c.get("ok") for c in (run.get("result") or {}).get("checks", []))
-
-
-def exclusion(run):
-    """Shared gate for SIEM, SOAR, proposal and coverage metrics."""
-    if (run.get("sample") or run.get("kind") == "guardduty_sample"
-            or any(a.get("sample") for a in run.get("siem_alerts") or [])):
-        return "sample"
-    if run.get("evaluation_scope", "detection") != "detection" or run.get("canary"):
-        return "pipeline_only"
-    if run.get("kind") == "robustness":
-        return "robustness"
-    if execution_failed(run) or run.get("observation_error"):
-        return "invalid_run"
-    state = expectation_state(run)
-    return None if state == "predeclared" else state
 
 
 def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] = frozenset()) -> dict:
@@ -223,68 +171,6 @@ def classify(cases: list[dict], runs: list[dict], canary_rules: frozenset[str] =
     canary["pipeline_ok"] = (canary["observed"] >= canary["expected"]) if canary["expected"] else None
     return {"rules": rules, "labels": labels, "canary": canary,
             "invalid_runs": sorted(k for k, v in rejected.items() if v == "invalid_run")}
-
-
-def _binom_cdf(k: int, n: int, p: float) -> float:
-    return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
-
-
-def clopper_pearson(k: int, n: int, confidence: float = 0.95) -> tuple[float, float] | None:
-    """Exact (Clopper-Pearson) confidence interval of a proportion k/n: the bounds solve
-    P(X >= k | p_lo) = alpha/2 and P(X <= k | p_hi) = alpha/2 (Clopper & Pearson, Biometrika 26, 1934). Solved by
-    bisection on the binomial CDF, so no statistics package is needed. With k = n the lower bound is (alpha/2)^(1/n):
-    5/5 detections only show a rate >= 0.478 at 95 %."""
-    if n <= 0 or not 0 <= k <= n:
-        return None
-    alpha = 1 - confidence
-
-    def solve(f, lo=0.0, hi=1.0):
-        for _ in range(80):
-            mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if f(mid) else (lo, mid)
-        return (lo + hi) / 2
-
-    lower = 0.0 if k == 0 else solve(lambda p: 1 - _binom_cdf(k - 1, n, p) < alpha / 2)
-    upper = 1.0 if k == n else solve(lambda p: _binom_cdf(k, n, p) > alpha / 2)
-    return round(lower, 3), round(upper, 3)
-
-
-def _with_intervals(b: dict, fp_key: str | tuple[str, ...] = "fp") -> dict:
-    fp = b[fp_key] if isinstance(fp_key, str) else sum(b[k] for k in fp_key)
-    # Use raw counts, never rounded rates. A missing denominator is not a measured zero.
-    b["f1"] = (round(2 * b["tp"] / (2 * b["tp"] + fp + b["fn"]), 3)
-               if b["precision"] is not None and b["recall"] is not None else None)
-    b["recall_ci95"] = clopper_pearson(b["tp"], b["tp"] + b["fn"])
-    b["precision_ci95"] = clopper_pearson(b["tp"], b["tp"] + fp)
-    return b
-
-
-_RELEASE_FILES: dict[str, set[str] | None] = {}
-
-
-def release_metadata(sha: str) -> set[str] | None:
-    """Metadata file names (`wazuh-100140.yml`) present in the rule release `sha`, read from the git history; None when
-    the commit is not available (shallow clone, other repository)."""
-    if sha not in _RELEASE_FILES:
-        import subprocess
-        try:
-            out = subprocess.run(["git", "ls-tree", "--name-only", sha, "rules/metadata/"], cwd=ROOT,
-                                 capture_output=True, text=True, check=True, timeout=30).stdout
-            _RELEASE_FILES[sha] = {Path(line).name for line in out.splitlines() if line.strip()}
-        except (OSError, subprocess.SubprocessError):
-            _RELEASE_FILES[sha] = None
-    return _RELEASE_FILES[sha]
-
-
-def rule_was_deployed(meta_key: str, meta: dict, run: dict, releases=release_metadata) -> bool:
-    """Could this rule have fired during `run`? Yes if its metadata is in the rule release the run recorded. Runs
-    recorded before releases were tracked fall back to the rule's `created` date: a rule created after the run did
-    not exist on the lab. A benign run is a false-positive opportunity only for the rules deployed at the time."""
-    files = releases(run["rules_release"]) if run.get("rules_release") else None
-    if files is not None:
-        return f"{meta_key}.yml" in files
-    created, started = str(meta.get("created") or ""), str(run.get("started_at") or "")[:10]
-    return bool(created) and bool(started) and created <= started
 
 
 def detection_quality(runs: list[dict], rules_meta: dict | None = None, releases=release_metadata) -> dict:
@@ -596,26 +482,6 @@ def case_review(case: dict, label: str | None, runs: list[dict]) -> dict:
             "dry_run": dry_run(case), "notified": bool(case.get("notified_at"))}
 
 
-def expectation_state(run):
-    recorded = run.get("predeclared")
-    if not isinstance(recorded, dict):
-        return "no_snapshot"
-    before, start = parse_iso(recorded.get("recorded_at")), parse_iso(run.get("started_at"))
-    if not before or not start or before > start:
-        return "invalid_snapshot_time"
-    if (not run.get("run_id") or not isinstance(run.get("malicious"), bool)
-            or not isinstance(run.get("expect"), list)):
-        return "unknown_truth"
-    if recorded.get("malicious") is not run["malicious"]:
-        return "changed_expectation"
-    if any(recorded.get(k) != run.get(k) for k in ("run_id", "scenario", "expect", "kind")):
-        return "changed_expectation"
-    defaults = {"canary": False, "evaluation_scope": "detection", "techniques": []}
-    if any(recorded.get(k, v) != run.get(k, v) for k, v in defaults.items()):
-        return "changed_expectation"
-    return "predeclared"
-
-
 def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
     """One proposal per notified case. Expectations must have been recorded before the run."""
     rows = []
@@ -719,7 +585,7 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
                     baseline: list[dict] | None = None, deployments: list[dict] | None = None,
                     cost: dict | None = None, scenarios: dict | None = None, art_index: dict | None = None) -> dict:
     rules_meta = rules_meta or {}
-    cls = classify(cases, runs, frozenset(str(m["rule_id"]) for m in rules_meta.values() if m.get("canary")))
+    cls = classify(cases, runs, canary_ids(rules_meta))
     excluded = {"pipeline_only", "sample", "invalid_run"}
     measured_cases = [c for c in cases if cls["labels"].get(c["case_id"]) not in excluded]
     pipeline: dict[str, list[float]] = {}
@@ -821,236 +687,6 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
     }
 
 
-def _rate(value: float | None, ci: tuple | list | None) -> str:
-    """0.8 [0.284–0.995]: the observed rate with its exact 95 % interval, so a 1/1 is not read as a certainty."""
-    if value is None:
-        return "n/a"
-    return f"{value} [{ci[0]}–{ci[1]}]" if ci else str(value)
-
-
-def _fmt(s: dict) -> str:
-    if not s or not s.get("n"):
-        return "n/a"
-    return f"n={s['n']} · p50 {s['p50']}s · p95 {s['p95']}s · max {s['max']}s"
-
-
-def _render_cost(oc: dict) -> list[str]:
-    if oc.get("available") is False:
-        return [f"- n/a: {oc['note']}"]
-    lines = []
-    sessions = oc.get("sessions")
-    if sessions is not None:
-        still_open = [x for x in sessions if x.get("open")]
-        # an open session is cut at the report time: the lab may still be up, or its stop (manual or the auto-stop
-        # schedule) is not in CloudTrail yet, so its hours are a lower bound
-        lines.append(f"- Phiên lab (CloudTrail): {len(sessions)}; tổng {round(sum(x['hours'] for x in sessions), 2)} giờ"
-                     + (f" (tối thiểu: {len(still_open)} phiên còn mở, chỉ tính đến lúc sinh báo cáo "
-                        f"{', '.join(str(x.get('end', '?'))[:19] for x in still_open)})" if still_open else ""))
-    for name, label in (("actual", "Thực tế (Cost Explorer)"), ("estimate", "Ước tính (giá niêm yết AWS Pricing API)")):
-        part = oc.get(name) or {}
-        if part.get("error"):
-            lines.append(f"- {label}: không lấy được ({part['error']})")
-        elif "total_usd" in part:
-            lines.append(f"- {label}: **${part['total_usd']}** theo dịch vụ {json.dumps(part['by_service_usd'])}. "
-                         f"_{part['note']}_")
-        elif "total_usd_compute_estimate" in part:
-            lines.append(f"- {label}: **${part['total_usd_compute_estimate']}** "
-                         f"(TB ${part['avg_usd_per_session']}/phiên). _{part['note']}_")
-    return lines or ["- n/a"]
-
-
-EXCLUDED_LABELS = {"sample": "mẫu GuardDuty", "invalid_run": "thuộc lượt mô phỏng lỗi",
-                   "pipeline_only": "lượt chỉ kiểm pipeline"}
-PLANS_SHOWN = ("ec2_isolate", "iam_key_disable")  # always listed, so a plan without data shows as n/a, not missing
-
-
-def _by_plan(per_plan: dict | None) -> str:
-    per_plan = per_plan or {}
-    return "; ".join(f"{p}: {_fmt(per_plan.get(p))}" for p in sorted(set(PLANS_SHOWN) | set(per_plan)))
-
-
-def _robustness_verdict(r: dict) -> str:
-    if r.get("executed", True):
-        harness = [c for c in r.get("checks", []) if c.get("harness") and not c.get("ok")]
-        return ("PASS" if r["pass"] else "FAIL") + (
-            f" (bước khôi phục của công cụ kiểm thử lỗi: {harness[0].get('detail')})" if harness else "")
-    o = r.get("system_outcome")
-    if o:
-        safe = " và dừng ở trạng thái an toàn" if o["status"] == "FAILED" and o.get("safe_state") else ""
-        return (f"hệ thống đã thực thi{safe} (case {o['case_id']} → {o['status']}, {o.get('safe_state') or '-'}); công "
-                f"cụ kiểm thử lỗi sau đó nên không chấm PASS/FAIL")
-    return "không thực thi (lỗi công cụ)"
-
-
-def render_markdown(m: dict) -> str:
-    scope = m.get("scope") or {}
-    n = m["counts"]
-    measured = n.get("measured_cases", n["cases"] - n.get("excluded_cases", 0))
-    why = ", ".join(f"{k} {EXCLUDED_LABELS.get(r, r)}" for r, k in (n.get("excluded_by_reason") or {}).items())
-    L = ["# Báo cáo đánh giá SIEM/SOAR lab", f"_Sinh lúc {m['generated_at']}_", "",
-         f"- Phạm vi: các lượt chạy từ {scope.get('since') or scope.get('first_run') or '-'}; bản phát hành rule: "
-         f"{', '.join(s[:8] for s in scope.get('rules_releases', [])) or 'không ghi nhận'}",
-         f"- Cases: **{n['cases']}** (đo: **{measured}**; loại trừ {n['cases'] - measured}"
-         + (f": {why}" if why else "") + f"); alert gộp vào {measured} case đo: **{n['alerts']}**; "
-         f"lượt mô phỏng: **{n['runs']}**",
-         f"- Trạng thái (mọi case): {json.dumps(n['by_status'])}", "",
-         "## Độ trễ phát hiện (Detection latency per source)", "",
-         "| Nguồn | alert → case | bắt đầu mô phỏng → case |", "|---|---|---|"]
-    if eligibility := m.get("trial_eligibility"):
-        breakdown = " · ".join(f"{k} {v}" for k, v in eligibility.items() if k != "eligible")
-        L[1:1] = ["", f'Lượt đủ điều kiện đánh giá · {eligibility.get("eligible", 0)}/{n["runs"]}',
-                  f'Loại khỏi điểm phát hiện · {breakdown or "—"}']
-    if origins := m.get("origins"):
-        L[1:1] = ["", f"Nguồn cảnh báo mở case · {origins['sample']} mẫu thử · {origins['simulation']} liên kết mô phỏng"
-                  f" · {origins['unknown']} chưa xác minh. Chưa xác minh không đồng nghĩa với tấn công."]
-    chains = [(row.get("trace") or {}).get("lineage") for row in m.get("case_review", [])]
-    if chains and all(chains):
-        counts = {k: sum(c["state"] == k for c in chains) for k in ("verified", "unknown", "conflict")}
-        L[1:1] = ["", f'Chuỗi cảnh báo · {counts["verified"]} hồ sơ khớp toàn bộ · {counts["unknown"]} thiếu bằng chứng'
-                  f' · {counts["conflict"]} có chênh lệch. Kết quả không xác nhận tính đúng đắn của đề xuất.']
-    lat = m["detection_latency_by_source_s"]
-    for s in sorted(set(lat["alert_to_case"]) | set(lat["run_start_to_case"])):
-        L.append(f"| {s} | {_fmt(lat['alert_to_case'].get(s))} | {_fmt(lat['run_start_to_case'].get(s))} |")
-    if decisions := m.get("decision_quality"):
-        scored = decisions["scored"]
-        score = "chưa đủ dữ liệu"
-        if scored:
-            lower, upper = decisions["accuracy_ci95"]
-            score = f"{decisions['correct']}/{scored} ({decisions['accuracy']:.1%}), khoảng tin cậy 95% [{lower:.1%}–{upper:.1%}]"
-        unchecked = len(decisions["cases"]) - scored
-        L += ["", "## Đối chiếu đề xuất phản ứng SOAR", "",
-              f"- Đúng phương án và đích theo kỳ vọng ghi trước khi chạy: {score}.",
-              f"- Có {unchecked} case chưa chấm được, trong đó {decisions['missing_expectation']} case thiếu "
-              "phương án kỳ vọng trong bản ghi lượt chạy.",
-              f"- Đích trong tham số đề xuất khớp mục tiêu của lượt chạy: {decisions['target_matches']}"
-              f"/{decisions['target_checked']}." if decisions["target_checked"] else "- Chưa có đích để đối chiếu.",
-              "- Chỉ xét case đã đến bước thông báo và ghép được với lượt chạy. Phép ghép có thể dùng chính mã tài nguyên, "
-              "nên tỷ lệ khớp đích chỉ đo tính nhất quán trong nhóm này.",
-              "- Chi tiết theo case trong `decision_quality.cases` của metrics.json. Giá trị null là chưa xác định."]
-    ex = m.get("response_exclusions") or {}
-    L += ["", "## Thời gian phản ứng", "",
-          f"- Time to containment (từ lúc duyệt đến khi xác minh): {_fmt(m['time_to_containment_s'])}",
-          f"  - theo kế hoạch phản ứng: {_by_plan(m.get('time_to_containment_by_plan_s'))}",
-          f"- Thời gian chờ người duyệt (thông báo → duyệt): {_fmt(m.get('approval_wait_s'))}",
-          f"- Từ khi có case đến khi ngăn chặn xong (gồm chờ duyệt): {_fmt(m.get('case_to_containment_s'))}",
-          f"  - theo kế hoạch phản ứng: {_by_plan(m.get('case_to_containment_by_plan_s'))}",
-          f"- Time to evidence preservation: {_fmt(m['time_to_evidence_preservation_s'])}",
-          f"- Time to restore: {_fmt(m['time_to_restore_s'])}",
-          f"- Loại khỏi mọi số đo trên: {len(ex.get('dry_run', []))} case dry-run (không thay đổi gì trên AWS nhưng "
-          f"bước verify vẫn ghi là đã ngăn chặn): {', '.join(ex.get('dry_run', [])) or '-'}",
-          f"- Loại khỏi thời gian chờ duyệt, case → ngăn chặn và số thao tác thủ công của baseline: "
-          f"{len(ex.get('decided_by_assistant', []))} case có trường `decided_by_assistant` (gắn tay trong DynamoDB, "
-          f"commit 25af333: trợ lý AI duyệt qua CLI, không phải quyết định của người duyệt): "
-          f"{', '.join(ex.get('decided_by_assistant', [])) or '-'}",
-          "", "## Chất lượng rule (ground truth)", "",
-          "Tầng case (SOAR). Rule shadow không được kỳ vọng mở case: recall tầng case là n/a, kết quả của nó nằm ở "
-          "cột Shadow và ở tầng phát hiện bên dưới.", "",
-          "| Rule | TP | FP | FP (người duyệt) | Vi phạm shadow | FN (phát hiện / pipeline / chưa kiểm) "
-          "| Ngoài dự kiến | Shadow (đã alert / không alert / chưa kiểm) | Chưa gán nhãn | Precision | Recall | F1 |",
-          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
-    for rid, b in sorted(m["rule_quality"].items()):
-        prec, rec = _rate(b["precision"], b.get("precision_ci95")), _rate(b["recall"], b.get("recall_ci95"))
-        shadow = (b.get("shadow_ok", 0), b.get("shadow_missed", 0), b.get("shadow_unverified", 0))
-        if b["recall"] is None and any(shadow):
-            rec = "n/a (shadow)"
-        tp = f"{b['tp']} ({b['tp_merged']} gộp vào case đang mở)" if b.get("tp_merged") else b["tp"]
-        L.append(f"| {rid} | {tp} | {b['fp']} | {b['human_fp']} | {b['shadow_violation']} | {b['fn']} "
-                 f"({b['fn_detection']} / {b['fn_pipeline']} / {b['fn_unverified']}) | {b['unplanned']} "
-                 f"| {' / '.join(map(str, shadow))} | {b.get('unlabelled', 0)} | {prec} | {rec} | {_rate(b.get('f1'), None)} |")
-    dq = m["detection_quality"]
-    L += ["", f"Tầng phát hiện (alert SIEM, mọi trạng thái vòng đời; {dq['benign_runs']} lượt lành tính, "
-              f"{dq['unobserved_runs']} lượt chưa quan sát):", "",
-          "| Rule | Trạng thái | TP | FP | FN | Ngoài dự kiến | Lượt lành tính (rule đã deploy) | Precision | Recall | F1 |",
-          "|---|---|---|---|---|---|---|---|---|---|"]
-    for rid, b in sorted(dq["rules"].items()):
-        prec, rec = _rate(b["precision"], b.get("precision_ci95")), _rate(b["recall"], b.get("recall_ci95"))
-        prec = prec if b["precision"] is not None or not (b["tp"] + b["fp"]) else "chưa đo (0 lượt lành tính)"
-        L.append(f"| {rid} | {b['state'] or '?'} | {b['tp']} | {b['fp']} | {b['fn']} | {b['unplanned']} "
-                 f"| {b.get('benign_runs', 0)} | {prec} | {rec} | {_rate(b.get('f1'), None)} |")
-    if dq.get("benign_expected"):
-        L += ["", "Hoạt động lành tính được rule nhận đúng như kịch bản khai báo (rule ngoại lệ hoặc rule sức khỏe; "
-              "không tính TP/FP): "
-              + ", ".join(f"{rid} ({n} lượt)" for rid, n in dq["benign_expected"].items())]
-    k = m["pipeline_canary"]
-    L += ["", "## Canary pipeline (không tính vào chất lượng rule)", "",
-          f"- Rule canary: {', '.join(k['rules']) or '-'}; kỳ vọng {k['expected']}, quan sát {k['observed']} "
-          f"→ pipeline {'OK' if k['pipeline_ok'] else 'n/a' if k['pipeline_ok'] is None else 'LỖI'}"]
-    c = m["attack_coverage"]
-    cov = "n/a" if c["coverage_of_exercised"] is None else c["coverage_of_exercised"]
-    L += ["", "## Độ phủ ATT&CK", "",
-          f"- Kỹ thuật trong rule active/enforce: {', '.join(c['techniques_in_active_rules']) or '-'}",
-          f"- Kỹ thuật đã mô phỏng (Atomic/Stratus/pcap): {', '.join(c['techniques_exercised']) or '-'}",
-          f"- Kỹ thuật do thủ tục lab tự khai (không tính coverage): "
-          f"{', '.join(c['techniques_declared_by_lab_procedures']) or '-'}",
-          f"- Kỹ thuật phát hiện đúng: {', '.join(c['techniques_detected']) or '-'} (coverage {cov})", ""]
-    v = m.get("variant_coverage") or {}
-    if v.get("techniques"):
-        L += ["## Độ phủ thủ tục công khai (Atomic Red Team, chỉ mục Linux đã ghim)", "",
-              f"Chỉ mục `{str(v.get('index_ref'))[:8]}`: {v['index_tests']} test, {v['index_techniques']} kỹ thuật. "
-              "Bảng chỉ liệt kê kỹ thuật lab đã chạy; test chạy ở chế độ quan sát (chưa có rule) tính là đã chạy, "
-              "chưa phát hiện.", "", "| Kỹ thuật | Test trong chỉ mục | Test đã chạy | Test được phát hiện |",
-              "|---|---|---|---|"]
-        L += [f"| {t} | {r['in_index']} | {r['run']} | {r['detected']} |" for t, r in v["techniques"].items()]
-        L += [""]
-    L += [
-          "Khoảng tin cậy 95% trong ngoặc vuông là khoảng chính xác Clopper–Pearson của tỉ lệ; khoảng rộng nghĩa là "
-          "còn ít lượt chạy.", "",
-          "## Giảm trùng lặp cảnh báo", "",
-          f"- {m['alert_duplication_reduction']['alerts']} alert → {m['alert_duplication_reduction']['cases']} case "
-          f"(giảm {m['alert_duplication_reduction']['reduction']}; chỉ các case đo, như dòng Cases ở đầu báo cáo)", "",
-          "## Rule deployment lead time", "", f"- {_fmt(m['rule_deployment_lead_time_s'])}"
-          + (" (commit → deploy xong; chỉ release đã lên ít nhất một host; không tính "
-             f"{m['rule_releases']['lab_off']} release phát hành khi lab tắt, {m['rule_releases']['failed']} release "
-             "deploy lỗi trên mọi host"
-             + (f"; đã tính {m['rule_releases']['partial_failure']} release lỗi trên một host"
-                if m["rule_releases"].get("partial_failure") else "")
-             + ")" if m.get("rule_releases") else ""), "",
-          "## Cửa sổ chờ của kịch bản (kiểm chứng bằng số đo)", "",
-          "| Kịch bản | Lượt | Phát hiện muộn nhất sau khi chạy xong | Cửa sổ | Đánh giá |", "|---|---|---|---|---|"]
-    for sid, w in sorted((m.get("window_headroom") or {}).items()):
-        verdict = ("không cắt (target riêng của lượt)" if not w["cut_off"] else
-                   "SÁT: nới cửa sổ" if w["tight"] else "đủ dư" if w["max_lag_s"] is not None else "chưa có phát hiện")
-        L.append(f"| {sid} | {w['runs']} | {w['max_lag_s'] if w['max_lag_s'] is not None else '-'} s | "
-                 f"{w['settle_s']} s | {verdict} |")
-    rb = m["robustness"]
-    L += ["",
-          "## Robustness", "", f"- Đạt {rb['passed']}/{rb['runs']} lượt chạy"
-          + (f" ({rb.get('not_executed')} lượt không thực thi được do lỗi công cụ, không tính)"
-             if rb.get("not_executed") else "")
-          + (f" ({rb.get('harness_failed')} lượt hệ thống đã thực thi nhưng công cụ kiểm thử lỗi sau đó, không chấm)"
-             if rb.get("harness_failed") else "")]
-    for r in rb["detail"]:
-        L.append(f"  - {r['scenario']} ({r['run']}): {_robustness_verdict(r)}")
-    failed = m.get("failed_cases") or []
-    if failed:
-        origin = {"robustness": "lỗi do kiểm thử robustness cố ý tiêm", "simulation": "trong lượt mô phỏng",
-                  "operational": "lỗi vận hành thật"}
-        L += ["", "## Case FAILED (dừng ở trạng thái an toàn)", ""]
-        for f in failed:
-            L.append(f"- {f['case_id']} · {f['source']} {f['rule_id']} · {f['error']} · {origin[f['origin']]}"
-                     + (f" ({f['run']})" if f["run"] else "") + f" · trạng thái giữ lại: {f['safe_state']}"
-                     + f" · khôi phục tay: {f['manual_recovery_at'] or 'không ghi nhận'}")
-    L += ["", "## Chi phí vận hành mỗi phiên", ""] + _render_cost(m["operating_cost"]) + [
-        "", "## So sánh baseline (GuardDuty email + cách ly thủ công)", ""]
-    b = m["baseline_comparison"]
-    if not b["available"]:
-        L.append(f"- {b['note']}")
-    else:
-        L.append(f"- {b['drills']} lượt ngăn chặn thủ công đo từ CloudTrail, so với SOAR (hoạt động → ngăn chặn) theo "
-                 f"từng kế hoạch phản ứng. {b['note']}")
-        for plan, p in b["by_plan"].items():
-            manual = (f"{p['drills']} lượt, p50 {p['baseline_contain_p50_s']}s, {p['baseline_manual_steps_mean']} thao "
-                      "tác" if p["drills"] else "chưa có dữ liệu")
-            soar = (f"{p['soar_cases']} case, p50 {p['soar_activity_to_contained_p50_s']}s, {p['soar_manual_steps']} "
-                    "thao tác" if p["soar_cases"] else "chưa có dữ liệu")
-            verdict = (f"chênh p50 {p['contain_time_delta_s']}s" if p["comparable"] else
-                       "không so sánh được (không rõ kế hoạch phản ứng)" if plan == UNKNOWN_PLAN else
-                       "không so sánh được (một phía chưa có dữ liệu)")
-            L.append(f"  - {plan}: thủ công {manual}; SOAR {soar}; {verdict}")
-    L += ["", "## Giới hạn", "", "Xem docs/limitations.md. Số liệu chỉ phản ánh lab một tài khoản với lưu lượng mô phỏng."]
-    return "\n".join(L) + "\n"
-
-
 def _nonnegative_float(value, field: str) -> float:
     try:
         number = float(value)
@@ -1075,7 +711,7 @@ def collect_cost(days: int) -> dict:
     import boto3
     from siemsoar import aws
 
-    from evaluation import sources
+    from evaluation.monitoring import sources
     end = datetime.now(UTC)
     start = end - timedelta(days=days)
     sessions = sources.sessions_from_cloudtrail(aws.client("cloudtrail"), start, end)
@@ -1120,15 +756,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.offline:
         cases, runs = (json.loads(Path(p).read_text(encoding="utf-8")) for p in args.offline)
     else:
-        import os
-        os.environ.setdefault("NAME_PREFIX", args.prefix)
-        os.environ.setdefault("CASES_TABLE", f"{args.prefix}-cases")
         from siemsoar import aws
-        from siemsoar.store import CaseStore
 
-        from evaluation import sources
-        store = CaseStore()
-        cases, runs = read_history(store.table)
+        from evaluation.monitoring import sources
+        cases, runs = live_history(args.prefix)
         try:
             deployments = load_deployments(args.prefix)
         except Exception as err:  # noqa: BLE001
@@ -1145,7 +776,7 @@ def main(argv: list[str] | None = None) -> int:
         baseline = measured.get("rows", [])
     cases, runs = in_scope(cases, runs, args.since)
     if not args.offline and os.environ.get("EVIDENCE_BUCKET"):
-        from evaluation.source_check import reader
+        from evaluation.evidence.source_check import reader
         reader(aws.fast_client("s3"), os.environ["EVIDENCE_BUCKET"])(cases)
     deployments = deployments_in_scope(deployments, args.since)
     from simulation import catalog
