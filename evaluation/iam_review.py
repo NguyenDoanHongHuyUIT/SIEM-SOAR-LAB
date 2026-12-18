@@ -7,8 +7,8 @@ import boto3
 from botocore.exceptions import BotoCoreError, ClientError
 
 
-def checks():
-    for role in ("lab-host", "lab-manager"):
+def checks(target_count=0):
+    for role in ("lab-host", "lab-manager", *(f"lab-target-{i + 1}" for i in range(target_count))):
         yield role, "ssm:GetParameter", "slack/approver_ids", False
         yield role, "ssm:GetParameters", "wazuh/admin_password", False
     yield "lab-manager", "ssm:PutParameter", "wazuh/admin_password", True
@@ -25,9 +25,9 @@ def checks():
     yield "fn-ingest", "dynamodb:PutItem", "DEDUP#probe", True
 
 
-def review(iam, prefix, region):
+def review(iam, prefix, region, target_count=0):
     roles, rows = {}, []
-    for role, action, resource, allow in checks():
+    for role, action, resource, allow in checks(target_count):
         row = {"role": role, "action": action, "scope": resource, "expected": "allow" if allow else "deny",
                "state": "unavailable"}
         rows.append(row)
@@ -60,7 +60,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--prefix", default="siemsoar")
     parser.add_argument("--region", required=True)
+    parser.add_argument("--target-count", type=int, choices=range(6), default=0,
+                        help="number of lab target roles in this deployment")
     args = parser.parse_args()
-    report = review(boto3.client("iam", region_name=args.region), args.prefix, args.region)
+    report = review(boto3.client("iam", region_name=args.region), args.prefix, args.region, args.target_count)
     print(json.dumps(report, indent=2))
     raise SystemExit(1 if report["counts"]["mismatch"] else 2 if report["counts"]["unavailable"] else 0)

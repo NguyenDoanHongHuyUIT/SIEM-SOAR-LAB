@@ -129,11 +129,11 @@ Không tự chạy lại, chuyển trạng thái hoặc khôi phục tài nguyê
 ## Kiểm tra quyền và tính toàn vẹn khi nhận cảnh báo
 
 ```powershell
-python -m evaluation.iam_review --region us-east-1
+python -m evaluation.iam_review --region us-east-1 --target-count 2
 python -m pytest tests/unit/test_pipeline.py tests/unit/test_store.py tests/unit/test_iam_review.py
 ```
 
-Lệnh đầu dùng `iam:GetRole` và `iam:SimulatePrincipalPolicy` trên các vai trò của lab. Mỗi hàng ghi hành động, phạm vi, kỳ vọng và quyết định mô phỏng. Mã thoát 1 khi có sai lệch, 2 khi chỉ còn phép thử chưa xác định, 0 khi tất cả khớp. Không đọc giá trị tham số hay ghi vào bảng. Nếu máy lab đã được tháo và vai trò không tồn tại, báo cáo ghi `unavailable`. Đây là tập phép thử chọn trước, không chứng minh toàn bộ quyền hữu hiệu hay khả năng truy cập thực tế.
+Chỉnh `--target-count` theo số máy đích thực tế. Lệnh đầu dùng `iam:GetRole` và `iam:SimulatePrincipalPolicy` trên các vai trò của lab. Mỗi hàng ghi hành động, phạm vi, kỳ vọng và quyết định mô phỏng. Mã thoát 1 khi có sai lệch, 2 khi chỉ còn phép thử chưa xác định, 0 khi tất cả khớp. Không đọc giá trị tham số hay ghi vào bảng. Nếu máy lab đã được tháo và vai trò không tồn tại, báo cáo ghi `unavailable`. Đây là tập phép thử chọn trước, không chứng minh toàn bộ quyền hữu hiệu hay khả năng truy cập thực tế.
 
 | Thành phần | Phạm vi cần kiểm chứng |
 |---|---|
