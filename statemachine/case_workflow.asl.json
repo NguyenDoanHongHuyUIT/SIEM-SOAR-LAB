@@ -10,7 +10,8 @@
         "FunctionName": "${fn_enrich}",
         "Payload": {
           "op": "enrich",
-          "state.$": "$"
+          "state.$": "$",
+          "workflow_sha256": "e40bd6cf35fc4b81ca76e56588b610b761da0dc92186e2da2aa7dee832193c6a"
         }
       },
       "ResultSelector": {
@@ -321,7 +322,8 @@
         "FunctionName": "${fn_preflight}",
         "Payload": {
           "op": "preflight",
-          "state.$": "$"
+          "state.$": "$",
+          "workflow_sha256": "e40bd6cf35fc4b81ca76e56588b610b761da0dc92186e2da2aa7dee832193c6a"
         }
       },
       "ResultSelector": {

@@ -116,6 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="soarctl")
     ap.add_argument("--prefix", default=os.environ.get("NAME_PREFIX", "siemsoar"))
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("playbooks", help="show locally compiled containment paths without accessing AWS")
     checkpoint = sub.add_parser("audit-checkpoint", help="save audit hashes to a new local file")
     checkpoint.add_argument("path", type=Path)
     verify = sub.add_parser("audit-verify", help="compare all audit rows with a pinned checkpoint")
@@ -147,6 +148,7 @@ def main(argv: list[str] | None = None) -> int:
     investigation.add_argument("--out", type=Path, help="save to a new local JSON file, without overwriting")
     dc = sub.add_parser("decide")
     dc.add_argument("case_id")
+    dc.add_argument("--investigation", type=Path, help="record the digest of the local investigation reviewed")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
     dc.add_argument("--decision", required=True)
     dc.add_argument("--approver", required=True, help="your Slack member id (must be in /<prefix>/slack/approver_ids)")
@@ -161,6 +163,11 @@ def main(argv: list[str] | None = None) -> int:
     lab.add_argument("action", choices=["status", "up", "extend", "down"])
     lab.add_argument("--hours", type=float, default=4)
     args = ap.parse_args(argv)
+    if args.cmd == "playbooks":
+        from siemsoar.playbooks import catalog
+
+        print(json.dumps(catalog(), indent=2))
+        return 0
     _env(args.prefix)
 
     from siemsoar.decisions import DecisionRejected, apply_decision
@@ -256,6 +263,17 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, default=str))
         return 0
     if args.cmd == "decide":
+        detail = {}
+        if args.investigation:
+            if args.gate != "approval":
+                ap.error("--investigation is for the approval gate only")
+            from evaluation.investigation import review_reference
+            try:
+                detail["investigation"] = review_reference(args.investigation, store.get_case(args.case_id))
+            except (CaseNotFound, OSError, ValueError) as err:
+                print(f"rejected: {err}", file=sys.stderr)
+                return 1
+            print("Investigation SHA-256", detail["investigation"]["sha256"])
         tty = sys.stdin.isatty()
         typed = input(f"{args.decision} on gate {args.gate} as {args.approver}. Type the case id to confirm: ") \
             if tty else None
@@ -265,7 +283,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         try:
             out = apply_decision(store, args.case_id, args.gate, args.decision, actor=f"cli:{args.approver}",
-                                 channel="cli", detail={"aws_principal": _principal()}, reason=args.reason)
+                                 channel="cli", detail={"aws_principal": _principal(), **detail}, reason=args.reason)
         except (DecisionRejected, CaseNotFound) as err:
             print(f"rejected: {err}", file=sys.stderr)
             return 1

@@ -82,7 +82,7 @@ class CaseStore:
                                ConditionExpression="attribute_exists(pk)")
 
     def transition(self, case_id: str, target: Status, actor: str = "system",
-                   detail: dict | None = None, **attrs: Any) -> dict:
+                   detail: dict | None = None, *, expected_alert_count: int | None = None, **attrs: Any) -> dict:
         """Conditional status change; guards against double clicks and out-of-order steps."""
         target = Status(target)
         sources = [s.value for s in sources_for(target)]
@@ -98,6 +98,9 @@ class CaseStore:
         for i, src in enumerate(sources):
             values[f":s{i}"] = src
         cond = "attribute_exists(pk) AND #s IN (" + ",".join(f":s{i}" for i in range(len(sources))) + ")"
+        if expected_alert_count is not None:
+            cond += " AND alert_count = :expected_count"
+            values[":expected_count"] = expected_alert_count
         try:
             old = self.table.update_item(
                 Key={"pk": f"CASE#{case_id}", "sk": "META"}, UpdateExpression="SET " + ", ".join(sets),

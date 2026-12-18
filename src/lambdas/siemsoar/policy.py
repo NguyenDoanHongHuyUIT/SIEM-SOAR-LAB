@@ -13,8 +13,10 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from .playbooks import catalog
+
 POLICY_PATH = Path(__file__).with_name("policy.toml")
-PLANS = {"ec2_isolate", "iam_key_disable"}
+PLANS = frozenset(catalog()["playbooks"])
 RESOLVERS = {"instance_id", "private_ip", "name_tag"}
 DEDUP_FIELDS = {"rule_id", "resource_id", "src_ip", "dest_ip", "resource_type", "source"}
 BASES = {"vendor", "standard", "operator-policy"}

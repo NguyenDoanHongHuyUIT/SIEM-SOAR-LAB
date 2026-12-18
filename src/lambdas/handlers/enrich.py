@@ -4,7 +4,7 @@ samples) or lies outside the containment scope (protected, not zone=workload, IA
 from __future__ import annotations
 
 from botocore.exceptions import ClientError
-from siemsoar import aws, response, scope
+from siemsoar import aws, playbooks, response, scope
 from siemsoar.config import settings
 from siemsoar.explanation import policy_digest
 from siemsoar.policy import policy
@@ -118,7 +118,9 @@ def handler(event, context=None):
     origin = case.get("origin") or {}
     ref = origin.get("evidence") or {}
     block = None
-    if origin.get("policy_sha256") != policy_digest():
+    if (event.get("op") == "enrich" or "workflow_sha256" in event) and event.get("workflow_sha256") != playbooks.revision():
+        block = "workflow_revision_mismatch"
+    elif origin.get("policy_sha256") != policy_digest():
         block = "policy_unverified"
     elif origin.get("initial_target_sha256") != scope.target_hash(plan):
         block = "initial_target_mismatch"
@@ -135,6 +137,9 @@ def handler(event, context=None):
             store.audit(case["case_id"], "agent_resolved", "system", {"instance_id": instance_id, "via": how})
         else:
             resolution_note = how
+    selected = playbooks.binding(plan)
+    if not block and plan["type"] != PLAN_NONE and not selected:
+        block = "invalid_playbook_target"
     enrichment, observations = {}, {}
     if not block and not case.get("sample") and plan["type"] in FACTS:
         enrichment, observations = FACTS[plan["type"]](plan)
@@ -144,6 +149,8 @@ def handler(event, context=None):
     decision["target_sha256"] = scope.target_hash(plan)
     if block and not case.get("sample") and (plan["type"] != PLAN_NONE or plan.get("requested")):
         decision.update(effective=PLAN_NONE, complete=False, reason=block)
+    if decision["effective"] != PLAN_NONE:
+        decision["playbook"] = selected
     decision["resolved_via"] = plan.get("resolved_via")
     facts = scope.derive(plan, observations)
     exists = facts.get("instance_exists", facts.get("user_exists"))
@@ -164,4 +171,5 @@ def handler(event, context=None):
         updates["plan_note"] = note
     store.update_case(case["case_id"], **updates)
     store.audit(case["case_id"], "enriched", "system", {"plan": plan["type"], "note": note, "trace": decision})
-    return {"plan_type": plan["type"], "plan_params": plan["params"], "resource_exists": exists}
+    return {"plan_type": plan["type"], "plan_params": plan["params"], "resource_exists": exists,
+            "playbook": decision.get("playbook")}

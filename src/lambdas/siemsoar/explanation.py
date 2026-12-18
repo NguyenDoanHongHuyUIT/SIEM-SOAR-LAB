@@ -7,7 +7,7 @@ from functools import cache
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from . import aws, entities, scope
+from . import aws, entities, playbooks, scope
 from .policy import POLICY_PATH, policy
 from .schema import normalize_guardduty, normalize_wazuh
 from .util import from_ddb, to_ddb
@@ -109,6 +109,9 @@ def decision_context(case: dict, gate: str = "approval") -> str:
         for item in trace["checks"]:
             obs = item.get("observation") or {}
             lines.append(f"{item['field']} = {item['state']} | {obs.get('source', 'unknown')} {obs.get('path', '')}")
+    if trace.get("playbook"):
+        book = trace["playbook"]
+        lines.append(f"Playbook {book['action']} | Workflow SHA-256 prefix: {book['workflow_sha256'][:12]}")
     lines.append(response_impact(case, gate))
     observed = observations(case)
     if observed:
@@ -146,7 +149,7 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
         detail = row.get("detail") or {}
         entry = {key: row.get(key) for key in ("ts", "actor", "action")}
         for key in ("decision", "channel", "reason", "reasons", "verdict", "source_id", "event_time", "origin", "alert_count",
-                    "checks", "breaker_check", "trace", "aws_principal", "from",
+                    "checks", "playbook", "investigation", "breaker_check", "trace", "aws_principal", "from",
                     "verification", "stopped", "dry_run", "via", "plan", "note"):
             if key in detail:
                 entry[key] = detail[key]
@@ -156,8 +159,8 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
     fields = ("case_id", "status", "source", "source_id", "rule_id", "event_time", "mitre", "alert_count",
               "severity", "severity_id", "severity_native", "severity_label", "origin", "raw_ref", "resource_id",
               "recommendation", "approve_statement", "plan_note", "dry_run", "sample", "approval_decision",
-              "pre_action_state_ref", "containment_verification", "restore_verification", "failure_error",
-              "safe_state", "manual_recovery_at", "verdict", "fp_reason", "approver", "evidence_snapshots")
+              "approval_investigation", "pre_action_state_ref", "containment_verification", "restore_verification",
+              "failure_error", "safe_state", "manual_recovery_at", "verdict", "fp_reason", "approver", "evidence_snapshots")
     record = {key: case.get(key) for key in fields}
     plan = case.get("response_plan") or {}
     record["decision_trace"] = case.get("decision_trace")
@@ -167,6 +170,7 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
                                       else trace.get("effective") == plan.get("type") and trace.get("version") == 2)
         recorded = [row.get("trace") for row in history if row["action"] == "enriched"]
         record["scope_audit_matches"] = bool(recorded and trace and recorded[-1] == trace)
+    record["playbook_preview"] = playbooks.preview(case)
     record["effective_plan"] = plan.get("type")
     record["resolved_via"] = plan.get("resolved_via")
     record["asset"] = {k: v for k, v in (case.get("enrichment") or {}).items()

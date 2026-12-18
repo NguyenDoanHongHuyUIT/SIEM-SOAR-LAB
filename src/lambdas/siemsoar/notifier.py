@@ -6,7 +6,7 @@ import logging
 
 from botocore.exceptions import ClientError
 
-from . import aws, faults, slack
+from . import aws, faults, playbooks, slack
 from .config import settings
 from .explanation import decision_context
 from .schema import severity_summary
@@ -66,7 +66,7 @@ def approval_email(case: dict, gate: str) -> str:
     cid, prefix = case["case_id"], settings().name_prefix
     plan = case.get("response_plan", {}).get("type", "none")
     verbs = ("restore_tp | restore_fp" if gate != "approval" else "acknowledge | dismiss" if plan == "none"
-             else "approve | approve_and_stop | dismiss" if plan == "ec2_isolate" else "approve | dismiss")
+             else " | ".join((*playbooks.approvals(plan), "dismiss")))
     criticality = (case.get("enrichment") or {}).get("criticality") or "Unknown"
     quoted = f"AWS recommendation ({case.get('severity')}): {case['recommendation']}\n" if gate == "approval" and case.get(
         "recommendation") else ""

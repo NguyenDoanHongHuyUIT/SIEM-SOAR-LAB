@@ -1,0 +1,84 @@
+{
+  "workflow_sha256": "e40bd6cf35fc4b81ca76e56588b610b761da0dc92186e2da2aa7dee832193c6a",
+  "playbooks": {
+    "ec2_isolate": {
+      "entry": "SnapshotEvidence",
+      "parameters": [
+        "instance_id"
+      ],
+      "approvals": [
+        "approve",
+        "approve_and_stop"
+      ],
+      "paths": {
+        "live": {
+          "approve": [
+            "SnapshotEvidence",
+            "IsolateNetwork",
+            "RevokeSessions",
+            "ShouldStopInstance",
+            "AuditStopSkipped",
+            "VerifyContainment"
+          ],
+          "approve_and_stop": [
+            "SnapshotEvidence",
+            "IsolateNetwork",
+            "RevokeSessions",
+            "ShouldStopInstance",
+            "StopInstance",
+            "MarkInstanceStopped",
+            "AuditStopped",
+            "VerifyContainment"
+          ]
+        },
+        "dry_run": {
+          "approve": [
+            "SnapshotEvidence",
+            "IsolateNetwork",
+            "RevokeSessions",
+            "ShouldStopInstance",
+            "AuditStopSkipped",
+            "VerifyContainment"
+          ],
+          "approve_and_stop": [
+            "SnapshotEvidence",
+            "IsolateNetwork",
+            "RevokeSessions",
+            "ShouldStopInstance",
+            "AuditStopSkipped",
+            "VerifyContainment"
+          ]
+        }
+      }
+    },
+    "iam_key_disable": {
+      "entry": "ShouldDisableKey",
+      "parameters": [
+        "user_name",
+        "access_key_id"
+      ],
+      "approvals": [
+        "approve"
+      ],
+      "paths": {
+        "live": {
+          "approve": [
+            "ShouldDisableKey",
+            "DisableKey",
+            "AuditKeyDisabled",
+            "RevokeUserSessions",
+            "VerifyContainment"
+          ]
+        },
+        "dry_run": {
+          "approve": [
+            "ShouldDisableKey",
+            "AuditKeyDisableSkipped",
+            "RevokeUserSessions",
+            "VerifyContainment"
+          ]
+        }
+      }
+    }
+  }
+}
