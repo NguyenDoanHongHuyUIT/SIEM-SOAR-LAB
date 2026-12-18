@@ -108,3 +108,20 @@ python -m evaluation.assurance --live --dlq-export reports/messages.json --out r
 2. Với `observed_id`, đối chiếu cả vụ việc mở và bản ghi gộp, trạng thái, phiên bản S3 và lịch sử thực thi. ID trùng không chứng minh nội dung khớp hoặc workflow đã hoàn tất. Nếu thiếu execution, kiểm tra Step Functions theo case ID trước khi xử lý tiếp.
 3. Với `not_observed`, kiểm tra phạm vi lịch sử, log nhận và khóa chống trùng. Giữ riêng bản ghi lỗi, mẫu, thiếu ID, mơ hồ hoặc mâu thuẫn. Không tự sửa dữ liệu gốc hay gửi lại hàng loạt.
 4. Chỉ xem xét phục hồi sau khi xác minh nguồn, nguyên nhân lỗi và nguy cơ tác động lặp. Giữ nguyên định danh giao nhận. Người vận hành xác nhận kết quả bằng log và lịch sử vụ việc trước khi xử lý tin trong hàng đợi.
+
+## Đối chiếu trạng thái workflow
+
+```powershell
+python -m evaluation.assurance --live --workflows --out reports/workflows.json
+```
+
+Quyền đọc cần có gồm `states:ListStateMachines`, `states:ListExecutions` và `states:GetExecutionHistory` cho các lượt còn chạy. Phần `workflows` không xuất ARN, token, tham số tác vụ hoặc lỗi AWS thô. Báo cáo tổng vẫn chứa dữ liệu vụ việc và cần được bảo vệ.
+
+- Kiểm tra `inventory` trước. `unavailable` và `machine_not_found` không cho biết số lượt thực thi. Chỉ khi đọc hết các trang mới so sánh tên lượt chạy, ARN đã lưu và workflow của môi trường.
+- `history_not_observed` có thể do lịch sử cũ đã hết thời hạn hoặc dữ liệu chưa đồng bộ. `unmatched_executions` liệt kê chiều ngược lại. [ListExecutions](https://docs.aws.amazon.com/step-functions/latest/apireference/API_ListExecutions.html) có độ trễ đồng bộ. Đối chiếu lại trước khi kết luận.
+- `missing_execution_reference` cho biết case thiếu ARN, kể cả khi tìm thấy lượt chạy cùng tên. `execution_reference_conflict` dừng đối chiếu ca đó. Không dùng ARN lấy từ bản ghi mâu thuẫn để truy vấn lịch sử.
+- `closed_with_open_case` cần kiểm tra trạng thái tài nguyên và lịch sử hành động trước khi phục hồi. `running_with_terminal_case` có thể xuất hiện khi workflow đang gửi thông báo cuối. `EXPIRED` có thể đi cùng `SUCCEEDED` khi workflow xử lý hết hạn đúng thiết kế.
+- Với lượt còn chạy, công cụ đọc tối đa 50 sự kiện gần nhất theo thứ tự ngược, tắt dữ liệu vào và ra. Mốc rà soát là thời gian `TaskStarted` cộng `timeoutInSeconds` của cùng lần thử tại cổng duyệt hoặc khôi phục. `deadline_elapsed` là tín hiệu kiểm tra lại. Nếu lịch sử thiếu, có retry chưa phân định được hoặc không đọc được, công cụ không tự đặt ngưỡng.
+- `recovery.record_checks` đếm từng bản ghi `manual_recovery`. Chỉ ghi `verified_with_matching_reference` khi audit có `verified=true` và SHA-256 khớp tham chiếu trạng thái trước hành động. Kiểm tra này không đọc lại S3 hay tài nguyên hiện tại. Một ca có thể có nhiều bản ghi, kể cả bản ghi chưa xác minh.
+
+Không tự chạy lại, chuyển trạng thái hoặc khôi phục tài nguyên từ các nhãn này. Với ca lỗi, kiểm tra bằng chứng và thực hiện theo [quy trình xử lý sự cố](runbook.md).

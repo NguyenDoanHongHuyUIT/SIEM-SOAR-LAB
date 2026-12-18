@@ -181,11 +181,14 @@ def main():
     parser.add_argument("--events", type=Path)
     parser.add_argument("--dlq-export", type=Path, help="inspect a local SQS response against case history")
     parser.add_argument("--manifest", action="append", type=Path, default=[])
+    parser.add_argument("--workflows", action="store_true", help="compare live cases to Step Functions executions")
     parser.add_argument("--minutes", type=int, default=60)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if not (args.live or args.cases or args.events) or (args.runs and not args.cases):
         parser.error("provide --live, --cases [--runs] or --events")
+    if args.workflows and not args.live:
+        parser.error("--workflows requires --live")
     if args.dlq_export and not (args.live or args.cases):
         parser.error("--dlq-export requires --live or --cases")
     if not 1 <= args.minutes <= 1440:
@@ -203,6 +206,9 @@ def main():
         cases, runs = read_history(CaseStore().table)
     result = report(cases, runs, [read(m) for m in args.manifest], read(args.events))
     if args.live:
+        if args.workflows:
+            from evaluation.workflows import reconcile
+            result["workflows"] = reconcile(aws.client("stepfunctions"), settings().name_prefix, cases)
         result["delivery"] = delivery_health(aws.client("events"), aws.client("lambda"), aws.client("sqs"),
                                              settings().name_prefix)
         result["metrics"] = read_metrics(aws.client("cloudwatch"), settings().name_prefix, args.minutes)
