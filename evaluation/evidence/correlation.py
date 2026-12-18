@@ -6,8 +6,8 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
 
 from botocore.exceptions import BotoCoreError, ClientError
-from siemsoar import entities
-from siemsoar.schema import normalize_guardduty, normalize_wazuh
+from siemsoar.detection import entities
+from siemsoar.detection.schema import InvalidEvent, UnsupportedEvent, normalize_detail
 from siemsoar.util import from_ddb, to_ddb
 
 from evaluation.evidence.provenance import lineage
@@ -24,13 +24,16 @@ def evidence_reader(client, bucket):
                 body = stream.read(1048577)
             if len(body) > 1048576 or hashlib.sha256(body).hexdigest() != ref["sha256"]:
                 return "digest_mismatch"
-            normalize = normalize_guardduty if origin["source"] == "guardduty" else normalize_wazuh
-            alert = normalize(json.loads(body))
+            alert = normalize_detail(origin["source"], json.loads(body))
             subject = entities.resolve(alert, origin.get("envelope_scope") or {})
             if (alert["source"] != origin["source"] or alert["rule_id"] != origin["rule_id"]
                     or alert["event_time"] != time or (alert.get("delivery_id") or alert["source_id"]) != origin["delivery_id"]
                     or from_ddb(to_ddb(subject)) != from_ddb(to_ddb(origin["entity"]))):
                 return "projection_mismatch"
+        except UnsupportedEvent:
+            return "unknown_source"
+        except InvalidEvent:
+            return "projection_mismatch"
         except (BotoCoreError, ClientError, OSError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
             return "replay_unavailable"
         return None

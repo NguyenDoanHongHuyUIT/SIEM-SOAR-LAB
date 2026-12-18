@@ -26,7 +26,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src" / "lambdas"))
 
 from botocore.exceptions import ClientError  # noqa: E402
-from siemsoar import aws, response  # noqa: E402
+from siemsoar import aws  # noqa: E402
+from siemsoar.response import actions as response  # noqa: E402
 
 MAX_HOURS = 12
 GUARD_HOURS = 1  # timer armed by ensure-timer when instances run and no session timer exists

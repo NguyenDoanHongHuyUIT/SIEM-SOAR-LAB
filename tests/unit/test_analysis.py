@@ -6,8 +6,9 @@ from unittest.mock import Mock
 
 import pytest
 from handlers import enrich
-from siemsoar import aws, scope
-from siemsoar.explanation import policy_digest
+from siemsoar import aws
+from siemsoar.analysis import scope
+from siemsoar.decision.policy import policy_digest
 
 from evaluation import analysis
 from evaluation.evidence.correlation import correlate, evidence_reader

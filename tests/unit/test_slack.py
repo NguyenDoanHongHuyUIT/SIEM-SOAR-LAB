@@ -4,7 +4,7 @@ import json
 import time
 import urllib.parse
 
-from siemsoar import slack
+from siemsoar.response import slack
 
 
 def _sign(secret, ts, body):
@@ -63,7 +63,7 @@ def test_respond_ignores_non_slack_hosts(monkeypatch):
 def test_every_button_has_its_own_action_id():
     """Slack answers invalid_blocks ("action_id already exists") when two buttons of one block share an action_id:
     observed on the real API with the first deployed card, every notification then fell back to SNS."""
-    from siemsoar import slack as sl
+    from siemsoar.response import slack as sl
     for plan in ("none", "ec2_isolate"):
         for gate in ("approval", "restore"):
             case = {"case_id": "C-1", "title": "t", "source": "guardduty", "rule_id": "r", "response_plan": {"type": plan}}
@@ -103,8 +103,8 @@ def test_card_shows_the_et_label_for_suricata():
 
 
 def test_review_context_is_shared_without_exposing_raw_data():
-    from siemsoar.explanation import decision_context
-    from siemsoar.notifier import approval_email
+    from siemsoar.analysis.explanation import decision_context
+    from siemsoar.response.notifier import approval_email
 
     case = {**CASE, "sample": True, "dry_run": True, "raw": {"secret": "private-log"},
             "origin": {"basis": "Matched policy", "policy_sha256": "b" * 64,
@@ -118,8 +118,8 @@ def test_review_context_is_shared_without_exposing_raw_data():
 
 
 def test_approval_card_quotes_aws_recommendation_and_medium_states_it():
-    from siemsoar.policy import policy
-    from siemsoar.schema import normalize_event
+    from siemsoar.decision.policy import policy
+    from siemsoar.detection.schema import normalize_event
 
     from tests.fixtures.events import guardduty_instance
 
@@ -137,8 +137,8 @@ def test_approval_card_quotes_aws_recommendation_and_medium_states_it():
 
 
 def test_review_shows_only_opening_observations_and_gate_specific_effects():
-    from siemsoar.explanation import decision_record
-    from siemsoar.notifier import approval_email
+    from siemsoar.analysis.explanation import decision_record
+    from siemsoar.response.notifier import approval_email
 
     case = {**CASE, "alert_count": 2, "extra": {"api_call": "ListBuckets", "remote_ip": "192.0.2.1",
             "user_agent": "private browser", "url": "private url", "access_key_id": "private key"},
@@ -158,7 +158,7 @@ def test_review_shows_only_opening_observations_and_gate_specific_effects():
 
 
 def test_review_bounds_untrusted_fields_and_retains_zero_values():
-    from siemsoar.explanation import decision_context
+    from siemsoar.analysis.explanation import decision_context
 
     case = {**CASE, "source": "wazuh", "extra": {"file_path": "/etc/x\n" + "x" * 4000, "user": "alice"}}
     text = decision_context(case)
@@ -172,12 +172,12 @@ def test_old_cases_with_a_numeric_severity_still_render():
     old = {"case_id": "C-OLD", "title": "T", "source": "guardduty", "rule_id": "r", "severity": 89.9, "severity_label": "critical",
            "risk_score": 77, "resource": {"type": "ec2_instance", "id": "i-1"}, "response_plan": {"type": "ec2_isolate"}}
     assert "critical (legacy score 89.9/100)" in _text(slack.card_blocks(old, "approval"))
-    from siemsoar.notifier import approval_email
+    from siemsoar.response.notifier import approval_email
     assert "critical (legacy score 89.9/100)" in approval_email(old, "approval")
 
 
 def test_approval_email_offers_the_stop_decision_and_the_recommendation():
-    from siemsoar.notifier import approval_email
+    from siemsoar.response.notifier import approval_email
     body = approval_email({**CASE, "recommendation": "Quoted text.", "approve_statement": "could not confirm"}, "approval")
     assert "approve | approve_and_stop | dismiss" in body and "Quoted text." in body and "Approving states: could not confirm" in body
     assert "Risk" not in body and "Asset criticality: High" in body

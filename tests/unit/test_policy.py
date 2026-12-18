@@ -7,8 +7,9 @@ import tomllib
 import boto3
 import pytest
 from handlers import enrich
-from siemsoar import pipeline, schema
-from siemsoar import policy as pol
+from siemsoar import pipeline
+from siemsoar.decision import policy as pol
+from siemsoar.detection import fields, guardduty, schema
 
 from tests.fixtures import events as ev
 from tests.fixtures.real_alerts import REAL_FIM_ALERT, REAL_SURICATA_ALERT, sshd_alert
@@ -165,7 +166,7 @@ def test_a_local_override_wins_over_the_ctid_table(monkeypatch):
     doc = _policy()
     doc["guardduty"]["mitre"]["overrides"] = [{"prefix": "UnauthorizedAccess:EC2/SSH", "techniques": ["T1021.004"],
                                                "basis": "operator-policy", "reason": "test"}]
-    monkeypatch.setattr(schema, "policy", lambda: doc)
+    monkeypatch.setattr(guardduty, "policy", lambda: doc)
     assert schema.gd_mitre("UnauthorizedAccess:EC2/SSHBruteForce") == ["T1021.004"]
     assert schema.gd_mitre("UnauthorizedAccess:EC2/RDPBruteForce") == ["T1110"]
 
@@ -173,7 +174,7 @@ def test_a_local_override_wins_over_the_ctid_table(monkeypatch):
 def test_removing_a_plan_from_policy_removes_the_response_but_keeps_the_resource_identity(monkeypatch):
     doc = _policy()
     doc["guardduty"]["plans"] = [p for p in doc["guardduty"]["plans"] if p["plan"] != "ec2_isolate"]
-    monkeypatch.setattr(schema, "policy", lambda: doc)
+    monkeypatch.setattr(guardduty, "policy", lambda: doc)
     a = schema.normalize_event(ev.guardduty_instance())
     assert a["response_plan"]["type"] == "none" and a["resource"]["id"] == "i-0abc1234def567890"
 
@@ -191,7 +192,7 @@ def test_dedup_key_fields_come_from_policy(monkeypatch):
     assert schema.normalize_event(other)["dedup_key"] != a["dedup_key"]
     doc = _policy()
     doc["dedup"]["suricata"] = ["rule_id", "resource_id"]  # operator decides one case per rule and sensor
-    monkeypatch.setattr(schema, "policy", lambda: doc)
+    monkeypatch.setattr(fields, "policy", lambda: doc)
     assert schema.normalize_event(other)["dedup_key"] == schema.normalize_event(ev.SURICATA)["dedup_key"]
 
 

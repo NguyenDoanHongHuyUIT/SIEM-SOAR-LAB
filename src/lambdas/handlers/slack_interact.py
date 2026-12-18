@@ -11,11 +11,12 @@ import json
 import logging
 import os
 
-from siemsoar import aws, notifier, slack
+from siemsoar import aws
 from siemsoar.config import settings
-from siemsoar.decisions import DecisionRejected, apply_decision
+from siemsoar.decision.approval import DecisionRejected, apply_decision
+from siemsoar.response import notifier, slack
 from siemsoar.ssm import get_param
-from siemsoar.store import CaseNotFound, CaseStore
+from siemsoar.storage.store import CaseNotFound, CaseStore
 
 log = logging.getLogger("handlers.slack_interact")
 

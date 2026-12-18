@@ -2,10 +2,10 @@
 import hashlib
 import json
 
-from .config import settings
-from .policy import policy
-from .schema import PLAN_EC2, PLAN_IAM, PLAN_NONE
-from .util import from_ddb, to_ddb
+from siemsoar.config import settings
+from siemsoar.decision.policy import policy
+from siemsoar.detection.schema import PLAN_EC2, PLAN_IAM, PLAN_NONE
+from siemsoar.util import from_ddb, to_ddb
 
 
 def target_hash(plan):

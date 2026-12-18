@@ -38,7 +38,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import evaluation  # noqa: F401 - initialize checkout paths for direct script execution
 
-from siemsoar.decisions import reviewed  # noqa: E402
+from siemsoar.decision.approval import reviewed  # noqa: E402
 from siemsoar.util import parse_iso  # noqa: E402
 
 from evaluation import ROOT as ROOT  # noqa: E402

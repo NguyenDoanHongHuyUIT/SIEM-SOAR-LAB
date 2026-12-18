@@ -5,7 +5,7 @@ from botocore.exceptions import ClientError
 from handlers import dispatch as handler
 from siemsoar import dispatch, pipeline
 from siemsoar.config import settings
-from siemsoar.schema import normalize_event
+from siemsoar.detection.schema import normalize_event
 
 from tests.fixtures.events import guardduty_instance
 
@@ -68,3 +68,27 @@ def test_uncertainty_does_not_authorize_restart(store, monkeypatch, conflict):
         dispatch.recover(store, api, cid)
     api.start_execution.assert_not_called()
     assert not store.get_case(cid).get("execution_arn")
+
+
+def test_initial_submission_uses_committed_config(store, sfn, monkeypatch):
+    commit = store.record_delivery
+
+    def change_after_write(*args):
+        result = commit(*args)
+        monkeypatch.setenv("APPROVAL_TIMEOUT_SECONDS", "8031")
+        return result
+
+    monkeypatch.setattr(store, "record_delivery", change_after_write)
+    result = pipeline.ingest(normalize_event(guardduty_instance()), store)
+    request = store.get_dispatch(result["case_id"])
+    assert sfn.started == [{"stateMachineArn": request["machine"], "name": result["case_id"], "input": request["payload"]}]
+    assert request["payload"] != dispatch.intent(result["case_id"], settings())["payload"]
+
+
+def test_wrong_initial_execution_is_never_confirmed(store, sfn, monkeypatch):
+    monkeypatch.setattr(sfn, "start_execution", lambda **kw: {"executionArn": "unrelated"})
+    with pytest.raises(ValueError, match="unexpected execution"):
+        pipeline.ingest(normalize_event(guardduty_instance()), store)
+    case, = store.list_cases()
+    assert not case.get("execution_arn")
+    assert store.get_dispatch(case["case_id"])["sk"] == "DISPATCH"

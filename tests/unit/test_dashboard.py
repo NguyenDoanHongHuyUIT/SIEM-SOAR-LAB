@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from siemsoar.schema import normalize_event
+from siemsoar.detection.schema import normalize_event
 
 from evaluation import evaluate as ev
 from evaluation.dashboard import render_dashboard

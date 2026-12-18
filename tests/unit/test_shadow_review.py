@@ -2,7 +2,7 @@
 import json
 
 import pytest
-from siemsoar.policy import policy
+from siemsoar.decision.policy import policy
 
 from evaluation import sysmon_shadow as shadow
 from tools import rulesctl

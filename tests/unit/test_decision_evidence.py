@@ -3,9 +3,13 @@ from copy import deepcopy
 
 import pytest
 from handlers import enrich, preflight
-from siemsoar import pipeline, policy, schema, scope
+from siemsoar import pipeline
+from siemsoar.analysis import scope
+from siemsoar.analysis.explanation import decision_record, origin_of, verify_evidence
+from siemsoar.decision import policy
+from siemsoar.decision.policy import policy_digest
+from siemsoar.detection import schema
 from siemsoar.errors import PreflightFailed
-from siemsoar.explanation import decision_record, origin_of, policy_digest, verify_evidence
 
 from tests.fixtures.events import WAZUH_FIM, guardduty_instance, guardduty_key
 from tools import refdata

@@ -2,55 +2,26 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 import logging
 import random
 import time
 from collections.abc import Callable
 
-from botocore.exceptions import ClientError
-
-from . import aws, dispatch
-from .config import settings
-from .explanation import origin_of
-from .states import Status, is_terminal
-from .store import CaseNotFound, CaseStore
-from .util import new_case_id
+from siemsoar import aws, dispatch
+from siemsoar.analysis.explanation import origin_of
+from siemsoar.config import settings
+from siemsoar.states import Status, is_terminal
+from siemsoar.storage.evidence import store_raw
+from siemsoar.storage.store import CaseNotFound, CaseStore
+from siemsoar.util import new_case_id
 
 log = logging.getLogger("ingest")
-
-
-def store_raw(alert: dict) -> dict | None:
-    """Persist the raw alert as evidence (best effort: never block case creation)."""
-    bucket = settings().evidence_bucket
-    if not bucket:
-        return None
-    body = json.dumps(alert["raw"], default=str).encode()
-    digest = hashlib.sha256(body).hexdigest()
-    key = f"raw/{alert['event_time'][:10]}/{alert['source']}-{digest}.json"
-    try:
-        result = aws.client("s3").put_object(Bucket=bucket, Key=key, Body=body, ContentType="application/json")
-        return {"key": key, "sha256": digest, "version_id": result.get("VersionId"),
-                "truncated": bool(alert["raw"].get("_truncated"))}
-    except ClientError:
-        log.warning("raw alert store failed", exc_info=True)
-        return None
-
-
-def _start(case_id: str) -> str:
-    cfg = settings()
-    res = aws.client("stepfunctions").start_execution(
-        stateMachineArn=cfg.state_machine_arn, name=case_id,
-        input=dispatch.intent(case_id, cfg)["payload"])
-    return res["executionArn"]
 
 
 def ingest(alert: dict, store: CaseStore | None = None,
            start: Callable[[str], str] | None = None) -> dict:
     """Persist each delivery once, then dispatch the workflow for a newly opened case."""
     store = store or CaseStore()
-    start = start or _start
     delivery = f"{alert['source']}:{alert.get('delivery_id') or alert['source_id']}"
     duplicate = {"action": "duplicate_delivery", "source_id": alert["source_id"]}
     if store.delivery_seen(delivery):
@@ -70,6 +41,7 @@ def ingest(alert: dict, store: CaseStore | None = None,
         "extra": alert.get("extra"), "raw_ref": evidence["key"] if evidence else None,
         "origin": origin_of(alert, evidence),
     }
+    request = dispatch.intent(case_id, cfg)
     for attempt in range(5):
         if attempt:
             # Spread contenders across the next retry, bounded well below the ingest timeout.
@@ -87,7 +59,7 @@ def ingest(alert: dict, store: CaseStore | None = None,
                     or bool(current.get("sample")) != bool(alert.get("sample"))):
                 store.release_dedup(alert["dedup_key"], lock["case_id"])
                 continue
-        if store.record_delivery(delivery, case, cfg.dedup_window, lock, current):
+        if store.record_delivery(delivery, case, cfg.dedup_window, request, lock, current):
             if current:
                 return {"case_id": current["case_id"], "action": "deduplicated"}
             break
@@ -95,7 +67,7 @@ def ingest(alert: dict, store: CaseStore | None = None,
         raise RuntimeError("delivery contention: retry with fresh case state")
     # Never remove a committed receipt on an ambiguous StartExecution response.
     # The stream consumer reconciles or retries the same Standard execution.
-    execution_arn = start(case_id)
-    dispatch.confirm(store, case_id, execution_arn)
+    execution_arn = start(case_id) if start else dispatch.submit(aws.client("stepfunctions"), case_id, request)
+    store.confirm_dispatch(case_id, execution_arn)
     log.info("case created", extra={"ctx": {"case_id": case_id, "source": alert["source"]}})
     return {"case_id": case_id, "action": "created", "execution_arn": execution_arn}

@@ -23,7 +23,7 @@ def export(prefix: str, out: Path) -> dict:
     os.environ.setdefault("NAME_PREFIX", prefix)
     os.environ.setdefault("CASES_TABLE", f"{prefix}-cases")
     from siemsoar import aws
-    from siemsoar.store import CaseStore
+    from siemsoar.storage.store import CaseStore
 
     store = CaseStore()
     account = aws.client("sts").get_caller_identity()["Account"]

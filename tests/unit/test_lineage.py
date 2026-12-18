@@ -2,7 +2,8 @@ from copy import deepcopy
 
 import pytest
 from botocore.exceptions import ClientError
-from siemsoar import aws, pipeline, schema
+from siemsoar import aws, pipeline
+from siemsoar.detection import schema
 from siemsoar.util import iso
 
 from evaluation.dashboard import render_dashboard

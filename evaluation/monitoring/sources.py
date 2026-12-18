@@ -26,7 +26,7 @@ CONTAINMENT_EVENTS = {"ModifyInstanceAttribute", "ModifyNetworkInterfaceAttribut
                       "DeleteAccessKey", "DeactivateMFADevice", "PutUserPolicy", "PutRolePolicy"}
 SOAR_PRINCIPAL_MARKERS = ("-fn-", "-sfn-role", "-lab-scheduler")  # roles created by infra/modules/serverless-core
 BASELINE_WINDOW = timedelta(hours=6)
-# GuardDuty Resource.ResourceType -> the SOAR plan for the same response (siemsoar.schema.PLAN_EC2 / PLAN_IAM), so a
+# GuardDuty Resource.ResourceType -> the SOAR plan for the same response (siemsoar.detection.schema.PLAN_EC2 / PLAN_IAM), so a
 # console drill is compared with SOAR cases that did the same thing
 PLAN_OF_RESOURCE = {"Instance": "ec2_isolate", "AccessKey": "iam_key_disable"}
 

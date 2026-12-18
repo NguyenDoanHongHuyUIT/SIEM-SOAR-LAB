@@ -29,7 +29,7 @@ python -m evaluation.assurance --events events.json
 
 ## Mở rộng
 
-Với biến thể mới của cùng engine, thêm metadata có tài liệu nguồn, mẫu kiểm thử dương và âm, rồi kiểm tra bằng công cụ hiện hữu ở trạng thái shadow. Khai báo kỳ vọng trước khi chạy. Không dùng mẫu nhà cung cấp để đo khả năng phát hiện. Chỉ thêm hành động mới khi đã có cách xác minh mục tiêu, thu thập dữ kiện, kiểm tra phạm vi, phê duyệt, kiểm tra lại trước thực thi và khôi phục. Các phần dùng chung nằm ở `schema.py`, `handlers/enrich.py` và `siemsoar/scope.py`. Mỗi engine mới cần bộ chuẩn hóa và cách xác thực nguồn riêng trước khi phân loại.
+Với biến thể mới của cùng engine, thêm metadata có tài liệu nguồn, mẫu kiểm thử dương và âm, rồi kiểm tra bằng công cụ hiện hữu ở trạng thái shadow. Khai báo kỳ vọng trước khi chạy. Không dùng mẫu nhà cung cấp để đo khả năng phát hiện. Chỉ thêm hành động mới khi đã có cách xác minh mục tiêu, thu thập dữ kiện, kiểm tra phạm vi, phê duyệt, kiểm tra lại trước thực thi và khôi phục. Các phần dùng chung nằm ở `siemsoar/detection/schema.py`, `handlers/enrich.py` và `siemsoar/analysis/scope.py`. Mỗi engine mới cần bộ chuẩn hóa và cách xác thực nguồn riêng trước khi phân loại.
 
 
 ## Kiểm tra một quyết định

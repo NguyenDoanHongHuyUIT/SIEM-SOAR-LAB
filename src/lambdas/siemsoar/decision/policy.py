@@ -13,7 +13,7 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
-from .playbooks import catalog
+from siemsoar.decision.playbooks import catalog
 
 POLICY_PATH = Path(__file__).with_name("policy.toml")
 PLANS = frozenset(catalog()["playbooks"])
@@ -172,3 +172,8 @@ def finding_reference() -> dict:
 @cache
 def finding_techniques() -> dict[str, list[str]]:
     return finding_reference()["finding_types"]
+
+
+@cache
+def policy_digest() -> str:
+    return hashlib.sha256(POLICY_PATH.read_bytes()).hexdigest()

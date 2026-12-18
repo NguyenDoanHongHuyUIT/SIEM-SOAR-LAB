@@ -3,7 +3,7 @@ import json
 import pytest
 from handlers import ingest as ingest_handler
 from handlers import notify as notify_handler
-from siemsoar.decisions import DecisionRejected, apply_decision
+from siemsoar.decision.approval import DecisionRejected, apply_decision
 from siemsoar.states import Status
 
 from tests.fixtures import events as ev

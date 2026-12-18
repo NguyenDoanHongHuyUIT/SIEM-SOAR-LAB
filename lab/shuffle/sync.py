@@ -52,7 +52,7 @@ def main():
     if args.initialize:
         call("POST", "users/register", auth)
     call("POST", "login", auth)
-    catalog = json.loads((ROOT.parents[1] / "src/lambdas/siemsoar/playbooks.json").read_bytes())
+    catalog = json.loads((ROOT.parents[1] / "src/lambdas/siemsoar/decision/playbooks.json").read_bytes())
     expected = design(catalog)
     matches = [w for w in call("GET", "workflows") if w["name"] == expected["name"]]
     if not matches:

@@ -19,7 +19,7 @@ from tools.playbooks.states import VERIFY_RETRY, info, task, wait_for_decision
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 OUT = SRC / "workflow/case_workflow.asl.json"
-CATALOG = SRC / "lambdas/siemsoar/playbooks.json"
+CATALOG = SRC / "lambdas/siemsoar/decision/playbooks.json"
 
 
 def compile_workflow():

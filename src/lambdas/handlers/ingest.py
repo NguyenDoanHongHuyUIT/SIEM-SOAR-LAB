@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import logging
 
+from siemsoar.detection.schema import UnsupportedEvent, normalize_event
 from siemsoar.pipeline import ingest
-from siemsoar.schema import UnsupportedEvent, normalize_event
 
 log = logging.getLogger("handlers.ingest")
 

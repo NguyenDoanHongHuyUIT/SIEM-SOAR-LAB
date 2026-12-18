@@ -8,7 +8,7 @@ from siemsoar.util import from_ddb
 
 def live_history(prefix=None):
     """Resolve the requested table once. Preserve explicit environment overrides."""
-    from siemsoar.store import CaseStore
+    from siemsoar.storage.store import CaseStore
     table = os.getenv("CASES_TABLE") or (f"{prefix}-cases" if prefix is not None else None)
     return read_history(CaseStore(table).table)
 

@@ -1,7 +1,7 @@
 """DynamoDB stream fallback. A failed batch is retried by the event source mapping."""
 from siemsoar import aws
 from siemsoar.dispatch import recover
-from siemsoar.store import CaseStore
+from siemsoar.storage.store import CaseStore
 
 
 def handler(event, context=None):

@@ -104,7 +104,7 @@ def test_every_rule_is_exercised_by_a_scenario():
 
 
 def test_run_ids_match_the_normaliser_regex_and_templating():
-    from siemsoar.schema import RUN_ID_RE
+    from siemsoar.detection.schema import RUN_ID_RE
     rid = runner.new_run_id("host-useradd")
     assert RUN_ID_RE.search(f"x run_id={rid} y").group(1) == rid
     assert runner.render("echo {run_id} {short}", "run-1-a-beef") == "echo run-1-a-beef beef"
@@ -164,7 +164,7 @@ def test_a_run_that_never_executed_does_not_steal_the_next_runs_case():
 
 
 def test_the_runner_refuses_to_attack_a_host_a_case_still_contains(monkeypatch):
-    from siemsoar import response
+    from siemsoar.response import actions as response
     r = object.__new__(runner.Runner)
     r.instance = lambda role: "i-06c071a9fc8745d6c"
     tags = {"siemsoar:role": "suricata-sensor", response.CASE_TAG: "C-20261019T043905-0eb8db"}
@@ -478,7 +478,9 @@ def test_a_robustness_run_whose_harness_failed_after_the_system_ran_is_not_repor
 def test_the_runner_records_a_failed_recovery_as_a_harness_check_not_as_a_run_that_never_executed(monkeypatch):
     from types import SimpleNamespace
 
-    from siemsoar import decisions, evidence, response
+    from siemsoar.decision import approval as decisions
+    from siemsoar.response import actions as response
+    from siemsoar.storage import evidence
     r = object.__new__(runner.Runner)
     r.dry_run, r.wait, r.log = False, False, (lambda m: None)
     r.store = SimpleNamespace(put_run=lambda run: None, list_audit=lambda cid: [{"action": "notified:failed"}])
@@ -506,7 +508,9 @@ def test_the_runner_records_a_failed_recovery_as_a_harness_check_not_as_a_run_th
 def test_a_recovery_that_ran_and_did_not_bring_the_host_back_still_fails_the_run(monkeypatch):
     from types import SimpleNamespace
 
-    from siemsoar import decisions, evidence, response
+    from siemsoar.decision import approval as decisions
+    from siemsoar.response import actions as response
+    from siemsoar.storage import evidence
     r = object.__new__(runner.Runner)
     r.dry_run, r.wait, r.log = False, False, (lambda m: None)
     r.store = SimpleNamespace(put_run=lambda run: None, list_audit=lambda cid: [{"action": "notified:failed"}])
@@ -1277,7 +1281,7 @@ def test_lab_procedure_techniques_are_reported_but_not_counted_as_coverage():
 
 
 def test_runner_only_closes_expected_provider_samples(monkeypatch):
-    from siemsoar import decisions
+    from siemsoar.decision import approval as decisions
     calls = []
     monkeypatch.setattr(decisions, "apply_decision", lambda store, cid, gate, decision, actor, channel:
                         calls.append((cid, gate, decision, actor, channel)))

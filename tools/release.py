@@ -21,7 +21,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src" / "lambdas"))
 
 from botocore.exceptions import WaiterError  # noqa: E402
-from siemsoar import aws, response  # noqa: E402
+from siemsoar import aws  # noqa: E402
+from siemsoar.response import actions as response  # noqa: E402
 
 TARGETS = {"manager": "wazuh-manager", "sensor": "suricata-sensor"}
 

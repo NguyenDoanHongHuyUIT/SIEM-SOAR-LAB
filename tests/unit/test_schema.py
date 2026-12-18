@@ -1,5 +1,5 @@
 import pytest
-from siemsoar import schema
+from siemsoar.detection import schema
 
 from tests.fixtures import events as ev
 from tests.fixtures.real_alerts import REAL_SURICATA_ALERT
@@ -182,3 +182,19 @@ def test_temporary_credentials_are_one_identity_and_never_a_key_to_disable():
     assert a["dedup_key"] == b["dedup_key"] and a["response_plan"]["type"] == "none"
     long_term = finding("AKIAIOSFODNN7EXAMPLE")
     assert long_term["response_plan"]["type"] == "iam_key_disable" and long_term["resource"]["id"].endswith("EXAMPLE")
+
+
+@pytest.mark.parametrize("event", [ev.guardduty_instance(), ev.guardduty_key(), ev.WAZUH_FIM, ev.SURICATA])
+def test_detail_replay_matches_initial_detection(event):
+    alert = schema.normalize_event(event)
+    alert.pop("envelope_scope")
+    assert schema.normalize_detail(alert["source"], event["detail"]) == alert
+
+
+def test_replay_requires_a_verified_source():
+    with pytest.raises(schema.UnsupportedEvent):
+        schema.normalize_detail("unknown", ev.WAZUH_FIM["detail"])
+    with pytest.raises(schema.InvalidEvent):
+        schema.normalize_detail("wazuh", ev.SURICATA["detail"])
+    with pytest.raises(schema.InvalidEvent):
+        schema.normalize_detail("suricata", ev.WAZUH_FIM["detail"])

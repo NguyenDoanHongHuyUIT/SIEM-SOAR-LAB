@@ -5,8 +5,9 @@ import json
 import boto3
 import pytest
 from handlers import ingest as ingest_handler
-from siemsoar import evidence, response
-from siemsoar.decisions import apply_decision
+from siemsoar.decision.approval import apply_decision
+from siemsoar.response import actions as response
+from siemsoar.storage import evidence
 
 from evaluation import evaluate
 from tests import asl_runner
@@ -56,7 +57,7 @@ def gates(*script):
         action = queue.pop(0)
         if action == "timeout":
             raise asl_runner.Timeout()
-        from siemsoar.store import CaseStore
+        from siemsoar.storage.store import CaseStore
         apply_decision(CaseStore(), data["case_id"], gate, action, actor="slack:UTEST")
 
     callback.remaining = queue
@@ -185,7 +186,7 @@ def test_sample_finding_without_real_resource_is_acknowledge_only(store, sfn):
 def _notify_only(store, cid, reason):
     """Out of scope is known before the human is asked: the card offers acknowledge/dismiss, never an approval that
     preflight would have to refuse."""
-    from siemsoar.decisions import DecisionRejected
+    from siemsoar.decision.approval import DecisionRejected
 
     def try_approve_then_acknowledge(gate, data, token):
         with pytest.raises(DecisionRejected, match="use acknowledge"):
@@ -820,7 +821,7 @@ def test_verify_refuses_a_key_that_is_still_active(store, sfn, monkeypatch, iam_
 
 
 def test_a_dry_run_is_recorded_as_a_dry_run_and_never_announced_as_verified(store, sfn, monkeypatch):
-    from siemsoar import notifier
+    from siemsoar.response import notifier
     sent = []
     monkeypatch.setattr(notifier, "sns_publish", lambda subject, text: sent.append(f"{subject}\n{text}"))
     lab = Lab()
@@ -939,9 +940,10 @@ def test_effective_proposal_scored_after_scope_checks(store, sfn, tags, severity
 
 
 def test_rule_approval_requires_versioned_review_and_reason(store, sfn):
-    from siemsoar import playbooks, slack
-    from siemsoar.decisions import DecisionRejected
-    from siemsoar.explanation import decision_record, verify_evidence
+    from siemsoar.analysis.explanation import decision_record, verify_evidence
+    from siemsoar.decision import playbooks
+    from siemsoar.decision.approval import DecisionRejected
+    from siemsoar.response import slack
 
     bucket = "siemsoar-evidence-test"
     boto3.client("s3").put_bucket_versioning(Bucket=bucket, VersioningConfiguration={"Status": "Enabled"})

@@ -6,11 +6,12 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 
 from botocore.exceptions import ClientError
-from siemsoar import evidence, response
-from siemsoar.notifier import notify_case
-from siemsoar.schema import PLAN_EC2
+from siemsoar.detection.schema import PLAN_EC2
+from siemsoar.response import actions as response
+from siemsoar.response.notifier import notify_case
 from siemsoar.states import TERMINAL, Status
-from siemsoar.store import InvalidTransition
+from siemsoar.storage import evidence
+from siemsoar.storage.store import InvalidTransition
 
 from handlers._common import dry_run_of, load, state_of
 

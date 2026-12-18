@@ -10,8 +10,8 @@ import json
 
 from botocore.exceptions import ClientError
 
-from . import aws
-from .util import iso
+from siemsoar import aws
+from siemsoar.util import iso
 
 ISOLATION_SG_NAME = "siemsoar-isolation"
 CASE_TAG = "siemsoar:isolated-case"

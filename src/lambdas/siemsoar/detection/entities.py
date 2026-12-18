@@ -4,7 +4,7 @@ import json
 import re
 from ipaddress import ip_address
 
-from .schema import dig
+from siemsoar.detection.schema import dig
 
 VERSION = 1
 

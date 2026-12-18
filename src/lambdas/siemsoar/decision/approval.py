@@ -6,10 +6,11 @@ import json
 
 from botocore.exceptions import ClientError
 
-from . import aws, playbooks, review
-from .states import Status
-from .store import CaseStore, InvalidTransition, TokenError
-from .util import iso
+from siemsoar import aws
+from siemsoar.decision import playbooks, review
+from siemsoar.states import Status
+from siemsoar.storage.store import CaseStore, InvalidTransition, TokenError
+from siemsoar.util import iso
 
 APPROVAL_DECISIONS = {"approve": Status.APPROVED, "approve_and_stop": Status.APPROVED, "dismiss": Status.DISMISSED,
                       "acknowledge": Status.ACKNOWLEDGED}
@@ -114,7 +115,7 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
     store.audit(case_id, f"decision:{gate}:{decision}", actor,
                 {"channel": channel, **({"reason": reason} if reason else {}), **(detail or {})})
     if update_card:
-        from .notifier import close_card  # late import: notifier pulls the Slack/SNS clients
+        from siemsoar.response.notifier import close_card  # late import: notifier pulls the Slack/SNS clients
 
         close_card(store.get_case(case_id), f"*{decision}* by `{actor}` via {channel}")
     return output
