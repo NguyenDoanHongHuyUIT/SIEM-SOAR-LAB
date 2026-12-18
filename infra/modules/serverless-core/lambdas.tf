@@ -27,7 +27,8 @@ locals {
   ddb_scope = {
     for purpose, keys in {
       cases     = ["CASE#*"]
-      ingest    = ["ALERT#*", "DEDUP#*", "CASE#*"]
+      ingest    = ["ALERT#*", "DEDUP#*", "CASE#*", "DISPATCH#*"]
+      dispatch  = ["DISPATCH#*"]
       preflight = ["CASE#*", "BREAKER#isolation"]
       cleanup   = ["ALERT#*", "DEDUP#*"]
       } : purpose => [
@@ -171,6 +172,17 @@ locals {
       timeout = 30, memory = 256
       statements = [
         merge(local.st.ddb, { conditions = local.ddb_scope.ingest }), local.st.ddb_delete, local.st.s3_raw, local.st.sfn_start,
+        { actions = ["sqs:SendMessage"], resources = [aws_sqs_queue.ingest_dlq.arn] }
+      ]
+    }
+    dispatch = {
+      timeout = 30, memory = 256
+      statements = [
+        local.st.sfn_start,
+        { actions = ["states:DescribeExecution"], resources = ["arn:aws:states:${local.region}:${local.account_id}:execution:${local.sfn_name}:C-*"] },
+        { actions = ["dynamodb:GetItem"], resources = [aws_dynamodb_table.cases.arn], conditions = local.ddb_scope.dispatch },
+        { actions = ["dynamodb:GetItem", "dynamodb:UpdateItem"], resources = [aws_dynamodb_table.cases.arn], conditions = local.ddb_scope.cases },
+        { actions = ["dynamodb:DescribeStream", "dynamodb:GetRecords", "dynamodb:GetShardIterator", "dynamodb:ListStreams"], resources = [aws_dynamodb_table.cases.stream_arn] },
         { actions = ["sqs:SendMessage"], resources = [aws_sqs_queue.ingest_dlq.arn] }
       ]
     }

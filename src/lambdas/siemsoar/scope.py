@@ -2,6 +2,7 @@
 import hashlib
 import json
 
+from .config import settings
 from .policy import policy
 from .schema import PLAN_EC2, PLAN_IAM, PLAN_NONE
 from .util import from_ddb, to_ddb
@@ -79,8 +80,21 @@ def consistent(case, digest):
     checks = trace.get("checks") or []
     if len(checks) != len(CHECKS[action]):
         return False
+    cfg = settings()
+    bindings = {
+        "protected": {"path": "Tags", "setting": "PROTECTED_TAG", "key": cfg.protected_tag,
+                      "operator": "absent_or_false"},
+        "workload": {"path": "Tags", "setting": "ZONE_TAG", "key": cfg.zone_tag, "operator": "equals"},
+        "allowed_prefix": {"path": "resource.accessKeyDetails.userName", "setting": "IAM_TARGET_PREFIX",
+                           "expected": cfg.iam_target_prefix, "operator": "starts_with",
+                           "value_ref": "response_plan.params.user_name"},
+        "user_exists": {"source": "iam:ListUserTags", "path": "Tags"},
+        "key_active": {"path": "AccessKeyMetadata[].Status", "operator": "equals"},
+    }
     for item, (field, required) in zip(checks, CHECKS[action], strict=True):
         obs = item.get("observation") or {}
+        if any(obs.get(k) != v for k, v in bindings.get(field, {}).items()):
+            return False
         if (item.get("field") != field or item.get("actual") is not required or item.get("required") is not required
                 or item.get("passed") is not True or item.get("state") != "pass"
                 or not obs.get("source") or not obs.get("path") or not obs.get("observed_at")):

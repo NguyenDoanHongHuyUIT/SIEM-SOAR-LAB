@@ -254,8 +254,13 @@ class CaseStore:
                       "event_time": case["event_time"], "origin": case["origin"]}
         audit = put({"pk": pk, "sk": f"AUDIT#{ts}#{secrets.token_hex(8)}", "ts": ts, "action": action,
                      "actor": "system", "detail": detail})
+        writes = [receipt, owner, meta, audit]
+        if current is None:
+            from .config import settings
+            from .dispatch import intent
+            writes.insert(1, put(intent(cid, settings())))
         try:
-            self.table.meta.client.transact_write_items(TransactItems=[receipt, owner, meta, audit],
+            self.table.meta.client.transact_write_items(TransactItems=writes,
                                                         ClientRequestToken=secrets.token_hex(16))
             return True
         except ClientError as err:

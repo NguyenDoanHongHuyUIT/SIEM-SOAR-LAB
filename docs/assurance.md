@@ -145,3 +145,20 @@ Chỉnh `--target-count` theo số máy đích thực tế. Lệnh đầu dùng 
 Khi nhận mới hoặc gộp cảnh báo, DynamoDB ghi dấu giao nhận, khóa chống trùng, META và audit trong cùng giao dịch. Nếu trạng thái, chủ khóa hoặc bộ đếm thay đổi, luồng đọc lại trước khi thử tiếp. Tối đa 5 vòng trong một lần gọi Lambda, sau đó trả lỗi cho cơ chế thử lại. Ghi giao dịch có thể tăng chi phí DynamoDB. Ghi S3 và khởi chạy Step Functions vẫn nằm ngoài giao dịch. Luôn kiểm tra thiếu bằng chứng S3 và đối chiếu workflow sau gián đoạn.
 
 Bài kiểm thử cục bộ dùng sự kiện giả lập, bao gồm ghi audit bị từ chối, thay đổi xen kẽ và một lô gửi lại. Để đo tải thực tế, chốt trước số lượt, nhịp gửi, tỷ lệ trùng, giới hạn chi phí và tiêu chí dừng. Ghi lại số ID duy nhất, số bản ghi audit, số workflow, độ trễ và lỗi bị giới hạn tài nguyên. Tách riêng lượt thử tải khỏi số đo độ chính xác phát hiện.
+
+## Phân tích chỉ đọc
+
+```powershell
+python -m evaluation.analysis --verify-bucket $env:EVIDENCE_BUCKET --minutes 1440 --gap-seconds 300 --out reports/analysis.json
+```
+
+Lệnh đọc DynamoDB và các phiên bản bằng chứng trên S3. Các số trong ví dụ là tham số do người phân tích chọn. `minutes` chỉ giới hạn thống kê tiếp nhận theo giờ ghi vụ việc hoặc gộp cảnh báo. Không thấy cảnh báo trong khoảng này chưa đủ kết luận cảm biến ngừng hoạt động. `unmarked` vẫn có thể là hoạt động thử nghiệm.
+
+* `integrity` đối chiếu toàn bộ lịch sử. `peer_pairs` chỉ ghép trực tiếp hai cảnh báo đã xác minh từ hai nguồn trên cùng tài nguyên, cùng IP đối tác, trong khoảng cách thời gian đã chọn và không mang dấu lượt thử. Liên hệ này cần người phân tích xem xét.
+* `detection` tách các lượt đủ điều kiện theo SHA bản phát hành. Chỉ tính kỳ vọng bắt buộc với mã thu thập duy nhất, đúng nguồn và có metadata trong bản phát hành. Việc có metadata chưa chứng minh cảm biến đã nạp quy tắc. `hit/miss` áp dụng cho kỳ vọng phát hiện, `false_positive/quiet` cho đối chứng lành tính đã khai báo cần kiểm tra báo nhầm. Không tự chuyển quy tắc sang active.
+* Thêm `--workload-zone` hoặc `--iam-prefix` để xem đề xuất từng được phép nào sẽ bị chặn nếu đổi điều kiện. Chỉ so sánh khi có bằng chứng mở vụ việc đã xác minh và dữ liệu phù hợp với cấu hình cục bộ, chính sách và workflow hiện hành. Không suy diễn tác động lên những đề xuất đã bị chặn.
+* Khi chủ động tra cứu IP qua `soarctl investigate`, có thể thêm `--cache-file reports/intel.db --cache-ttl-seconds 600`. TTL là giới hạn tuổi để tái sử dụng, không phải thời hạn xóa dữ liệu. Chỉ lưu kết quả thành công đã lọc, kèm chữ ký HMAC theo khóa API, nhà cung cấp, IP và cửa sổ AbuseIPDB. Giữ tệp riêng tư. Khi hết hạn có thể phát sinh yêu cầu mới. Kết quả tra cứu không thay đổi hành động SOAR.
+
+## Phục hồi khởi chạy
+
+Giao dịch tạo vụ việc ghi thêm DISPATCH. Luồng DynamoDB chỉ chuyển khóa sang Lambda phục hồi. Lambda tìm execution theo tên vụ việc, đối chiếu đầu vào và lưu ARN còn thiếu. Chỉ gửi lại khi chưa tìm thấy execution, trạng thái còn NEW và cấu hình khớp. Giới hạn phục hồi là một giờ, tối đa năm lần thử lại từ stream. Bản ghi yêu cầu đặt TTL một ngày. Khi có lỗi kéo dài, kiểm tra cảnh báo Lambda, metadata lỗi stream trong ingest DLQ và `missing_execution_reference`. Không gửi lại metadata stream như một cảnh báo mới. Các bước duyệt và kiểm tra trước hành động vẫn bắt buộc.

@@ -11,7 +11,7 @@ from collections.abc import Callable
 
 from botocore.exceptions import ClientError
 
-from . import aws
+from . import aws, dispatch
 from .config import settings
 from .explanation import origin_of
 from .states import Status, is_terminal
@@ -42,7 +42,7 @@ def _start(case_id: str) -> str:
     cfg = settings()
     res = aws.client("stepfunctions").start_execution(
         stateMachineArn=cfg.state_machine_arn, name=case_id,
-        input=json.dumps({"case_id": case_id, "config": cfg.workflow_config()}))
+        input=dispatch.intent(case_id, cfg)["payload"])
     return res["executionArn"]
 
 
@@ -93,13 +93,9 @@ def ingest(alert: dict, store: CaseStore | None = None,
             break
     else:
         raise RuntimeError("delivery contention: retry with fresh case state")
-    try:
-        execution_arn = start(case_id)
-    except Exception as err:
-        store.release_dedup(alert["dedup_key"], case_id)
-        store.transition(case_id, Status.FAILED, detail={"reason": "start_execution_failed", "error": str(err)})
-        store.forget_delivery(delivery)
-        raise
-    store.update_case(case_id, execution_arn=execution_arn)
+    # Never remove a committed receipt on an ambiguous StartExecution response.
+    # The stream consumer reconciles or retries the same Standard execution.
+    execution_arn = start(case_id)
+    dispatch.confirm(store, case_id, execution_arn)
     log.info("case created", extra={"ctx": {"case_id": case_id, "source": alert["source"]}})
     return {"case_id": case_id, "action": "created", "execution_arn": execution_arn}

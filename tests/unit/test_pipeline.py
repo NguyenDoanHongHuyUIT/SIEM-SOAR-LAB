@@ -57,16 +57,16 @@ def test_dedup_target_closed_opens_new_case(store, sfn):
     assert second["action"] == "created" and second["case_id"] != first["case_id"]
 
 
-def test_start_failure_releases_lock_and_marks_failed(store, sfn):
+def test_start_failure_keeps_one_recoverable_intent(store, sfn):
     sfn.fail_start = True
     alert = schema.normalize_event(ev.guardduty_instance(fid="f9"))
     with pytest.raises(RuntimeError):
         pipeline.ingest(alert)
     sfn.fail_start = False
-    # EventBridge retries the SAME finding: it must open a case, not be swallowed as a duplicate delivery
-    retry = pipeline.ingest(alert)
-    assert retry["action"] == "created"
-    assert len(store.list_cases("FAILED")) == 1
+    assert pipeline.ingest(alert)["action"] == "duplicate_delivery"
+    case, = store.list_cases()
+    assert case["status"] == "NEW" and not case.get("execution_arn")
+    assert store.table.get_item(Key={"pk": "DISPATCH#" + case["case_id"], "sk": "DISPATCH"})["Item"]["payload"]
 
 
 def test_orphaned_dedup_lock_does_not_block_new_alerts(store, sfn):

@@ -23,6 +23,10 @@ def checks(target_count=0):
     yield "fn-ingest", "dynamodb:UpdateItem", "BREAKER#isolation", False
     yield "fn-ingest", "dynamodb:PutItem", "ALERT#probe", True
     yield "fn-ingest", "dynamodb:PutItem", "DEDUP#probe", True
+    yield "fn-ingest", "dynamodb:PutItem", "DISPATCH#probe", True
+    yield "fn-dispatch", "dynamodb:GetItem", "DISPATCH#probe", True
+    yield "fn-dispatch", "dynamodb:UpdateItem", "CASE#probe", True
+    yield "fn-dispatch", "dynamodb:PutItem", "RUN#probe", False
 
 
 def review(iam, prefix, region, target_count=0):

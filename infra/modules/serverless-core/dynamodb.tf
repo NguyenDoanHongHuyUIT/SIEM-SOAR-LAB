@@ -1,9 +1,11 @@
 # Single-table design, see src/lambdas/siemsoar/store.py for the item layout.
 resource "aws_dynamodb_table" "cases" {
-  name         = "${var.name_prefix}-cases"
-  billing_mode = "PAY_PER_REQUEST"
-  hash_key     = "pk"
-  range_key    = "sk"
+  name             = "${var.name_prefix}-cases"
+  billing_mode     = "PAY_PER_REQUEST"
+  stream_enabled   = true
+  stream_view_type = "KEYS_ONLY"
+  hash_key         = "pk"
+  range_key        = "sk"
 
   attribute {
     name = "pk"
@@ -54,4 +56,26 @@ resource "aws_dynamodb_table" "cases" {
   }
 
   tags = { Zone = "security" }
+}
+
+# Only the dedicated outbox key is routed. The handler ignores TTL removal records.
+resource "aws_lambda_event_source_mapping" "dispatch" {
+  event_source_arn              = aws_dynamodb_table.cases.stream_arn
+  function_name                 = aws_lambda_function.fn["dispatch"].arn
+  starting_position             = "TRIM_HORIZON"
+  batch_size                    = 1
+  maximum_retry_attempts        = 5
+  maximum_record_age_in_seconds = 3600
+
+  filter_criteria {
+    filter {
+      pattern = jsonencode({ dynamodb = { Keys = { sk = { S = ["DISPATCH"] } } } })
+    }
+  }
+
+  destination_config {
+    on_failure {
+      destination_arn = aws_sqs_queue.ingest_dlq.arn
+    }
+  }
 }
