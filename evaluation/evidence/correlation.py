@@ -1,6 +1,4 @@
 """Read-only entity timelines. A shared subject is not an incident verdict."""
-import hashlib
-import json
 import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime, timedelta
@@ -11,6 +9,7 @@ from siemsoar.detection.schema import InvalidEvent, UnsupportedEvent, normalize_
 from siemsoar.util import from_ddb, to_ddb
 
 from evaluation.evidence.provenance import lineage
+from evaluation.evidence.source_check import read_raw
 
 
 def evidence_reader(client, bucket):
@@ -20,11 +19,12 @@ def evidence_reader(client, bucket):
         if not ref.get("version_id") or ref["version_id"] == "null":
             return "unversioned"
         try:
-            with client.get_object(Bucket=bucket, Key=ref["key"], VersionId=ref["version_id"])["Body"] as stream:
-                body = stream.read(1048577)
-            if len(body) > 1048576 or hashlib.sha256(body).hexdigest() != ref["sha256"]:
-                return "digest_mismatch"
-            alert = normalize_detail(origin["source"], json.loads(body))
+            if not ref.get("sha256"):
+                return "incomplete_reference"
+            payload, error = read_raw(client, bucket, ref["key"], ref["version_id"], ref["sha256"])
+            if error:
+                return error
+            alert = normalize_detail(origin["source"], payload)
             subject = entities.resolve(alert, origin.get("envelope_scope") or {})
             if (alert["source"] != origin["source"] or alert["rule_id"] != origin["rule_id"]
                     or alert["event_time"] != time or (alert.get("delivery_id") or alert["source_id"]) != origin["delivery_id"]

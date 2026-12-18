@@ -21,7 +21,7 @@ RAW = json.dumps({"id": "id", "rule": {"id": 100110, "description": "Original <E
 
 def test_single_projection_across_feed_row_and_dialog():
     client = Mock()
-    client.get_object.return_value = {"Body": BytesIO(RAW)}
+    client.get_object.return_value = {"Body": BytesIO(RAW), "VersionId": "v1"}
     case = {**CASE, "origin": {"evidence": {"version_id": "v1", "sha256": hashlib.sha256(RAW).hexdigest()}}}
     check = reader(client, "test")
     check([case])
@@ -67,3 +67,19 @@ def test_denied_probe_and_evidence_do_not_disclose_or_fabricate(monkeypatch):
     assert activity.title(case) == "rule_id · 100110"
     monkeypatch.setattr(operations, "PROBES", {"guardduty": operations.PROBES["guardduty"]})
     assert operations.collect({"guardduty": client}, "test")["services"]["guardduty"] == ("na", "Thiếu quyền đọc")
+
+
+@pytest.mark.parametrize("returned", [None, "null", "v2"])
+def test_wrong_version_excluded_even_with_matching_digest(returned):
+    from evaluation.evidence.correlation import evidence_reader
+
+    client = Mock()
+    ref = {"key": "raw/x", "version_id": "v1", "sha256": hashlib.sha256(RAW).hexdigest()}
+    origin = {"evidence": ref, "source": CASE["source"]}
+    case = {**CASE, "origin": origin}
+    streams = [BytesIO(RAW), BytesIO(RAW)]
+    client.get_object.side_effect = [{"Body": stream, "VersionId": returned} for stream in streams]
+    reader(client, "test")([case])
+    assert case["source_check"] == {"state": "version_mismatch"}
+    assert evidence_reader(client, "test")(origin, None) == "version_mismatch"
+    assert all(stream.closed for stream in streams)

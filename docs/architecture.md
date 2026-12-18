@@ -148,3 +148,34 @@ Các giá trị dưới đây không có nguồn công bố. Chúng là lựa ch
   Không dùng suy luận dựa trên thời gian hoặc tài nguyên làm quyền quyết định.
 - Dữ liệu sự cố, nhật ký và lượt thử được đối chiếu ở tầng báo cáo chỉ đọc. Việc phân loại lại không thay đổi
   hồ sơ AWS, không cấp quyền và không gửi quyết định tới Step Functions.
+
+
+## Đối chiếu luồng tiếp nhận
+
+Ngày 18/12/2026, so sánh bản trước khi tách nhóm `335dc5e` và bản đang chạy `b724e51`.
+Cả hai dùng Lambda, DynamoDB, S3 và Step Functions. Thay đổi nằm ở cách tổ chức mã
+và kiểm tra yêu cầu thực thi. Shuffle trong lab chỉ dùng để xem thiết kế.
+
+| Trung vị qua 4 lượt | 335dc5e | b724e51 |
+|---|---:|---:|
+| Sự kiện/giây | 28,60 | 28,81 |
+| p95 mỗi lượt (ms) | 59,06 | 64,01 |
+| p99 mỗi lượt (ms) | 83,01 | 91,81 |
+| Lượt đạt kiểm tra lưu, gộp và gửi | 4/4 | 4/4 |
+
+[Số liệu từng lượt](dispatch-comparison.csv) theo thứ tự chạy trên Windows, Python 3.11.9,
+Moto 5.2.3. Mỗi lượt dùng tiến trình mới, một worker, 10 sự kiện làm nóng rồi đo 100
+sự kiện GuardDuty mẫu. Dùng cùng `evaluation/load_test.py` với
+`--levels 10 100 --workers 1 --out <tệp mới>` cho hai bản được trích xuất bằng
+`git archive`. Với bản cũ, chỉ đổi import trong bài đo sang `siemsoar.schema` và
+`siemsoar.store`. Mỗi lượt có 5 bảng độc lập và 50 lần gửi lại. Các phân vị trong
+bảng là trung vị của phân vị từng lượt, làm tròn đến 0,01 ms.
+
+Hai phép thử riêng trong [test_dispatch.py](../tests/unit/test_dispatch.py) thay đổi
+cấu hình sau giao dịch và mô phỏng ARN trả về sai. Bản cũ trượt cả hai, bản mới qua cả hai.
+Khi chạy bản cũ, điều chỉnh đường dẫn import và đọc trực tiếp bản ghi DISPATCH
+vì chưa có phương thức get_dispatch. Giữ nguyên điều kiện kiểm tra.
+
+Tiếp tục phát triển trên bản mới vì kiểm soát tốt hơn hai lỗi này. Không duy trì
+hai luồng thực thi. Giữ mốc Git cũ để đối chiếu. Chưa đủ bằng chứng về cải thiện
+tốc độ hay độ ổn định dài hạn trên AWS. Phải đo riêng trên tải thực tương đương.

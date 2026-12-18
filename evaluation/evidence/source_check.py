@@ -7,17 +7,27 @@ from functools import lru_cache
 from botocore.exceptions import BotoCoreError, ClientError
 
 
+def read_raw(client, bucket, key, version, digest):
+    """Validate the returned version before parsing bytes. Legacy projections may lack a version."""
+    params = {"VersionId": version} if version else {}
+    obj = client.get_object(Bucket=bucket, Key=key, **params)
+    with obj["Body"] as stream:
+        if version and version != "null" and obj.get("VersionId") != version:
+            return None, "version_mismatch"
+        body = stream.read(1048577)
+    if len(body) > 1048576:
+        return None, "oversized"
+    if digest and hashlib.sha256(body).hexdigest() != digest:
+        return None, "digest_mismatch"
+    return json.loads(body), None
+
+
 def reader(client, bucket):
     @lru_cache(maxsize=512)
     def read(key, version, digest, source):
-        params = {"VersionId": version} if version else {}
-        with client.get_object(Bucket=bucket, Key=key, **params)["Body"] as stream:
-            body = stream.read(1048577)
-        if len(body) > 1048576:
-            return None
-        if digest and hashlib.sha256(body).hexdigest() != digest:
-            return "digest_mismatch"
-        payload = json.loads(body)
+        payload, error = read_raw(client, bucket, key, version, digest)
+        if error:
+            return error
         d = payload.get("detail", payload)
         if source == "guardduty":
             service = d.get("service") or {}
@@ -45,11 +55,11 @@ def reader(client, bucket):
         version = evidence.get("version_id")
         try:
             row = read(key, version, digest, case["source"])
-        except (BotoCoreError, ClientError, ValueError, AttributeError, TypeError):
+        except (BotoCoreError, ClientError, OSError, ValueError, AttributeError, TypeError):
             return
         if not row:
             return
-        if row == "digest_mismatch":
+        if isinstance(row, str):
             case["source_check"] = {"state": row}
             return
         sid, rule, title, last, delivery = row
