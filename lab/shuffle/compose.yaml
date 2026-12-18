@@ -11,7 +11,11 @@ services:
     volumes:
       - db:/usr/share/opensearch/data
     healthcheck:
-      test: ["CMD-SHELL", 'curl -fkSs -u "admin:$$OPENSEARCH_INITIAL_ADMIN_PASSWORD" https://localhost:9200/_cluster/health > /dev/null']
+      test:
+        - CMD-SHELL
+        - >-
+          printf 'user = "admin:%s"\n' "$$OPENSEARCH_INITIAL_ADMIN_PASSWORD" |
+          curl --config - -fkSs https://localhost:9200/_cluster/health > /dev/null
       interval: 10s
       retries: 24
       timeout: 5s
