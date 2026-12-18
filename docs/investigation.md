@@ -47,3 +47,23 @@ IP phải khớp với đối tác trong cảnh báo đã kiểm tra VersionId, 
 - `intelligence.reports` ghi từng nguồn, endpoint, thời gian, trạng thái HTTP nếu nhận được và dấu băm phản hồi thành công. Chỉ lưu các trường cho phép. Phản hồi thô không được lưu nên không thể tái tạo nội dung chỉ từ dấu băm. Dữ liệu hiện tại không chứng minh tình trạng IP ở thời điểm cảnh báo.
 - `intelligence=null` nghĩa là chưa yêu cầu tra cứu. `not_configured`, `rate_limited`, `not_found`, lỗi mạng và dữ liệu không hợp lệ đều không phải kết quả an toàn. Không tự thử lại. Mỗi dịch vụ chỉ được gọi một lần cho mỗi lệnh. Giữ bản chụp để tránh truy vấn lặp.
 - Mã thoát 0 cho hồ sơ tạo thành công với mọi nguồn yêu cầu trả dữ liệu hợp lệ. Mã 2 báo tham số hoặc bằng chứng không hợp lệ, hoặc có dịch vụ chưa trả được dữ liệu. Khi chỉ một nguồn lỗi, hồ sơ vẫn giữ kết quả của nguồn còn lại. Không cộng điểm hay tự động kích hoạt phản ứng.
+
+## Đối chiếu playbook trước khi duyệt
+
+```powershell
+python -m tools.soarctl playbooks
+python -m tools.soarctl explain $caseId
+python -m tools.soarctl investigate $caseId --out reports/review.json
+```
+
+Lệnh đầu đọc danh mục cục bộ. Trong hồ sơ, `playbook_preview.possible_paths` liệt kê các nhánh có thể đi qua theo chế độ chạy và lựa chọn của người duyệt. Muốn biết bước nào đã chạy, xem nhật ký vụ việc và lịch sử Step Functions. Vụ việc cũ thiếu phiên bản hiện `unrecorded`, phiên bản khác hiện `unmatched_revision`. Hệ thống không suy diễn lịch sử từ mã hiện tại.
+
+Người duyệt có thể thêm `--investigation reports/review.json` vào lệnh `decide` ở cổng `approval`. CLI kiểm tra vụ việc chính, bản xem trước và các trường trong `review_key`. Nếu số cảnh báo thay đổi khi ghi quyết định, cần xuất và xem lại hồ sơ. Trước khi tác động, Preflight kiểm tra lại thông tin đã duyệt và phiên bản workflow.
+
+Giữ bản gốc tại nơi an toàn. Đối chiếu `Get-FileHash reports/review.json -Algorithm SHA256` với `approval_investigation.sha256`. Mã băm chỉ giúp đối chiếu nội dung tệp do người duyệt chọn. Nó không xác thực nguồn, độ đúng của nhận định hay độ mới của các vụ việc liên quan. VirusTotal và AbuseIPDB cung cấp dữ liệu tham khảo cho người điều tra. Điểm của hai dịch vụ không quyết định hành động.
+
+## Mở rộng playbook
+
+Hai mô-đun EC2 và IAM trong `tools/playbooks` khai báo đầu vào, lựa chọn phê duyệt và các bước thực thi. Đăng ký mô-đun đã rà soát trong `MODULES`. Với hành động mới, kiểm tra thêm chính sách chọn hành động, bằng chứng, quyền IAM, phạm vi tài nguyên, xác minh kết quả, khôi phục và kiểm thử cả hai chế độ chạy.
+
+Chạy `python -m tools.gen_asl` rồi `python -m tools.gen_asl --check` để đồng bộ ASL và danh mục JSON. SHA-256 bao phủ mẫu workflow và danh mục được biên dịch. Thay đổi mã xử lý Lambda riêng lẻ có thể giữ nguyên mã băm này. Kiểm tra các vụ việc đang chờ trước khi triển khai vì phiên bản cũ có thể bị chặn ở Preflight.

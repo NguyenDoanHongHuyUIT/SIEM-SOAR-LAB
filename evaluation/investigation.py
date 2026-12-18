@@ -1,6 +1,9 @@
 """Build an analyst-selected local investigation. Never update operational cases."""
+import hashlib
+import json
 from datetime import UTC, datetime
 
+from siemsoar import playbooks
 from siemsoar.entities import fingerprint
 
 from evaluation import intelligence
@@ -37,6 +40,7 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
         "version": 1, "created_at": datetime.now(UTC).isoformat(), "focus": focus,
         "case_ids": sorted(selected), "inclusion_reason": reason or None, "mode": result["mode"],
         "cases": [{"case_id": case["case_id"], "status": case.get("status"),
+                   "review_key": playbooks.review_key(case), "playbook_preview": playbooks.preview(case),
                    "source": case.get("source"), "rule_id": case.get("rule_id"),
                    "event_time": case.get("event_time"), "severity_native": case.get("severity_native"),
                    "sample": case.get("sample"), "dry_run": case.get("dry_run"),
@@ -59,3 +63,17 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
     dossier["intelligence"] = {"peer_hash": peer, "delivery_hashes": [r["delivery_hash"] for r in matches],
                                "reports": reports}
     return dossier
+
+
+def review_reference(path, case):
+    """An operator-supplied reference, never an authorization or vendor attestation."""
+    content = path.read_bytes()
+    dossier = json.loads(content)
+    if (not isinstance(dossier, dict) or dossier.get("version") != 1 or dossier.get("focus") != case["case_id"]
+            or not isinstance(dossier.get("cases"), list)):
+        raise ValueError("invalid investigation or wrong focus case")
+    rows = [r for r in dossier["cases"] if isinstance(r, dict) and r.get("case_id") == case["case_id"]]
+    key = playbooks.review_key(case)
+    if len(rows) != 1 or rows[0].get("review_key") != key or rows[0].get("playbook_preview") != playbooks.preview(case):
+        raise ValueError("stale or mismatched investigation, review the current case")
+    return {"sha256": hashlib.sha256(content).hexdigest(), "review_key": key}

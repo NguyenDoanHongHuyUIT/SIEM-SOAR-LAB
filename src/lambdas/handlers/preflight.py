@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from botocore.exceptions import ClientError
-from siemsoar import aws, response, scope
+from siemsoar import aws, playbooks, response, scope
 from siemsoar.config import settings
 from siemsoar.errors import BreakerOpen, PreflightFailed
 from siemsoar.explanation import policy_digest
@@ -27,7 +27,19 @@ def handler(event, context=None):
     frozen = state_of(event).get("steps", {}).get("enrich", {}).get("out", {})
     if frozen.get("plan_type") != plan["type"] or frozen.get("plan_params") != plan["params"]:
         raise PreflightFailed("workflow target differs from the reviewed proposal")
+    binding = playbooks.binding(plan)
+    if (not binding or event.get("workflow_sha256") != playbooks.revision() or frozen.get("playbook") != binding
+            or case["decision_trace"].get("playbook") != binding):
+        raise PreflightFailed("workflow or playbook changed since enrichment")
+    reference = case.get("approval_investigation")
+    if reference and reference.get("review_key") != playbooks.review_key(case):
+        raise PreflightFailed("case changed since investigation review")
+    decision = state_of(event).get("approval", {}).get("decision")
+    if decision not in playbooks.approvals(plan["type"]) or case.get("approval_decision") != decision:
+        raise PreflightFailed("approval differs from the recorded playbook decision")
     dry_run = dry_run_of(event)
+    if case.get("dry_run") is not dry_run:
+        raise PreflightFailed("execution mode differs from enrichment")
     checks: dict = {}
 
     if plan["type"] == PLAN_EC2:
@@ -77,5 +89,5 @@ def handler(event, context=None):
         store.audit(case["case_id"], "circuit_breaker_open", "system", breaker)
         raise BreakerOpen(f"{count} isolations in {window}s exceeds limit {limit}")
     store.audit(case["case_id"], "preflight_ok", "system",
-                {**checks, "breaker": count, "breaker_check": breaker, "dry_run": dry_run})
+                {**checks, "playbook": binding, "breaker": count, "breaker_check": breaker, "dry_run": dry_run})
     return {"plan_type": plan["type"], "checks": checks, "breaker_count": count}

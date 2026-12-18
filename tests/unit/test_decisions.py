@@ -130,3 +130,36 @@ def test_retry_resumes_a_case_approved_before_the_decision_was_recorded(store, s
     cid = _notified_case(store)
     store.transition(cid, Status.APPROVED, actor="slack:U1", approver="slack:U1")
     assert apply_decision(store, cid, "approval", "approve", "slack:U1")["decision"] == "approve"
+
+
+@pytest.mark.parametrize("concurrent_alert", [False, True])
+def test_reviewed_decision(store, sfn, tmp_path, monkeypatch, concurrent_alert):
+    from evaluation.investigation import investigate, review_reference
+
+    cid = _notified_case(store)
+    case = store.get_case(cid)
+    path = tmp_path / "review.json"
+    path.write_text(json.dumps(investigate([case], cid)), encoding="utf8")
+    ref = review_reference(path, case)
+    detail = {"investigation": ref}
+    if concurrent_alert:
+        transition = store.transition
+
+        def race(*args, **kwargs):
+            store.update_case(cid, alert_count=case["alert_count"] + 1)
+            return transition(*args, **kwargs)
+
+        monkeypatch.setattr(store, "transition", race)
+        with pytest.raises(DecisionRejected, match="new alert"):
+            apply_decision(store, cid, "approval", "dismiss", "cli:UTEST", channel="cli", detail=detail)
+        assert store.has_open_token(cid, "approval")
+        assert store.get_case(cid)["status"] == "NOTIFIED"
+        assert not sfn.success
+        return
+
+    apply_decision(store, cid, "approval", "dismiss", "cli:UTEST", channel="cli", detail=detail)
+    saved = store.get_case(cid)
+    assert saved["approval_investigation"] == ref and "expected_alert_count" not in saved
+    audit = [r for r in store.list_audit(cid) if r["action"] == "decision:approval:dismiss"]
+    assert audit[0]["detail"]["investigation"] == ref
+    assert ref["sha256"] not in json.dumps(sfn.success)

@@ -6,7 +6,7 @@ import json
 
 from botocore.exceptions import ClientError
 
-from . import aws
+from . import aws, playbooks
 from .states import Status
 from .store import CaseStore, InvalidTransition, TokenError
 from .util import iso
@@ -38,6 +38,9 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
     case = store.get_case(case_id)
     plan = case.get("response_plan", {}).get("type", "none")
 
+    reference = (detail or {}).get("investigation")
+    if reference and reference.get("review_key") != playbooks.review_key(case):
+        raise DecisionRejected("case changed during review, refresh the investigation")
     if not store.has_open_token(case_id, gate):
         raise DecisionRejected("no pending approval for this case (already decided or expired)")
 
@@ -48,8 +51,14 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
             raise DecisionRejected(f"unknown decision {decision!r}")
         if decision in APPROVING and plan == "none":
             raise DecisionRejected("no response plan for this case; use acknowledge")
-        if decision == "approve_and_stop" and plan != "ec2_isolate":
-            raise DecisionRejected("approve_and_stop is only for an instance isolation; use approve")
+        if decision in APPROVING and decision not in playbooks.approvals(plan):
+            if decision == "approve_and_stop":
+                raise DecisionRejected("approve_and_stop is only for an instance isolation; use approve")
+            raise DecisionRejected("unsupported playbook approval")
+        if decision in APPROVING and case.get("decision_trace"):
+            selected = playbooks.binding(case["response_plan"])
+            if not selected or selected != case["decision_trace"].get("playbook"):
+                raise DecisionRejected("playbook changed or missing, review the case again")
         if decision == "acknowledge" and plan != "none":
             raise DecisionRejected("this case has a response plan; use approve or dismiss")
         target = APPROVAL_DECISIONS[decision]
@@ -57,14 +66,20 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
         attrs = {"fp_reason": reason} if reason and decision == "dismiss" else {}
         if decision in APPROVING:
             attrs["approval_decision"] = decision  # written with the status: which of the approve variants was taken
+        if reference:
+            attrs["approval_investigation"] = reference
+            attrs["expected_alert_count"] = case["alert_count"]
         try:  # conditional on NOTIFIED: the first click wins, later clicks fail here
             store.transition(case_id, target, actor=actor, detail={"channel": channel, "decision": decision},
                              approver=actor, **attrs)
         except InvalidTransition as err:
             # Same decision, token still open: an earlier attempt moved the case but could not reach Step Functions
             # (token was released). Resume it; the single-use token below still lets exactly one delivery through.
-            if err.current != target or (decision in APPROVING and
-                                         store.get_case(case_id).get("approval_decision", "approve") != decision):
+            previous = store.get_case(case_id)
+            if reference and previous.get("alert_count") != case.get("alert_count"):
+                raise DecisionRejected("new alert during review, refresh the investigation") from err
+            if (err.current != target or previous.get("approval_investigation") != reference
+                    or (decision in APPROVING and previous.get("approval_decision", "approve") != decision)):
                 raise DecisionRejected(f"already handled (status {err.current})") from err
     elif gate == "restore":
         if decision not in RESTORE_DECISIONS:

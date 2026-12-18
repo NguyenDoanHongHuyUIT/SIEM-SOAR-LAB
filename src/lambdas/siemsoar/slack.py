@@ -11,6 +11,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from . import playbooks
 from .explanation import decision_context
 from .schema import severity_summary
 
@@ -94,7 +95,7 @@ def card_blocks(case: dict, gate: str) -> list[dict]:
             said = f" ({case['approve_statement']})" if case.get("approve_statement") else ""
             actions = [_button(f"Approve containment{said}"[:75], f"{cid}|approval|approve", "decide_approve", "danger",
                                f"This will isolate/disable the resource.{said}")]
-            if case.get("response_plan", {}).get("type") == "ec2_isolate":
+            if "approve_and_stop" in playbooks.approvals(case["response_plan"]["type"]):
                 actions.append(_button(f"Approve and stop instance{said}"[:75], f"{cid}|approval|approve_and_stop",
                                        "decide_approve_and_stop", "danger",
                                        "After the snapshot, isolation and session revocation the instance is STOPPED: "
