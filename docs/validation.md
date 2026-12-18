@@ -50,3 +50,30 @@ Có thể chạy ngoại tuyến bằng `python -m evaluation.validation --offli
 - `event_to_case` đo riêng trên lịch sử vụ việc, kể cả các lượt chưa có kỳ vọng. Lấy `created_at` trừ `event_time`, chỉ xét cảnh báo mở vụ việc, loại mẫu đã đánh dấu, trạng thái mẫu chưa rõ, canary theo metadata hiện tại, xung đột và thời gian âm hoặc không hợp lệ. Con số bao gồm độ trễ phía nguồn và sai lệch đồng hồ. Không dùng nó để xếp hạng tốc độ các công cụ hay đo riêng thời gian xử lý Lambda.
 
 Khi bảo vệ, trình bày một đường đi từ log gốc đến quyết định, một trường hợp bị loại và một kết luận có giới hạn. Nêu rõ phần đã dùng công cụ hỗ trợ theo quy định của trường.
+
+## Quy trình kiểm chứng trước khi báo cáo
+
+Tạo thư mục `reports` trên máy. Các tệp chứa lịch sử, lý do đánh giá và bằng chứng chỉ lưu cục bộ. Mỗi lần chạy chọn tên tệp mới. Đặt vùng, tên bảng và bucket theo môi trường lab. Lệnh không có `--live` của `readiness` chỉ đọc danh mục trong repo.
+
+```powershell
+python -m evaluation.iam_review --region us-east-1 --target-count 2
+python -m evaluation.readiness --live --verify-bucket $env:EVIDENCE_BUCKET --out reports/readiness.json
+python -m pytest tests/unit/test_workflow.py tests/unit/test_playbooks.py tests/unit/test_pipeline.py tests/unit/test_investigation.py tests/unit/test_decision_evidence.py --junitxml=reports/checks.xml
+python -m evaluation.load_test --out reports/local-load.jsonl
+python -m evaluation.experiment --out reports/options.json catalog
+```
+
+### Phạm vi số đo
+
+1. `integrity` phân biệt đối chiếu tiêu đề, thời gian, mã băm phiên bản và định danh. Bản ghi lịch sử thiếu thông tin giữ nguyên trạng thái chưa đủ căn cứ. Dùng thêm `soarctl audit-checkpoint` và `audit-verify` để kiểm tra thay đổi bảng audit. Lưu mã băm ở nơi độc lập với tệp.
+2. `coverage` chỉ xét metadata rule dự án và phiên bản ATT&CK đã ghim. `configured` có rule active hoặc enforce, `partial` có ánh xạ chưa hoạt động hoặc có lần bỏ sót, `unsupported` chưa có ánh xạ trong tập này. `unknown_mappings` tách rule chưa xác định. `verified` yêu cầu một kỹ thuật chính xác, lượt hợp lệ với kỳ vọng bắt buộc, SIEM thấy ID, vụ việc có bằng chứng phiên bản, mã phát hành khớp tiền tố trong cảnh báo và không chạy thử. Một lần đạt không đo được khả năng phát hiện mọi biến thể. `native` đối chiếu riêng loại GuardDuty với CTID. Chỉ `verified_hits` có dữ liệu thử nghiệm đạt điều kiện. Không cộng hai danh mục thành một tỷ lệ. `decisions` kiểm tra bản ghi playbook, còn JUnit ghi từng bài thử mô phỏng.
+3. `load_test` chạy các mức 10, 100, 500, 1.000, 5.000 trên Moto, tối đa 3 tiến trình mặc định. Mỗi bảng độc lập nhận tối đa 20 sự kiện, nửa đầu là ID mới và nửa sau gửi lại. Đo thời gian chuẩn hóa, lưu S3 và giao dịch DynamoDB mô phỏng. Step Functions chỉ đếm số lần gọi thay thế. EPS gồm thời gian chuẩn bị, đọc kiểm và dọn bảng, còn các phân vị chỉ đo vòng xử lý một sự kiện. Không dùng để kết luận tải AWS, cạnh tranh trên một bảng, chi phí hay độ chính xác phát hiện. Xem thêm kiểm thử đọc đồng thời xen kẽ, lỗi chèn audit và phục hồi trong JUnit.
+4. `assets` dùng quan sát đã ghi khi xử lý. `timeline` lưu riêng giờ nguồn và giờ audit, giữ bản gốc cùng UTC, tách thời gian thiếu múi giờ. `feedback` nhóm nhận xét theo nguồn, rule và phiên bản khi có verdict rõ, người duyệt và lý do khớp audit. Không tự tắt rule hay đưa vào danh sách bỏ qua.
+5. Chọn kịch bản có kỳ vọng cùng đối chứng lành tính trong `options.json`. Điền phiếu trước khi chạy. Ví dụ dưới dùng biến PowerShell do người thực nghiệm đặt theo phiếu. Lưu SHA-256 in ra khi chốt ở nơi độc lập. Chỉ dùng `assess` sau khi kết thúc các lượt thực nghiệm.
+
+```powershell
+python -m evaluation.experiment --out reports/plan.json freeze --scenario $positive --scenario $control --hypothesis $hypothesis --repetitions $repetitions --gap-seconds $gapSeconds --rationale $rationale
+python -m evaluation.experiment --out reports/assessment.json assess --plan reports/plan.json --sha256 $pinnedDigest --bucket $env:EVIDENCE_BUCKET
+```
+
+`freeze` không chạy kịch bản. `assess` kiểm tra mã băm, đối chiếu phiên bản kịch bản cục bộ và chỉ xét các bản kỳ vọng của runner ghi sau mốc chốt. Lượt khác trên cùng tài nguyên vẫn tham gia kiểm tra chồng lấn. Mọi lượt đủ điều kiện cùng kịch bản sau mốc đó đều được tính, kể cả lượt vượt số lượng dự kiến. Khi `counts_match` sai, cần giải thích chênh lệch trước khi kết luận. Dấu thời gian trên máy và tệp băm không phải chứng thực độc lập. Báo cáo chụp tại thời điểm đọc, không tự phê duyệt hay thay đổi hệ thống.

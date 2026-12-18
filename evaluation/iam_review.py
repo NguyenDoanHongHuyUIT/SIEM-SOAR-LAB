@@ -48,6 +48,8 @@ def review(iam, prefix, region, target_count=0):
             decision, = result["EvaluationResults"]
             observed = decision["EvalDecision"]
             row["decision"] = observed
+            if decision.get("MissingContextValues"):
+                row["missing_context"] = sorted(decision["MissingContextValues"])
             if (not decision.get("MissingContextValues") and not result.get("IsTruncated")
                     and observed in {"allowed", "explicitDeny", "implicitDeny"}):
                 row["state"] = "match" if (observed == "allowed") == allow else "mismatch"
