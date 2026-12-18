@@ -10,7 +10,8 @@ from evaluation import intelligence
 from evaluation.correlation import correlate
 
 
-def investigate(candidates, focus, *, verify=None, include=(), reason=None, address=None, providers=(), days=None):
+def investigate(candidates, focus, *, verify=None, include=(), reason=None, address=None, providers=(), days=None,
+                max_gap_seconds=None):
     """No IP from a log is forwarded automatically. Match an explicit address to the replayed peer."""
     selected = {focus, *include}
     reason = (reason or "").strip()
@@ -28,7 +29,8 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
     cases = [case for case in candidates if case["case_id"] in selected]
     if {c["case_id"] for c in cases} != selected:
         raise ValueError("case outside the resource index")
-    result = correlate(cases, verify=verify, focus=focus, include_singletons=True)
+    result = correlate(cases, verify=verify, focus=focus, include_singletons=True,
+                       max_gap_seconds=max_gap_seconds)
     # Anchor on the opening alert. A merged delivery alone cannot link its parent case.
     groups = [group for group in result["groups"]
               if any(r["opening"] and r["case_id"] == focus for r in group["timeline"])]
@@ -52,6 +54,8 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
         "other_context_alerts": result["alerts_examined"] - len(timeline) - len(result["excluded"]),
         "intelligence": None,
     }
+    if "direct_comparison" in result:
+        dossier["direct_comparison"] = result["direct_comparison"]
     if not ip:
         return dossier
     peer = fingerprint("ip", ip)
