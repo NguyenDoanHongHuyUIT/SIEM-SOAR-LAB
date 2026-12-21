@@ -75,7 +75,28 @@ python -m tools.soarctl investigate $caseId --out reports/review.json
 
 Lệnh đầu đọc danh mục cục bộ. Trong hồ sơ, `playbook_preview.possible_paths` liệt kê các nhánh có thể đi qua theo chế độ chạy và lựa chọn của người duyệt. Muốn biết bước nào đã chạy, xem nhật ký vụ việc và lịch sử Step Functions. Vụ việc cũ thiếu phiên bản hiện `unrecorded`, phiên bản khác hiện `unmatched_revision`. Hệ thống không suy diễn lịch sử từ mã hiện tại.
 
-Người duyệt có thể thêm `--investigation reports/review.json` vào lệnh `decide` ở cổng `approval`. CLI kiểm tra vụ việc chính, bản xem trước và các trường trong `review_key`. Nếu số cảnh báo thay đổi khi ghi quyết định, cần xuất và xem lại hồ sơ. Trước khi tác động, Preflight kiểm tra lại thông tin đã duyệt và phiên bản workflow.
+### Đối chiếu hoạt động và duyệt cô lập
+
+Với Wazuh và Suricata, `activity_context.deliveries` tách cảnh báo đầu và từng lần gộp. CLI đọc lịch sử lượt thử từ DynamoDB. Một ứng viên phải có kế hoạch ghi trước, cùng EC2, nguồn, rule và thời gian sự kiện từ lúc bắt đầu đến hết khoảng chờ sau khi kết thúc. Nếu có mã lượt thử trong log, mã băm cũng phải khớp.
+
+- `unavailable` nghĩa là thiếu điều kiện đối chiếu. `no_overlap` nghĩa là đã đối chiếu nhưng không tìm thấy ứng viên.
+- `overlap` có một ứng viên. `ambiguous` giữ tất cả ứng viên, kể cả lượt có lỗi thực thi.
+- `siem_timestamp_match` cho biết có cùng rule và mốc thời gian trong danh sách SIEM của lượt thử hay không. Giá trị `null` nghĩa là thiếu danh sách hoặc lỗi quan sát.
+
+Trùng mốc thời gian chưa chứng minh quan hệ nhân quả. Chẳng hạn, rule 100110 có thể xuất hiện khi quản trị viên tạo tài khoản hợp lệ. Hãy kiểm tra tài khoản, người thực hiện và phạm vi phiếu thay đổi. `declared_malicious` chỉ mô tả kế hoạch thử. Hệ thống giữ `authorization=unknown` và `necessity=unassessed`.
+
+Khi duyệt hành động thật từ rule Wazuh hoặc Suricata bằng `approve` hoặc `approve_and_stop`, CLI yêu cầu `--investigation reports/review.json`, `--verify-bucket`, `--reason` và `--assessment <tệp JSON>`. Ghi đánh giá riêng sau khi đọc hồ sơ và kiểm tra bằng chứng độc lập. Tệp chứa đúng bốn trường sau.
+
+| Trường | Căn cứ |
+| --- | --- |
+| `investigation_sha256` | Kết quả `(Get-FileHash reports/review.json -Algorithm SHA256).Hash.ToLowerInvariant()` |
+| `activity` | Chỉ dùng `unauthorized` khi có căn cứ hoạt động trái phép |
+| `necessity` | Chỉ dùng `required` khi cần tác động đến tài nguyên. Nêu lý do trong `--reason` |
+| `evidence_ref` | Mã tham chiếu hồ sơ độc lập, 1–128 ký tự ASCII, bắt đầu bằng chữ hoặc số, cho phép thêm `._:/-`. Không ghi bí mật |
+
+Nếu chưa đủ căn cứ, giữ chờ điều tra. Dùng `acknowledge` hoặc `dismiss` khi kết quả xem xét phù hợp. CLI đối chiếu lại lịch sử lượt thử trước khi duyệt. Nếu danh sách khớp thay đổi, xuất lại hồ sơ và đánh giá lại. Preflight kiểm tra điều kiện duyệt trên dữ liệu đã lưu. Hệ thống lưu đánh giá trong `approval_investigation.assessment` và nhật ký, chưa xác thực nội dung phiếu bên ngoài.
+
+Với các trường hợp khác, người duyệt có thể thêm `--investigation reports/review.json` vào lệnh `decide` ở cổng `approval`. CLI kiểm tra vụ việc chính, bản xem trước và các trường trong `review_key`. Nếu số cảnh báo thay đổi khi ghi quyết định, cần xuất và xem lại hồ sơ. Trước khi tác động, Preflight kiểm tra lại thông tin đã duyệt và phiên bản workflow.
 
 Giữ bản gốc tại nơi an toàn. Đối chiếu `Get-FileHash reports/review.json -Algorithm SHA256` với `approval_investigation.sha256`. Mã băm chỉ giúp đối chiếu nội dung tệp do người duyệt chọn. Nó không xác thực nguồn, độ đúng của nhận định hay độ mới của các vụ việc liên quan. VirusTotal và AbuseIPDB cung cấp dữ liệu tham khảo cho người điều tra. Điểm của hai dịch vụ không quyết định hành động.
 

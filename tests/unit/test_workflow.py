@@ -968,11 +968,19 @@ def test_rule_approval_requires_versioned_review_and_reason(store, sfn):
         ref = {"review_key": playbooks.review_key(case), "sha256": "a" * 64,
                "verified_opening": case["origin"]["evidence"]["sha256"]}
         options = {"actor": "cli:UTEST", "channel": "cli", "detail": {"investigation": ref}}
+        with pytest.raises(DecisionRejected, match="assessment"):
+            apply_decision(store, cid, gate, "approve", reason="rule alone", **options)
+        ref["assessment"] = {"investigation_sha256": ref["sha256"], "activity": "unauthorized",
+                             "necessity": "required", "evidence_ref": "fixture-1"}
         with pytest.raises(DecisionRejected):
             apply_decision(store, cid, gate, "approve", **options)
         with pytest.raises(DecisionRejected):
             apply_decision(store, cid, gate, "approve", actor="cli:UTEST", channel="cli",
                            detail={"investigation": {**ref, "verified_opening": "0" * 64}}, reason="test")
+        ref["assessment"]["activity"] = "authorized"
+        with pytest.raises(DecisionRejected, match="assessment"):
+            apply_decision(store, cid, gate, "approve", reason="authorized activity", **options)
+        ref["assessment"]["activity"] = "unauthorized"
         assert store.has_open_token(cid, gate)
         apply_decision(store, cid, gate, "approve", reason="synthetic review", **options)
 

@@ -120,7 +120,7 @@ python -m tools.soarctl decide <case_id> --gate restore  --decision restore_tp|r
 `explain` đọc hồ sơ và các trang audit. Đối chiếu `origin.requested_plan` với `effective_plan` và `plan_note` để biết
 phương án có thay đổi sau khi kiểm tra tài nguyên hay không. `origin.policy_sha256` nhận diện tệp chính sách lúc tiếp nhận.
 Với Wazuh và Suricata, `rule_revision` lấy từ nhóm của rule đã triển khai. Trường thiếu ở case cũ được giữ ở dạng `null`.
-Lý do do người duyệt nhập qua CLI là tùy chọn. Slack ghi lựa chọn và danh tính người duyệt.
+Khi duyệt hành động thật từ Wazuh hoặc Suricata, CLI bắt buộc có `--reason`, `--verify-bucket`, `--investigation` và [`--assessment`](investigation.md). Slack ghi lựa chọn và danh tính người duyệt.
 
 `--verify-bucket` cần quyền đọc đối tượng và phiên bản S3 tương ứng. Mã thoát 2 báo có bằng chứng thiếu, lỗi đọc,
 sai SHA-256 hoặc số cảnh báo lệch với lịch sử. `match` xác nhận dữ liệu lưu khớp với mã băm trong hồ sơ.

@@ -13,7 +13,7 @@ def live_history(prefix=None):
     return read_history(CaseStore(table).table)
 
 
-def read_history(table):
+def read_history(table, *, run_target=None):
     """One paginated read for the case, audit and run rows. No task tokens."""
     cases, runs, audits = [], [], defaultdict(list)
     commitments = {}
@@ -23,6 +23,18 @@ def read_history(table):
         "ExpressionAttributeValues": {":case": "CASE#", ":run": "RUN#", ":meta": "META", ":plan": "EXPECTATION",
                                       ":audit": "AUDIT#"},
     }
+    if run_target is not None:
+        fields = ("pk", "sk", "run_id", "target", "scenario", "kind", "malicious", "canary", "sample",
+                  "expect", "techniques", "evaluation_scope", "recorded_at", "started_at", "ended_at",
+                  "settle_seconds", "execution_error", "observation_error", "siem_alerts")
+        names = {f"#f{i}": field for i, field in enumerate(fields)}
+        request = {
+            "FilterExpression": "begins_with(pk, :run) AND (sk = :plan OR (sk = :meta AND #target = :target))",
+            "ExpressionAttributeValues": {":run": "RUN#", ":meta": "META", ":plan": "EXPECTATION", ":target": run_target},
+            "ProjectionExpression": ", ".join(names),
+            "ExpressionAttributeNames": {**names, "#target": "target"},
+            "ConsistentRead": True,
+        }
     while True:
         page = table.scan(**request)
         for row in from_ddb(page["Items"]):
