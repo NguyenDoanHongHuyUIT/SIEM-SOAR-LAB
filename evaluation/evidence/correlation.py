@@ -12,7 +12,7 @@ from evaluation.evidence.provenance import lineage
 from evaluation.evidence.source_check import read_raw
 
 
-def evidence_reader(client, bucket):
+def evidence_reader(client, bucket, *, on_verified=None):
     """Replay the detail from the named version, using the separately recorded EventBridge namespace."""
     def verify(origin, time):
         ref = origin["evidence"]
@@ -30,6 +30,8 @@ def evidence_reader(client, bucket):
                     or alert["event_time"] != time or (alert.get("delivery_id") or alert["source_id"]) != origin["delivery_id"]
                     or from_ddb(to_ddb(subject)) != from_ddb(to_ddb(origin["entity"]))):
                 return "projection_mismatch"
+            if on_verified:
+                on_verified(payload)
         except UnsupportedEvent:
             return "unknown_source"
         except InvalidEvent:

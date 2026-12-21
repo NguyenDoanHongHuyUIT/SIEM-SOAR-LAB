@@ -143,3 +143,35 @@ def test_the_terraform_isolation_group_matches_what_the_lambda_looks_for():
     assert len(iso_egress) == 1 and "aws_security_group.manager.id" in iso_egress[0] and "1514" in iso_egress[0]
     assert re.search(r'security_group_id\s+= aws_security_group.manager.id\s+referenced_security_group_id = '
                      r'aws_security_group.isolation.id', tf)
+
+
+def test_verification_rejects_transition_drift_and_wrong_volume(monkeypatch):
+    from handlers import contain
+
+    case = {"case_id": "C", "isolation": {"isolation_sg": "sg"}, "instance_stopped": True,
+            "evidence_snapshots": ["snap"]}
+    info = {"state": "stopping", "security_groups": ["sg"], "vpc_id": "vpc",
+            "network_interfaces": [{"id": "eni", "groups": ["sg"]}]}
+    monkeypatch.setattr(contain, "_pre", lambda cid: {"volumes": ["vol-1"]})
+    monkeypatch.setattr(response, "describe_snapshots", lambda ids: {
+        "snap": {"volume": "vol-2", "case": "C", "state": "completed"}})
+    monkeypatch.setattr(response, "isolation_rules_empty", lambda sg, vpc: False)
+    observations = {}
+    checks = contain._checks_ec2(case, {}, info, observations)
+    assert checks == {"network_isolated": True, "isolation_rules_empty": False,
+                      "instance_stopped": False, "evidence_snapshots": False}
+    assert observations["connectivity"] == "not_tested"
+    assert not response.is_isolated(dict(info, network_interfaces=[]), "sg")
+
+
+def test_reused_isolation_group_with_rules_is_refused(monkeypatch):
+    from unittest.mock import Mock
+
+    ec2 = Mock()
+    ec2.describe_security_groups.return_value = {"SecurityGroups": [
+        {"VpcId": "vpc", "GroupId": "sg", "IpPermissions": [], "IpPermissionsEgress": [{"IpProtocol": "-1"}]}]}
+    monkeypatch.setattr(aws, "client", lambda service: ec2)
+    monkeypatch.setattr(response, "describe_instance", lambda iid: {"vpc_id": "vpc", "security_groups": ["old"]})
+    with pytest.raises(ValueError, match="not confirmed empty"):
+        response.isolate_instance("i-1", "case")
+    ec2.modify_network_interface_attribute.assert_not_called()

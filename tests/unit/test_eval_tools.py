@@ -385,7 +385,18 @@ def test_decision_quality_uses_recorded_expectations_and_actual_plan_parameters(
     assert (score["correct"], score["scored"], score["target_matches"], score["target_checked"]) == (1, 3, 1, 2)
     assert [row["correct"] for row in score["cases"]] == [True, False, False, None]
     assert [row["reason"] for row in score["cases"]] == ["match", "target_mismatch", "plan_mismatch", "missing_target"]
+    assert score["excluded"] == {"dry_run": 1, "sample": 1}
+    assert score["input_cases"] == len(score["cases"]) + sum(score["excluded"].values())
+    assert score["rates"]["unscored"]["count"] == 1
+    assert score["rates"]["unnecessary_containment"]["rate"] is None
+    assert score["rates"]["missed_containment"]["count"] == 1
+    assert score["rates"]["wrong_action_or_target"]["count"] == 1
+    assert score["case_to_notification_s"]["n"] == 4
     assert "1/3 (33.3%)" in ev.render_markdown(result)
+    no_action = {**run, "expect": [{**run["expect"][0], "expected_plan": "none"}]}
+    no_action["predeclared"] = {**no_action, "recorded_at": run["started_at"]}
+    rates = ev.compute_metrics([case], [no_action])["decision_quality"]["rates"]
+    assert rates["unnecessary_containment"] == {"count": 1, "total": 1, "rate": 1.0}
     old = ev.compute_metrics([case], trials([{**run, "expect": RUNS[0]["expect"]}]), scenarios={"host-useradd": run})
     assert old["decision_quality"]["accuracy"] is None and old["decision_quality"]["target_matches"] == 1
     assert old["decision_quality"]["missing_expectation"] == 1 and old["decision_quality"]["accuracy_ci95"] is None

@@ -93,23 +93,29 @@ def _verify(case, event, store):
         # execute restarts the instance only if containment stopped it while it was running: then it must be up again
         restarted = bool(case.get("instance_stopped")) and pre.get("state") == "running"
         restored, summary = response.ec2_matches_state(plan["params"]["instance_id"], pre, expect_running=restarted)
+        checks = {"ec2_configuration_restored": restored}
     else:
         user, key = pre["user_name"], pre["access_key_id"]
         keys = response.list_keys(user)
         if _verdict(event) == "false_positive":
-            key_ok = keys.get(key) == pre["keys"].get(key)
+            key_ok = key in keys and keys[key] == pre["keys"].get(key)
         else:  # rotated: the exposed key is gone and its replacement is live
             new_key = ((case.get("restore_actions") or {}).get("rotation") or {}).get("new_access_key_id")
             key_ok = key not in keys and keys.get(new_key) == "Active"
         sessions_revoked = response.has_user_revoke_policy(user)
-        restored = key_ok and not sessions_revoked
+        checks = {"key_state": key_ok, "session_policy_removed": not sessions_revoked}
+        restored = all(checks.values())
         summary = f"keys now {keys}" + ("; session revocation policy still attached" if sessions_revoked else "")
+    if dry:
+        checks = {}
     if not (dry or restored):
+        store.audit(cid, "restore:verification_failed", "system", {"checks": checks})
         raise VerificationFailed(summary)
     verification = "dry_run" if dry else "ok"  # a dry run restored nothing, so it verifies nothing
     now = iso()
     isolated = parse_iso(case.get("isolated_at"))
-    store.transition(cid, Status.RESTORED, detail={"summary": summary, "dry_run": dry, "verification": verification},
+    store.transition(cid, Status.RESTORED, detail={"summary": summary, "dry_run": dry,
+                                                  "verification": verification, "checks": checks},
                      verdict=_verdict(event), restore_verification=verification,
                      restore_seconds=round((parse_iso(now) - isolated).total_seconds(), 2) if isolated else None)
     return {"verified": verification == "ok", "verification": verification, "summary": summary}

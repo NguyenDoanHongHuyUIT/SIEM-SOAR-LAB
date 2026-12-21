@@ -77,7 +77,7 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
     return dossier
 
 
-def review_reference(path, case, *, runs=None):
+def review_reference(path, case, *, runs=None, changes=None):
     """An operator-supplied reference, never an authorization or vendor attestation."""
     content = path.read_bytes()
     dossier = json.loads(content)
@@ -88,6 +88,8 @@ def review_reference(path, case, *, runs=None):
     key = playbooks.review_key(case)
     if len(rows) != 1 or rows[0].get("review_key") != key or rows[0].get("playbook_preview") != playbooks.preview(case):
         raise ValueError("stale or mismatched investigation, review the current case")
+    if changes is not None and dossier.get("change_context") != changes:
+        raise ValueError("change context changed, refresh the investigation")
     if runs is not None and dossier.get("activity_context") != activity_context(case, runs):
         raise ValueError("activity context changed, refresh the investigation")
     return {"sha256": hashlib.sha256(content).hexdigest(), "review_key": key}

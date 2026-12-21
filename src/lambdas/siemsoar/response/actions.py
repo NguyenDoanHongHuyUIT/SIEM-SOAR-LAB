@@ -91,9 +91,17 @@ def eni_groups(info: dict) -> dict[str, list[str]]:
 def is_isolated(info: dict, isolation_sg: str | None) -> bool:
     """True only when EVERY interface carries just the isolation SG (the primary ENI alone is not enough)."""
     enis = info.get("network_interfaces") or []
-    if not isolation_sg:
+    if not isolation_sg or not enis:
         return False
     return (info["security_groups"] == [isolation_sg]) and all(n["groups"] == [isolation_sg] for n in enis)
+
+
+def isolation_rules_empty(sg, vpc):
+    if not sg or not vpc:
+        return False
+    groups = aws.client("ec2").describe_security_groups(GroupIds=[sg])["SecurityGroups"]
+    return (len(groups) == 1 and groups[0].get("VpcId") == vpc and groups[0].get("GroupId") == sg
+            and groups[0].get("IpPermissions") == [] and groups[0].get("IpPermissionsEgress") == [])
 
 
 def _dry_run_ok(call, **kwargs) -> bool:
@@ -162,6 +170,8 @@ def isolate_instance(instance_id: str, case_id: str, dry_run: bool = False) -> d
               "previous_eni_groups": eni_groups(info), "isolation_sg": sg, "dry_run": dry_run}
     if dry_run:
         return {**action, "changed": False}
+    if not isolation_rules_empty(sg, info["vpc_id"]):
+        raise ValueError("isolation security group rules are not confirmed empty")
     if is_isolated(info, sg):
         return {**action, "changed": False, "note": "already isolated"}
     _set_groups(info, {n["id"]: [sg] for n in info["network_interfaces"]})
@@ -227,7 +237,7 @@ def snapshot_volumes(instance_id: str, case_id: str, volumes: list[str], dry_run
 
 
 def describe_snapshots(snapshot_ids: list[str]) -> dict[str, dict]:
-    """{snapshot id: {"state", "case"}} for the given ids (`case` is the siemsoar:case tag). Empty when any id does not
+    """{snapshot id: {"state", "case", "volume"}} for the given ids (`case` is the siemsoar:case tag). Empty when any id does not
     exist: EC2 fails the whole call in that case, and the caller compares the ids it got back with the ones it asked."""
     if not snapshot_ids:
         return {}
@@ -237,7 +247,7 @@ def describe_snapshots(snapshot_ids: list[str]) -> dict[str, dict]:
         if err.response["Error"]["Code"] == "InvalidSnapshot.NotFound":
             return {}
         raise
-    return {s["SnapshotId"]: {"state": s["State"],
+    return {s["SnapshotId"]: {"state": s["State"], "volume": s["VolumeId"],
                               "case": {t["Key"]: t["Value"] for t in s.get("Tags", [])}.get("siemsoar:case")}
             for s in snaps}
 

@@ -110,6 +110,21 @@ def render_markdown(m: dict) -> str:
               "- Chỉ xét case đã đến bước thông báo và ghép được với lượt chạy. Phép ghép có thể dùng chính mã tài nguyên, "
               "nên tỷ lệ khớp đích chỉ đo tính nhất quán trong nhóm này.",
               "- Chi tiết theo case trong `decision_quality.cases` của metrics.json. Giá trị null là chưa xác định."]
+        if rates := decisions.get("rates"):
+            if decisions.get("excluded"):
+                counts = ", ".join(f"{key}={n}" for key, n in decisions["excluded"].items())
+                L.append(f"- Đưa vào đối chiếu {len(decisions['cases'])}/{decisions['input_cases']} hồ sơ. "
+                         f"Các nhóm bị loại gồm {counts}.")
+            for key, label in [
+                ("unnecessary_containment", "Đề xuất tác động khi chỉ cần xem xét"),
+                ("missed_containment", "Chỉ xem xét khi cần tác động"),
+                ("wrong_action_or_target", "Sai hành động hoặc đích khi cần tác động"),
+                ("unscored", "Chưa đủ căn cứ trong nhóm đề xuất được đối chiếu"),
+            ]:
+                row = rates[key]
+                value = f"{row['count']}/{row['total']} ({row['rate']:.2%})" if row["total"] else "chưa có mẫu"
+                L.append(f"- {label} — {value}.")
+            L.append(f"- Từ lúc tạo case đến thông báo — {_fmt(decisions['case_to_notification_s'])}.")
     ex = m.get("response_exclusions") or {}
     L += ["", "## Thời gian phản ứng", "",
           f"- Time to containment (từ lúc duyệt đến khi xác minh): {_fmt(m['time_to_containment_s'])}",

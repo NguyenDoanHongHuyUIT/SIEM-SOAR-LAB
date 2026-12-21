@@ -776,7 +776,9 @@ def test_verify_refuses_a_snapshot_of_another_case_or_in_error(store, sfn, monke
 def test_verify_accepts_a_snapshot_still_pending(store, sfn, monkeypatch):
     lab = Lab()
     cid = start(store, ev.guardduty_instance(lab.iid))
-    monkeypatch.setattr(response, "describe_snapshots", lambda ids: {i: {"state": "pending", "case": cid} for i in ids})
+    describe = response.describe_snapshots
+    monkeypatch.setattr(response, "describe_snapshots",
+                        lambda ids: {i: dict(row, state="pending") for i, row in describe(ids).items()})
     asl_runner.run(cid, CFG, gates("approve", "restore_fp"))
     assert store.get_case(cid)["containment_verification"] == "ok"
 
@@ -803,7 +805,11 @@ def test_verify_lists_every_check_it_made(store, sfn):
     asl_runner.run(cid, CFG, gates("approve_and_stop", "restore_tp"))
     detail = _audit_detail(store, cid, "status:ISOLATED")
     assert detail["verification"] == "ok" and detail["checks"] == {
-        "network_isolated": True, "evidence_snapshots": True, "role_sessions_revoked": True, "instance_stopped": True}
+        "network_isolated": True, "isolation_rules_empty": True, "evidence_snapshots": True,
+        "role_sessions_revoked": True, "instance_stopped": True}
+    assert detail["observations"]["instance_state"] == "stopped"
+    assert detail["observations"]["connectivity"] == "not_tested"
+    assert _audit_detail(store, cid, "status:RESTORED")["checks"] == {"ec2_configuration_restored": True}
 
 
 def test_verify_refuses_a_user_session_revocation_that_is_not_in_place(store, sfn, monkeypatch, iam_user):

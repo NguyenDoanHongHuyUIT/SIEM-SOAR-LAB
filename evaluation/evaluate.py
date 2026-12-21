@@ -482,17 +482,42 @@ def case_review(case: dict, label: str | None, runs: list[dict]) -> dict:
             "dry_run": dry_run(case), "notified": bool(case.get("notified_at"))}
 
 
+def _response_rates(scored, total):
+    """Error rates conditional on a scored proposal, not attack prevalence or executed actions."""
+    def rate(n, d):
+        return {"count": n, "total": d, "rate": round(n / d, 4) if d else None}
+
+    review = [r for r in scored if r["expected_plan"] == "none"]
+    required = [r for r in scored if r["expected_plan"] != "none"]
+    return {
+        "unscored": rate(total - len(scored), total),
+        "unnecessary_containment": rate(sum(r["proposed_plan"] != "none" for r in review), len(review)),
+        "missed_containment": rate(sum(r["proposed_plan"] == "none" for r in required), len(required)),
+        "wrong_action_or_target": rate(sum(not r["correct"] and r["proposed_plan"] != "none"
+                                           for r in required), len(required)),
+    }
+
+
 def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
     """One proposal per notified case. Expectations must have been recorded before the run."""
     rows = []
+    excluded = Counter()
     for case in cases:
         cid = case["case_id"]
-        if labels.get(cid) not in {"tp", "fp"} or dry_run(case) or not case.get("notified_at"):
+        label = labels.get(cid) or "unlabelled"
+        if label not in {"tp", "fp"}:
+            excluded[label] += 1
+            continue
+        if dry_run(case) or not case.get("notified_at"):
+            excluded["dry_run" if dry_run(case) else "not_notified"] += 1
             continue
         run, exp = attribute(case, runs)
-        if not run or exclusion(run) in {"pipeline_only", "sample", "robustness", "invalid_run"}:
+        link = attribution(case, runs)
+        if not run or link["kind"] != "simulation":
+            excluded[link["basis"]] += 1
             continue
-        if attribution(case, runs)["kind"] != "simulation":
+        if exclusion(run) in {"pipeline_only", "sample", "robustness", "invalid_run"}:
+            excluded[exclusion(run)] += 1
             continue
         expected = (exp or {}).get("expected_plan")
         actual = plan_of(case)
@@ -511,7 +536,7 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
             reason = "missing_expectation"
         elif expected not in {"none", "ec2_isolate", "iam_key_disable"}:
             reason, target_ok = "unsupported_expectation", None
-        elif actual == UNKNOWN_PLAN:
+        elif actual not in ("none", "ec2_isolate", "iam_key_disable"):
             reason = "missing_proposal"
         else:
             if expected != actual:
@@ -521,15 +546,21 @@ def decision_quality(cases: list[dict], runs: list[dict], labels: dict) -> dict:
             else:
                 correct = target_ok
                 reason = {None: "missing_target", True: "match", False: "target_mismatch"}[target_ok]
+        created, notified = parse_iso(case.get("created_at")), parse_iso(case.get("notified_at"))
+        delay = (notified - created).total_seconds() if created and notified and notified >= created else None
         rows.append({"case_id": cid, "run_id": run["run_id"], "expected_plan": expected,
+                     "case_to_notification_s": delay,
                      "snapshot": snapshot, "recorded_at": (run.get("predeclared") or {}).get("recorded_at")
                      if isinstance(run.get("predeclared"), dict) else None, "proposed_plan": actual,
                      "target_matches": target_ok, "correct": correct, "reason": reason})
     scored = [row for row in rows if row["correct"] is not None]
     matches = sum(row["correct"] for row in scored)
     comparable = [r for r in rows if r["snapshot"] == "predeclared" and r["reason"] != "unsupported_expectation"
-                  and r["expected_plan"] is not None and r["proposed_plan"] != UNKNOWN_PLAN]
+                  and r["expected_plan"] is not None and r["reason"] != "missing_proposal"]
     return {"cases": rows, "scored": len(scored), "correct": matches,
+            "input_cases": len(cases), "excluded": dict(sorted(excluded.items())),
+            "rates": _response_rates(scored, len(rows)),
+            "case_to_notification_s": summary([r["case_to_notification_s"] for r in rows]),
             "plans_checked": len(comparable),
             "plans_matching": sum(r["expected_plan"] == r["proposed_plan"] for r in comparable),
             "wrong_targets": sum(r["reason"] == "target_mismatch" for r in rows),
@@ -657,7 +688,7 @@ def compute_metrics(cases: list[dict], runs: list[dict], rules_meta: dict | None
         "case_review": reviews,
         "origins": {k: sum(r["attribution"]["kind"] == k for r in reviews)
                     for k in ("sample", "simulation", "unknown")},
-        "decision_quality": decision_quality(measured_cases, runs, cls["labels"]),
+        "decision_quality": decision_quality(cases, runs, cls["labels"]),
         "detection_quality": detection_quality(runs, rules_meta),
         "pipeline_canary": cls["canary"],
         "attack_coverage": attack_coverage(rules_meta, runs, cls["labels"], cases),

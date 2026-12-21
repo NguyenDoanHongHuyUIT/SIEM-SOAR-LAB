@@ -52,29 +52,34 @@ def _stop_decided(case, event) -> bool:
     return bool(case.get("instance_stopped")) or state_of(event).get("approval", {}).get("decision") == "approve_and_stop"
 
 
-def _checks_ec2(case, event, info) -> dict:
+def _checks_ec2(case, event, info, observations) -> dict:
     """Every containment action the plan took, re-read from the API rather than taken from the steps' own results."""
     cid, pre = case["case_id"], _pre(case["case_id"])
     sg = (case.get("isolation") or {}).get("isolation_sg")
     checks = {"network_isolated": response.is_isolated(info, sg)}  # every interface, not just the primary one
+    checks["isolation_rules_empty"] = response.isolation_rules_empty(sg, info["vpc_id"])
+    observations.update(instance_state=info["state"], connectivity="not_tested")
     snaps = case.get("evidence_snapshots") or []
     found = response.describe_snapshots(snaps)
-    checks["evidence_snapshots"] = (len(snaps) == len(pre["volumes"]) and set(found) == set(snaps) and all(
+    observations["snapshots"] = found
+    checks["evidence_snapshots"] = (len(found) == len(snaps) == len(pre["volumes"]) and set(found) == set(snaps)
+                                    and {s.get("volume") for s in found.values()} == set(pre["volumes"]) and all(
         s["state"] in SNAPSHOT_OK and s["case"] == cid for s in found.values()))
     if pre.get("role_name"):
         checks["role_sessions_revoked"] = response.has_revoke_policy(pre["role_name"])
     if _stop_decided(case, event):
-        checks["instance_stopped"] = info["state"] in {"stopping", "stopped"}
+        checks["instance_stopped"] = info["state"] == "stopped"
     return checks
 
 
 def _verify(case, event, store):
     plan, cid, dry = case["response_plan"], case["case_id"], dry_run_of(event)
+    observations = {}
     if plan["type"] == PLAN_EC2:
         info = response.describe_instance(plan["params"]["instance_id"])
         summary = (f"security groups now {info['security_groups']} (interfaces {response.eni_groups(info)}), "
                    f"instance {info['state']}")
-        checks = {} if dry else _checks_ec2(case, event, info)
+        checks = {} if dry else _checks_ec2(case, event, info, observations)
     else:
         user, key = plan["params"]["user_name"], plan["params"]["access_key_id"]
         keys = response.list_keys(user)
@@ -83,6 +88,7 @@ def _verify(case, event, store):
                                  "user_sessions_revoked": response.has_user_revoke_policy(user)}
     failed = [name for name, ok in checks.items() if not ok]
     if failed:
+        store.audit(cid, "contain:verification_failed", "system", {"checks": checks, "observations": observations})
         raise VerificationFailed(f"not confirmed: {', '.join(failed)}; {summary}")
     # a dry run changed nothing, so it verifies nothing: recorded as such, never as a verified containment
     verification = "dry_run" if dry else "ok"
@@ -90,7 +96,7 @@ def _verify(case, event, store):
     approved = parse_iso(case.get("approved_at"))
     seconds = round((parse_iso(now) - approved).total_seconds(), 2) if approved else None
     store.transition(cid, Status.ISOLATED, detail={"summary": summary, "dry_run": dry, "verification": verification,
-                                                   "checks": checks},
+                                                   "checks": checks, "observations": observations},
                      containment_seconds=seconds, alert_count_at_isolation=case.get("alert_count", 1),
                      containment_verification=verification)
     return {"verified": verification == "ok", "verification": verification, "checks": checks, "summary": summary,
