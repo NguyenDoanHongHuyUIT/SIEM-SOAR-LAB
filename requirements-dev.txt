@@ -2,6 +2,6 @@ boto3>=1.45.1
 moto[dynamodb,s3,sns,stepfunctions,ec2,iam,ssm,secretsmanager]>=5.2.7
 pytest>=9.2.0
 pyyaml>=6.0.5
-ruff>=0.17.6
+ruff>=0.17.7
 suricata-update>=1.3.3
 requests>=2.34.2
