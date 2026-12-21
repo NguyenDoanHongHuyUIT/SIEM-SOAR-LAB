@@ -1,4 +1,5 @@
 """Synthetic administrative change records only. No production approvals."""
+import hashlib
 import json
 
 import pytest
@@ -36,6 +37,13 @@ def test_approval_window_and_replayed_identity(store, monkeypatch, tmp_path, cap
     assert context["authorization"] == "unknown"
     assert context["deliveries"][0]["state"] == "match"
     review_reference(report, case, changes=context)
+    assessment = tmp_path / "assessment.json"
+    assessment.write_text(json.dumps({"activity": "unauthorized", "necessity": "required", "evidence_ref": "TEST",
+                                      "investigation_sha256": hashlib.sha256(report.read_bytes()).hexdigest()}))
+    assert soarctl.main(["decide", case["case_id"], "--gate", "approval", "--decision", "approve",
+                         "--approver", "UTEST", "--reason", "fixture", "--investigation", str(report),
+                         "--verify-bucket", BUCKET, "--assessment", str(assessment)]) == 1
+    assert "--resolve-change" in capsys.readouterr().err
     assert changes.change_context(store.table, case, None, None)["deliveries"][0]["state"] == "unavailable"
     changes.register(store.table, dict(fields, change_id="CHG-2", actor="1002"), "test")
     ambiguous = changes.change_context(store.table, case, client, BUCKET)
@@ -54,3 +62,20 @@ def test_missing_actor_is_never_the_target_account():
     for value in [None, "unset", "4294967295", "-1"]:
         payload = {"data": {"dstuser": "alice", "audit": {"auid": value}}}
         assert changes._match(row, payload)["state"] == "partial"
+
+
+def test_resolution_requires_all_matches_and_distinct_evidence():
+    same = {"state": "match", "candidates": [{"state": "match", "change_id": "CHG-1"}]}
+    mixed = {"state": "ambiguous", "candidates": [{"state": "match", "change_id": "CHG-2"},
+                                                   {"state": "partial", "change_id": "CHG-3"}]}
+    context = {"review": changes._review([same, same, mixed])}
+    assert context["review"]["recommendation"] == "resolve_conflict"
+    for resolved in ([], ["CHG-1"], ["CHG-1", "CHG-2", "CHG-2"], ["CHG-1", "CHG-3"]):
+        with pytest.raises(ValueError, match="resolve-change"):
+            changes.resolve_changes(context, resolved, "TEST")
+    with pytest.raises(ValueError, match="independent"):
+        changes.resolve_changes(context, ["CHG-1", "CHG-2"], "chg-2")
+    resolution = changes.resolve_changes(context, ["CHG-2", "CHG-1"], "TEST")
+    assert resolution["resolved_change_ids"] == ["CHG-1", "CHG-2"]
+    assert changes.resolve_changes({}, [], "TEST") == {}
+    assert changes._review([{"state": "partial", "candidates": []}])["recommendation"] == "unassessed"

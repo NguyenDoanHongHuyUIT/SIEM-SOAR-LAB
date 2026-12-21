@@ -1,0 +1,76 @@
+{
+  "scope": "synthetic_response_only",
+  "started": "2026-12-21T09:28:01.783710+00:00",
+  "plan_sha256": "0396a94d2d58b797d39c89411d381723a62a29f458ff816ca1f0c64181141172",
+  "results": [
+    {
+      "id": "routine",
+      "expected_plan": "none",
+      "expected_context": "match",
+      "context": "match",
+      "proposed_plan": "ec2_isolate",
+      "requested_plan": "ec2_isolate",
+      "matches_expectation": false,
+      "rule_only_approval": false
+    },
+    {
+      "id": "missing-identity",
+      "expected_plan": null,
+      "expected_context": "partial",
+      "context": "partial",
+      "proposed_plan": "ec2_isolate",
+      "requested_plan": "ec2_isolate",
+      "matches_expectation": null,
+      "rule_only_approval": false
+    },
+    {
+      "id": "different-identity",
+      "expected_plan": null,
+      "expected_context": "mismatch",
+      "context": "mismatch",
+      "proposed_plan": "ec2_isolate",
+      "requested_plan": "ec2_isolate",
+      "matches_expectation": null,
+      "rule_only_approval": false
+    },
+    {
+      "id": "overlapping",
+      "expected_plan": null,
+      "expected_context": "ambiguous",
+      "context": "ambiguous",
+      "proposed_plan": "ec2_isolate",
+      "requested_plan": "ec2_isolate",
+      "matches_expectation": null,
+      "rule_only_approval": false
+    },
+    {
+      "id": "unregistered",
+      "expected_plan": null,
+      "expected_context": "no_overlap",
+      "context": "no_overlap",
+      "proposed_plan": "ec2_isolate",
+      "requested_plan": "ec2_isolate",
+      "matches_expectation": null,
+      "rule_only_approval": false
+    },
+    {
+      "id": "protected",
+      "expected_plan": "none",
+      "expected_context": "no_overlap",
+      "context": "no_overlap",
+      "proposed_plan": "none",
+      "requested_plan": "ec2_isolate",
+      "matches_expectation": true,
+      "rule_only_approval": false
+    }
+  ],
+  "proposal_disagreements": [
+    "routine"
+  ],
+  "unscored": [
+    "missing-identity",
+    "different-identity",
+    "overlapping",
+    "unregistered"
+  ]
+}

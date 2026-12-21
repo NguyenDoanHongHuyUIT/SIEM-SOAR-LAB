@@ -111,3 +111,37 @@ gộp và phát lại quyết định. Agent `000` là manager, không xác minh
 Bài kiểm tra liên kết dùng dữ liệu giả lập riêng, gồm GuardDuty, Wazuh và Suricata.
 Với mốc GuardDuty và cửa sổ 150 giây, Wazuh nằm đúng biên, Suricata nằm ngoài.
 Đổi tài khoản của Wazuh phải loại liên kết trực tiếp còn lại.
+
+## Đối chiếu đề xuất và kết quả ngày 21/12/2026
+
+### Lịch sử lab trên AWS
+
+[Báo cáo rút gọn](observations-20261221.json) dùng lệnh `assess` ở trên, bỏ tùy chọn `--bucket` khi chỉ đọc các bản ghi DynamoDB. Trong 22 lượt của hai kịch bản, 19 lượt không có cam kết hợp lệ sau khi khóa kế hoạch. Ba lượt `host-benign-service-account` có 15 dòng cảnh báo trong danh sách SIEM, gồm 6 dòng 100100, 6 dòng 100102 và 3 dòng 100112. Không thấy 100110 trong các danh sách này. Không có hồ sơ mới. Cả ba lượt đều thiếu thẻ phiên bản Wazuh trong cảnh báo. Chưa có lượt `host-useradd` đủ điều kiện.
+
+`observations` đếm số dòng đã lưu theo mã rule. Một lượt có thể có nhiều dòng. So sánh `runs_with_alert_list` với `eligible_runs` trước khi kết luận. Thiếu danh sách thì không suy ra im lặng. Các lượt chưa mở hồ sơ không cung cấp đề xuất SOAR để chấm.
+
+### Kiểm thử chức năng cục bộ
+
+[Kế hoạch](response-trials.json) ghi trước ở commit `a28459a`. [Kết quả ban đầu](response-baseline.json) ghi ở `7ae1c5e`. [Lần chạy sau](response-review.json) giữ cùng SHA-256 kế hoạch. Sáu đầu vào có cấu trúc Wazuh được tạo trong kiểm thử. Moto mô phỏng AWS, bộ chạy cục bộ thực thi các bước workflow. Mốc tháng 10 trong dữ liệu là thời gian giả lập. Không chạy Wazuh để phát hiện, không tạo tài khoản hoặc tác động tới EC2 thật.
+
+| Tình huống | Kết quả đối chiếu | Đề xuất ban đầu | Điều tra sau nâng cấp |
+| --- | --- | --- | --- |
+| Quản trị theo phiếu | match | ec2_isolate | review_only |
+| Thiếu người thực hiện | partial | ec2_isolate | unassessed |
+| Khác người thực hiện | mismatch | ec2_isolate | unassessed |
+| Hai phiếu cùng thời gian, một khớp | ambiguous | ec2_isolate | resolve_conflict |
+| Không có phiếu | no_overlap | ec2_isolate | unassessed |
+| Máy có thẻ bảo vệ | no_overlap | none | unassessed |
+
+Đề xuất ban đầu vẫn lệch kỳ vọng ở tình huống quản trị theo phiếu. Máy được bảo vệ khớp kỳ vọng. Bốn tình huống chưa rõ sự cần thiết được giữ `null`. Kiểm thử xác nhận cổng duyệt từ chối khi chỉ có rule và đối chiếu đúng trạng thái. Kiểm thử đạt vẫn có thể có sai lệch trong `proposal_disagreements`. Tuyệt đối tách nhóm này khỏi chỉ số đo thực tế.
+
+Chạy lại từ thư mục gốc, chọn tên tệp chưa tồn tại.
+
+```powershell
+$env:SYNTHETIC_RESPONSE_REPORT = "reports/response-review-local.json"
+try {
+    python -m pytest tests/unit/test_response_trials.py tests/unit/test_change_context.py
+} finally {
+    Remove-Item Env:SYNTHETIC_RESPONSE_REPORT
+}
+```

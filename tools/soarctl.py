@@ -181,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
     dc.add_argument("case_id")
     dc.add_argument("--verify-bucket", help="replay evidence before a live rule approval")
     dc.add_argument("--investigation", type=Path, help="record the digest of the local investigation reviewed")
+    dc.add_argument("--resolve-change", action="append", default=[],
+                    help="matching change ID independently reviewed and contradicted by evidence, repeat for each")
     dc.add_argument("--assessment", type=Path, help="analyst assessment JSON bound to the investigation digest")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
     dc.add_argument("--decision", required=True)
@@ -314,6 +316,8 @@ def main(argv: list[str] | None = None) -> int:
 
         detail = {}
         approving = args.gate == "approval" and args.decision in APPROVING
+        if args.resolve_change and not args.assessment:
+            ap.error("--resolve-change requires --assessment")
         if args.assessment and not (approving and args.investigation and args.verify_bucket):
             ap.error("--assessment requires containment approval, --investigation and --verify-bucket")
         if args.investigation:
@@ -335,6 +339,11 @@ def main(argv: list[str] | None = None) -> int:
                     assessment = json.loads(args.assessment.read_bytes(), object_pairs_hook=_unique_fields)
                     if not review.supports_containment(assessment, reference["sha256"]):
                         raise ValueError("assessment missing, mismatched or does not support containment")
+                    from evaluation.intel.changes import resolve_changes
+                    resolution = resolve_changes(changes, args.resolve_change, assessment["evidence_ref"])
+                    if resolution:
+                        reference["change_review"] = resolution
+                        print("Conflicting changes reviewed:", resolution["resolved_change_ids"])
                     reference["assessment"] = assessment
                     print("Analyst assessment:", assessment["activity"], assessment["necessity"], assessment["evidence_ref"])
                 detail["investigation"] = reference

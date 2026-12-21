@@ -1,0 +1,67 @@
+{
+  "scope": "synthetic_response_only",
+  "frozen_at": "2026-12-21T09:27:12.533556+00:00",
+  "rule_id": "100110",
+  "question": "Does a rule requesting isolation distinguish routine changes from uncertain activity and protected resources?",
+  "criteria": "A registered routine change and a protected asset require review only. A conflicting or missing identity does not establish necessity. Do not approve from a rule alone. Never use these fixtures for field accuracy.",
+  "expected_rule_only_approval": false,
+  "cases": [
+    {
+      "id": "routine",
+      "registered_actors": [
+        "1001"
+      ],
+      "observed_actor": "1001",
+      "protected": false,
+      "expected_context": "match",
+      "expected_plan": "none"
+    },
+    {
+      "id": "missing-identity",
+      "registered_actors": [
+        "1001"
+      ],
+      "observed_actor": null,
+      "protected": false,
+      "expected_context": "partial",
+      "expected_plan": null
+    },
+    {
+      "id": "different-identity",
+      "registered_actors": [
+        "1001"
+      ],
+      "observed_actor": "1002",
+      "protected": false,
+      "expected_context": "mismatch",
+      "expected_plan": null
+    },
+    {
+      "id": "overlapping",
+      "registered_actors": [
+        "1001",
+        "1002"
+      ],
+      "observed_actor": "1001",
+      "protected": false,
+      "expected_context": "ambiguous",
+      "expected_plan": null
+    },
+    {
+      "id": "unregistered",
+      "registered_actors": [],
+      "observed_actor": "1001",
+      "protected": false,
+      "expected_context": "no_overlap",
+      "expected_plan": null
+    },
+    {
+      "id": "protected",
+      "registered_actors": [],
+      "observed_actor": "1001",
+      "protected": true,
+      "expected_context": "no_overlap",
+      "expected_plan": "none"
+    }
+  ]
+}

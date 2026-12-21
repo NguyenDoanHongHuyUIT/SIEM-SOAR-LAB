@@ -100,4 +100,27 @@ def change_context(table, case, client, bucket):
         else:
             row["candidates"] = [_match(r, verified[0]) for r in candidates]
             row["state"] = "ambiguous" if len(candidates) > 1 else row["candidates"][0]["state"]
+    result["review"] = _review(result["deliveries"])
     return result
+
+
+def _review(deliveries):
+    matched = sorted({candidate["change_id"] for row in deliveries for candidate in row["candidates"]
+                      if candidate["state"] == "match"})
+    if not matched:
+        return {"recommendation": "unassessed", "matched_change_ids": []}
+    # A mixed case cannot inherit the disposition of a single matching delivery.
+    complete = all(row["state"] == "match" for row in deliveries)
+    return {"recommendation": "review_only" if complete else "resolve_conflict", "matched_change_ids": matched}
+
+
+def resolve_changes(context, resolved, evidence_ref):
+    """An explicit analyst response to conflicting evidence, never an automated approval."""
+    expected = context.get("review", {}).get("matched_change_ids", [])
+    if sorted(resolved) != expected:
+        raise ValueError("review the matching records and specify --resolve-change once per matching change ID")
+    if expected:
+        if evidence_ref.casefold() in {item.casefold() for item in expected}:
+            raise ValueError("use evidence independent of the matching change")
+        return {"resolved_change_ids": expected, "recommendation": context["review"]["recommendation"]}
+    return {}

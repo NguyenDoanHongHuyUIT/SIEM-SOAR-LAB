@@ -45,6 +45,29 @@ def freeze(options, selection, hypothesis, repetitions, gap, rationale):
             "workflow_sha256": revision(), "scenarios": chosen}
 
 
+def observation_summary(trials, runs, scenarios):
+    """Count recorded alert rows separately from opened cases. Missing lists never imply silence."""
+    by_id = {r["run_id"]: r for r in runs if r.get("run_id")}
+    result = {}
+    for name in scenarios:
+        group = [t for t in trials if t["scenario"] == name]
+        counts = Counter()
+        observed = 0
+        for t in group:
+            alerts = by_id[t["run_id"]].get("siem_alerts")
+            if not isinstance(alerts, list) or any(not isinstance(a, dict) or not a.get("rule_id") for a in alerts):
+                continue
+            observed += 1
+            counts.update(str(a["rule_id"]) for a in alerts)
+        result[name] = {
+            "eligible_runs": len(group), "runs_with_alert_list": observed,
+            "observed_rows_by_rule_id": dict(sorted(counts.items())) if observed else None,
+            "case_openings": sum(len(row["case_ids"]) for t in group for row in t["rows"]) if group else None,
+            "release_states": dict(Counter(t["wazuh_release"]["state"] for t in group)),
+        }
+    return result
+
+
 def assess(plan, cases, runs, canaries, verify=None):
     frozen = datetime.fromisoformat(plan["frozen_at"])
     if frozen.utcoffset() is None or plan.get("schema") != 1:
@@ -75,6 +98,7 @@ def assess(plan, cases, runs, canaries, verify=None):
     # Keep all runs for attribution so excluding a competing run cannot manufacture a match.
     scoped = [r if r.get("run_id") in selected else {**r, "evaluation_scope": "outside_protocol"} for r in runs]
     report = validate(cases, scoped, canaries, verify=verify, gap=plan["gap_seconds"] if verify else None)
+    report["observations"] = observation_summary(report["trials"], runs, plan["scenarios"])
     valid = Counter(r["scenario"] for r in report["trials"])
     rejected.extend(r for r in report["excluded"] if r["run_id"] in selected)
     report.pop("event_to_case")  # that measurement covers all historical cases
