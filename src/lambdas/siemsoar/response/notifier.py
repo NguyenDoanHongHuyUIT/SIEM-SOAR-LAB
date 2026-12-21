@@ -76,7 +76,7 @@ def approval_email(case: dict, gate: str) -> str:
     return (
         f"{case['title']}\nCase: {cid}\nStatus: {case.get('status')}\nSource: {case['source']} "
         f"rule={case['rule_id']}\nResource: {case['resource'].get('type')} {case['resource'].get('id')}\n"
-        f"Severity: {severity_summary(case)}  Asset criticality: {criticality}  Plan: {plan}\n{quoted}{states}\n"
+        f"Severity: {severity_summary(case)}  Asset criticality: {criticality}  Available action: {plan}\n{quoted}{states}\n"
         f"{decision_context(case, gate)}\n\n"
         f"Fallback decision channel (needs AWS credentials, so it is not forgeable from email):\n"
         f"  python -m tools.soarctl decide {cid} --gate {gate} --decision <{verbs}> --approver <your Slack member id>\n"

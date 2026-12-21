@@ -49,7 +49,7 @@ def _facts(case: dict) -> str:
         + (f"  _{enr.get('name')}_" if enr.get("name") else ""),
         f"*Severity:* {severity_summary(case)}  *Asset criticality:* {enr.get('criticality') or 'Unknown'}  "
         f"*Alerts:* {case.get('alert_count', 1)}",
-        f"*Planned response:* `{plan}`",
+        f"*Available action:* `{plan}`",
     ]
     if case.get("mitre"):
         lines.append("*ATT&CK:* " + ", ".join(case["mitre"]))
