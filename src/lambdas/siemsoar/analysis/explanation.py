@@ -7,7 +7,7 @@ import re
 from botocore.exceptions import BotoCoreError, ClientError
 
 from siemsoar import aws
-from siemsoar.analysis import scope
+from siemsoar.analysis import scope, triage
 from siemsoar.decision import playbooks
 from siemsoar.decision.policy import policy, policy_digest
 from siemsoar.detection import entities
@@ -98,6 +98,12 @@ def decision_context(case: dict, gate: str = "approval") -> str:
     lines = [f"{mode} | Opening event: {case.get('event_time') or 'unknown'}",
              origin.get("basis") or "Original policy rationale unavailable."]
     trace = case.get("decision_trace") or {}
+    if gate == "approval" and (snapshot := trace.get("triage")):
+        lines.append(f"Triage: {snapshot['recommendation']} | Lookback: {snapshot['lookback_minutes']} min")
+        for name in ("history", "cloudtrail"):
+            part = snapshot[name]
+            count = str(len(part["rows"])) if part["state"] in ("read", "partial") else "unknown"
+            lines.append(f"{name}: {part['state']} | linked records: {count}")
     if trace.get("version") == 2:
         lines.append("Lab policy | Resource eligibility only | Need for containment unassessed")
         selection = origin.get("selection") or {}
@@ -163,6 +169,7 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
     plan = case.get("response_plan") or {}
     record["decision_trace"] = case.get("decision_trace")
     trace = record["decision_trace"] or {}
+    record["triage_replay"] = triage.replay(trace.get("triage"), case.get("source"))
     if trace or (plan.get("type") in scope.CHECKS and case.get("status") not in {"NEW", "ENRICHING"}):
         record["scope_consistent"] = (scope.consistent(case, policy_digest()) if plan.get("type") in scope.CHECKS
                                       else trace.get("effective") == plan.get("type") and trace.get("version") == 2)

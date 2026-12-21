@@ -36,13 +36,6 @@ def _unique_fields(pairs):
     return result
 
 
-def _change_context(store, case, bucket):
-    from siemsoar import aws
-
-    from evaluation.intel.changes import change_context
-    return change_context(store.table, case, aws.client("s3") if bucket else None, bucket)
-
-
 def _context_runs(store, case):
     from evaluation.evidence.provenance import read_history
 
@@ -141,8 +134,6 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--prefix", default=os.environ.get("NAME_PREFIX", "siemsoar"))
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("playbooks", help="show locally compiled containment paths without accessing AWS")
-    register = sub.add_parser("register-change", help="record an approved Wazuh change before its window")
-    register.add_argument("path", type=Path)
     checkpoint = sub.add_parser("audit-checkpoint", help="save audit hashes to a new local file")
     checkpoint.add_argument("path", type=Path)
     verify = sub.add_parser("audit-verify", help="compare all audit rows with a pinned checkpoint")
@@ -181,8 +172,6 @@ def main(argv: list[str] | None = None) -> int:
     dc.add_argument("case_id")
     dc.add_argument("--verify-bucket", help="replay evidence before a live rule approval")
     dc.add_argument("--investigation", type=Path, help="record the digest of the local investigation reviewed")
-    dc.add_argument("--resolve-change", action="append", default=[],
-                    help="matching change ID independently reviewed and contradicted by evidence, repeat for each")
     dc.add_argument("--assessment", type=Path, help="analyst assessment JSON bound to the investigation digest")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
     dc.add_argument("--decision", required=True)
@@ -214,18 +203,6 @@ def main(argv: list[str] | None = None) -> int:
         return labctl.main(["--prefix", args.prefix, args.action, "--hours", str(args.hours)])
 
     store = CaseStore()
-    if args.cmd == "register-change":
-        from botocore.exceptions import BotoCoreError, ClientError
-
-        from evaluation.intel.changes import register as record_change
-        try:
-            fields = json.loads(args.path.read_bytes(), object_pairs_hook=_unique_fields)
-            if not isinstance(fields, dict):
-                raise ValueError("expected a JSON object")
-            print(json.dumps(record_change(store.table, fields, _principal())))
-        except (ValueError, OSError, BotoCoreError, ClientError) as exc:
-            ap.error(str(exc))
-        return 0
     if args.cmd in {"audit-checkpoint", "audit-verify"}:
         from botocore.exceptions import BotoCoreError, ClientError
 
@@ -276,7 +253,6 @@ def main(argv: list[str] | None = None) -> int:
                                          days=args.abuse_days, max_gap_seconds=args.max_gap_seconds,
                                          cache_file=args.cache_file, cache_ttl=args.cache_ttl_seconds,
                                          runs=_context_runs(store, case))
-                    result["change_context"] = _change_context(store, case, args.verify_bucket)
                 except (ValueError, OverflowError) as exc:
                     ap.error(str(exc))
                 payload = json.dumps(result, indent=2, ensure_ascii=False)
@@ -316,8 +292,6 @@ def main(argv: list[str] | None = None) -> int:
 
         detail = {}
         approving = args.gate == "approval" and args.decision in APPROVING
-        if args.resolve_change and not args.assessment:
-            ap.error("--resolve-change requires --assessment")
         if args.assessment and not (approving and args.investigation and args.verify_bucket):
             ap.error("--assessment requires containment approval, --investigation and --verify-bucket")
         if args.investigation:
@@ -331,25 +305,21 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("assessment applies only to live host or network rule approvals")
                 case["audit"] = store.list_audit(args.case_id)
                 runs = _context_runs(store, case) if needs_assessment else None
-                changes = _change_context(store, case, args.verify_bucket) if needs_assessment else None
-                reference = review_reference(args.investigation, case, runs=runs, changes=changes)
+                reference = review_reference(args.investigation, case, runs=runs)
                 if needs_assessment:
                     if not args.assessment or not args.verify_bucket:
                         raise ValueError("live rule approval requires --assessment and --verify-bucket")
                     assessment = json.loads(args.assessment.read_bytes(), object_pairs_hook=_unique_fields)
                     if not review.supports_containment(assessment, reference["sha256"]):
                         raise ValueError("assessment missing, mismatched or does not support containment")
-                    from evaluation.intel.changes import resolve_changes
-                    resolution = resolve_changes(changes, args.resolve_change, assessment["evidence_ref"])
-                    if resolution:
-                        reference["change_review"] = resolution
-                        print("Conflicting changes reviewed:", resolution["resolved_change_ids"])
                     reference["assessment"] = assessment
                     print("Analyst assessment:", assessment["activity"], assessment["necessity"], assessment["evidence_ref"])
                 detail["investigation"] = reference
                 if args.verify_bucket:
                     from siemsoar.analysis.explanation import decision_record, verify_evidence
                     record = decision_record(case, case["audit"])
+                    if record.get("triage_replay") in {"different_revision", "mismatch"}:
+                        raise ValueError("triage revision or recommendation mismatch")
                     if (not verify_evidence(record, args.verify_bucket) or record.get("scope_consistent") is not True
                             or record.get("scope_audit_matches") is not True):
                         raise ValueError("opening, history or scope verification failed")

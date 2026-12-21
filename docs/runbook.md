@@ -157,4 +157,4 @@ terraform -chdir=infra/bootstrap destroy         # cuối cùng
 - EC2 kiểm tra nhóm cô lập đúng VPC, không có luật vào hoặc ra trước khi gắn và khi xác minh. Mọi giao diện đều phải chỉ mang nhóm này. Nếu có yêu cầu dừng, chờ `stopped`. Trạng thái `stopping` vẫn cần thử lại.
 - Mỗi ổ đĩa EBS đã lưu phải có snapshot riêng đúng mã case. `observations.snapshots` giữ trạng thái từng snapshot. `pending` chỉ xác nhận đang tạo. Chờ `completed` trước khi dùng làm bằng chứng hoàn tất. `connectivity=not_tested` nghĩa là chưa đo kết nối thực tế.
 - Xem `contain:verification_failed` và `restore:verification_failed` cho từng lần đối chiếu sai. Xem trạng thái cuối sau khi workflow thử lại. Khi khôi phục, kiểm tra cấu hình EC2 đã lưu hoặc trạng thái khóa IAM và chính sách thu hồi phiên theo quyết định. Lượt chạy thử giữ `dry_run`.
-- [Hướng dẫn đăng ký thay đổi và đối chiếu danh tính](investigation.md).
+- [Phân tích trước thông báo và kiểm tra bằng chứng](investigation.md).

@@ -106,26 +106,30 @@ Hai mô-đun EC2 và IAM trong `tools/playbooks` khai báo đầu vào, lựa ch
 
 Chạy `python -m tools.gen_asl` rồi `python -m tools.gen_asl --check` để đồng bộ ASL và danh mục JSON. SHA-256 bao phủ mẫu workflow và danh mục được biên dịch. Thay đổi mã xử lý Lambda riêng lẻ có thể giữ nguyên mã băm này. Kiểm tra các vụ việc đang chờ trước khi triển khai vì phiên bản cũ có thể bị chặn ở Preflight.
 
-## Đối chiếu thay đổi quản trị
+## Phân tích trước thông báo
 
-Chỉ dùng `python -m tools.soarctl register-change <file.json>` sau khi kiểm tra phiếu đã phê duyệt và trước giờ bắt đầu. Lệnh ghi một lần theo cặp EC2 và mã thay đổi trong bảng DynamoDB của lab. Tệp JSON cần đúng các trường sau.
+`Enrich` lưu `decision_trace.triage` trước khi chuyển tới `NotifyApproval`. Xem `python -m tools.soarctl explain <case_id>` để kiểm tra dữ liệu tại thời điểm xử lý. Trong `investigate`, xem `cases[].triage`.
 
-| Trường | Nguồn |
+| Dữ liệu | Ý nghĩa |
 | --- | --- |
-| `change_id` | Mã phiếu, tối đa 128 ký tự ASCII gồm chữ, số, dấu chấm, gạch ngang hoặc gạch dưới, bắt đầu bằng chữ hoặc số |
-| `instance_id`, `rule_id` | EC2 và mã rule Wazuh dạng chuỗi số thuộc phạm vi thay đổi |
-| `start`, `end` | Thời gian ISO 8601 có múi giờ, tính từ đầu đến trước cuối |
-| `actor_field`, `actor` | Tên trường và định danh người thực hiện dự kiến. Hỗ trợ `data.audit.auid` hoặc `data.win.eventdata.subjectUserSid` |
-| `subject_field`, `subject` | Tên trường và tài khoản bị tác động dự kiến. Hỗ trợ `data.dstuser`, `data.audit.acct` hoặc `data.win.eventdata.targetUserName` |
+| `origin.requested_plan` | Yêu cầu của rule hoặc ánh xạ phát hiện |
+| `decision_trace.effective` | Hành động khả dụng sau kiểm tra phạm vi, vẫn cần duyệt |
+| `triage.recommendation` | Hướng kiểm tra tiếp theo dựa trên dữ liệu quan sát |
+| `triage.necessity` | Giữ `unassessed`. Liên kết sự kiện không xác nhận nhu cầu cô lập |
+| `triage_replay` | Tính lại khuyến nghị từ bản ghi với đúng phiên bản chính sách và mã phân tích |
 
-Chọn trường theo decoder và ý nghĩa của rule. Các định danh phải là chuỗi khớp nguyên văn. Nếu log không có người thực hiện, giữ thiếu. Không lấy tên tài khoản mới tạo thay cho người tạo.
+**Lịch sử.** Đọc tối đa một trang 20 bản ghi từ chỉ mục DynamoDB `resource-index`, xét thời gian tạo hồ sơ và mốc sự kiện trong 60 phút trước cảnh báo mở đầu. Chỉ dùng sự kiện mở hồ sơ có cùng tài nguyên đã xác định, tài khoản và vùng. Loại mẫu, lượt chạy thử có đánh dấu và dữ liệu thiếu căn cứ. Không suy ra tính độc lập của hai công cụ. Các cảnh báo gộp và log đến muộn cần xem riêng trong `investigate`.
 
-Chạy `investigate` với `--verify-bucket`. Trong `change_context.deliveries`, mỗi cảnh báo Wazuh được đối chiếu theo tài khoản AWS, vùng, EC2, rule và thời gian. Khi có ứng viên, CLI kiểm tra bản gốc S3 theo phiên bản và SHA-256 trước khi so sánh hai định danh. `match` nghĩa là khớp các trường đã khai báo, `partial` là thiếu định danh, `mismatch` là có trường khác. `ambiguous` giữ nhiều ứng viên, `no_overlap` không có phiếu trong phạm vi, `unavailable` thiếu căn cứ đối chiếu. CLI đọc lại khi duyệt. Xuất lại hồ sơ cũ trước khi duyệt hành động thật từ Wazuh hoặc Suricata.
+**CloudTrail.** Đọc tối đa một trang 20 sự kiện quản trị trong cùng cửa sổ bằng `LookupEvents`. Kiểm tra vùng, tài khoản nhận sự kiện và EC2 hoặc khóa truy cập khớp. Chỉ giữ mã sự kiện, thời gian, tên thao tác, loại danh tính, mã băm principal và mã lỗi. Principal AWS không xác định người dùng hệ điều hành. Lịch sử CloudTrail có thể đến muộn. Không truy vấn cửa sổ quá 90 ngày. Xem [tài liệu API](https://docs.aws.amazon.com/awscloudtrail/latest/APIReference/API_LookupEvents.html).
 
-Sổ ghi danh tính AWS của người đăng ký qua STS và thời gian từ đồng hồ máy chạy CLI. Đây là khai báo của người vận hành. Người có quyền ghi trực tiếp vào bảng hoặc chỉnh đồng hồ vẫn có thể làm sai dữ liệu. Sổ chưa đồng bộ việc thu hồi phê duyệt, chưa xác thực phiếu bên ngoài và không cấp quyền phản ứng hoặc tự bỏ qua cảnh báo. Kiểm tra lại phiếu gốc ngay trước khi quyết định.
+Các giới hạn 60 phút và 20 dòng là ngân sách truy vấn của lab. Cả hai nguồn dùng một lần gọi mỗi nguồn với thời gian chờ ngắn. `read` ghi kết quả trang đã đọc, `partial` còn trang tiếp theo, `unavailable` không đọc được và `not_queried` chưa truy vấn. Chỉ mục DynamoDB có thể trễ. Không thấy bản ghi không chứng minh an toàn.
 
-### Khi bằng chứng mâu thuẫn với đề xuất cô lập
+| Khuyến nghị | Điều kiện theo thứ tự |
+| --- | --- |
+| `investigate_shared_peer` | Nguồn khác cùng tài nguyên và trùng mã băm IP đối tác |
+| `investigate_related_sources` | Nguồn khác cùng tài nguyên |
+| `review_activity` | Có lịch sử cùng nguồn hoặc thao tác CloudTrail |
+| `verify_sources` | Đã thử truy vấn nhưng chưa đủ dữ liệu và chưa có liên kết |
+| `review_only` | Không có liên kết trong dữ liệu đã đọc hoặc không đủ điều kiện truy vấn |
 
-Xem `change_context.review` trong hồ sơ CLI. Trường `recommendation` giữ nguyên `unassessed` khi không có ứng viên khớp đủ hai định danh. Giá trị `review_only` yêu cầu xem xét khi **từng** cảnh báo có đúng một phiếu khớp đầy đủ. Nếu chỉ một phần hồ sơ khớp hoặc có nhiều ứng viên trong đó có phiếu khớp, giá trị là `resolve_conflict`. Kiểm tra từng mục `deliveries` và bản gốc. Đề xuất ban đầu của workflow vẫn được giữ để kiểm toán. Không tự đóng cảnh báo.
-
-Nếu có bằng chứng độc lập bác bỏ phạm vi đã duyệt, nêu rõ lý do trong `--reason`, ghi tham chiếu độc lập trong `evidence_ref` và thêm `--resolve-change <mã phiếu>` đúng một lần cho từng mã trong `matched_change_ids`. CLI từ chối khi thiếu, thừa hoặc lặp mã, hay dùng mã khớp làm tham chiếu. Hồ sơ duyệt lưu `approval_investigation.change_review`. Kiểm tra này ở CLI, dựa vào người duyệt xác minh nội dung nguồn bên ngoài. Nếu chưa giải quyết được mâu thuẫn, giữ chờ điều tra.
+Sổ thay đổi thủ công đã ngừng sử dụng. Không cần tạo phiếu hoặc đối chiếu mã phiếu bằng CLI. Khi duyệt hành động thật từ Wazuh hay Suricata, vẫn phải xác nhận bằng chứng độc lập, lý do và tính cần thiết. Không tự động gửi IP ra dịch vụ ngoài.

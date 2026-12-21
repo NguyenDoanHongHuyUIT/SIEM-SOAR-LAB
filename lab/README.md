@@ -120,7 +120,7 @@ Với mốc GuardDuty và cửa sổ 150 giây, Wazuh nằm đúng biên, Surica
 
 `observations` đếm số dòng đã lưu theo mã rule. Một lượt có thể có nhiều dòng. So sánh `runs_with_alert_list` với `eligible_runs` trước khi kết luận. Thiếu danh sách thì không suy ra im lặng. Các lượt chưa mở hồ sơ không cung cấp đề xuất SOAR để chấm.
 
-### Kiểm thử chức năng cục bộ
+### Kết quả lịch sử khi còn dùng sổ thay đổi
 
 [Kế hoạch](response-trials.json) ghi trước ở commit `a28459a`. [Kết quả ban đầu](response-baseline.json) ghi ở `7ae1c5e`. [Lần chạy sau](response-review.json) giữ cùng SHA-256 kế hoạch. Sáu đầu vào có cấu trúc Wazuh được tạo trong kiểm thử. Moto mô phỏng AWS, bộ chạy cục bộ thực thi các bước workflow. Mốc tháng 10 trong dữ liệu là thời gian giả lập. Không chạy Wazuh để phát hiện, không tạo tài khoản hoặc tác động tới EC2 thật.
 
@@ -135,13 +135,11 @@ Với mốc GuardDuty và cửa sổ 150 giây, Wazuh nằm đúng biên, Surica
 
 Đề xuất ban đầu vẫn lệch kỳ vọng ở tình huống quản trị theo phiếu. Máy được bảo vệ khớp kỳ vọng. Bốn tình huống chưa rõ sự cần thiết được giữ `null`. Kiểm thử xác nhận cổng duyệt từ chối khi chỉ có rule và đối chiếu đúng trạng thái. Kiểm thử đạt vẫn có thể có sai lệch trong `proposal_disagreements`. Tuyệt đối tách nhóm này khỏi chỉ số đo thực tế.
 
-Chạy lại từ thư mục gốc, chọn tên tệp chưa tồn tại.
+Các kết quả trên thuộc phiên bản `209eb96`. Sổ thay đổi đã được bỏ khỏi luồng hiện tại. Bộ kiểm thử vẫn dùng đầu vào tổng hợp đã khóa để kiểm tra cổng duyệt. Không so sánh các trạng thái phiếu đã bỏ với kết quả mới.
 
-```powershell
-$env:SYNTHETIC_RESPONSE_REPORT = "reports/response-review-local.json"
-try {
-    python -m pytest tests/unit/test_response_trials.py tests/unit/test_change_context.py
-} finally {
-    Remove-Item Env:SYNTHETIC_RESPONSE_REPORT
-}
-```
+### Quản lý chính sách
+
+1. Ghi lý do thay đổi và các kết quả kỳ vọng trước khi chạy. Giữ riêng trường hợp chưa rõ. Không sửa kết quả lịch sử để khớp mã mới.
+2. Kiểm tra diff của `policy.toml`, `triage.toml`, mã phân tích và workflow. Tăng revision và ghi căn cứ cùng các SHA-256 tương ứng trong [policy-contract.json](policy-contract.json). CI kiểm tra khớp mã băm. Việc cập nhật tệp này vẫn cần người đánh giá nội dung.
+3. Chạy `python -m pytest tests/unit/test_policy.py tests/unit/test_triage.py tests/unit/test_response_trials.py tests/unit/test_decision_evidence.py`. So sánh trường hợp bình thường, xung đột, thiếu dữ liệu, sai phạm vi và lỗi nguồn. Kiểm thử hồi quy không thay thế đo lường độ chính xác.
+4. Dùng `explain` để xem `triage_replay`. Giá trị `match` chỉ xác nhận có thể tái tạo khuyến nghị từ dữ liệu đã lưu. Nếu `different_revision`, kiểm tra lại đúng phiên bản Git. `mismatch` yêu cầu điều tra chênh lệch. Hồ sơ cũ có thể có `not_recorded`. Giữ phê duyệt thủ công và dùng Git revert nếu phát hiện hồi quy.
