@@ -133,3 +133,18 @@ def test_local_worker_runs_real_dispatch_path():
     assert counts["created"] == counts["workflow_stub_calls"] == 1
     assert counts["deduplicated"] == 1 and counts["duplicate_delivery"] == 2
     assert counts["dispatch_mismatch"] == counts["errors"] == 0
+
+
+def test_observations_keep_missing_lists_and_no_cases_distinct():
+    from evaluation.experiment import observation_summary
+
+    trials = [{"run_id": i, "scenario": "admin", "rows": [{"case_ids": []}],
+               "wazuh_release": {"state": "unavailable"}} for i in ("a", "b", "c")]
+    runs = [{"run_id": "a", "siem_alerts": [{"rule_id": "10"}, {"rule_id": "10"}]},
+            {"run_id": "b"}, {"run_id": "c", "siem_alerts": []}]
+    summary = observation_summary(trials, runs, ["admin", "other"])
+    assert summary["admin"]["observed_rows_by_rule_id"] == {"10": 2}
+    assert summary["admin"]["runs_with_alert_list"] == 2
+    assert summary["admin"]["case_openings"] == 0
+    assert summary["other"]["observed_rows_by_rule_id"] is None
+    assert summary["other"]["case_openings"] is None

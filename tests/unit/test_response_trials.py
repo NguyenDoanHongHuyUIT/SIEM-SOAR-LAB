@@ -47,6 +47,7 @@ def _observe(store, scenario, rule_id, index, tmp_path):
         context = json.loads(dossier.read_bytes())["change_context"]
         assert context["authorization"] == "unknown"
         delivery, = context["deliveries"]
+        row["investigation_recommendation"] = context["review"]["recommendation"]
         plan = case["response_plan"]["type"]
         row.update(context=delivery["state"], proposed_plan=plan, requested_plan=case["origin"]["requested_plan"],
                    matches_expectation=plan == row["expected_plan"] if row["expected_plan"] is not None else None)
@@ -81,6 +82,8 @@ def test_synthetic_proposals(store, sfn, versioned_evidence, tmp_path, monkeypat
         with Path(path).open("x", encoding="utf8") as stream:
             json.dump(report, stream, indent=2)
             stream.write("\n")
+    assert next(r for r in rows if r["id"] == "routine")["investigation_recommendation"] == "review_only"
+    assert next(r for r in rows if r["id"] == "overlapping")["investigation_recommendation"] == "resolve_conflict"
     assert all(r["context"] == r["expected_context"] for r in rows)
     assert all(r["rule_only_approval"] is plan["expected_rule_only_approval"] for r in rows)
     assert next(r for r in rows if r["id"] == "protected")["matches_expectation"]

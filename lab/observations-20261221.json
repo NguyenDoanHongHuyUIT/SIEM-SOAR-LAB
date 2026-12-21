@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "max_gap_seconds": null,
+  "runs_examined": 22,
+  "exclusion_counts": {
+    "no_later_commitment": 19
+  },
+  "observations": {
+    "host-useradd": {
+      "eligible_runs": 0,
+      "runs_with_alert_list": 0,
+      "observed_rows_by_rule_id": null,
+      "case_openings": null,
+      "release_states": {}
+    },
+    "host-benign-service-account": {
+      "eligible_runs": 3,
+      "runs_with_alert_list": 3,
+      "observed_rows_by_rule_id": {
+        "100100": 6,
+        "100102": 6,
+        "100112": 3
+      },
+      "case_openings": 0,
+      "release_states": {
+        "unavailable": 3
+      }
+    }
+  },
+  "repetitions": {
+    "host-useradd": {
+      "planned": 3,
+      "eligible": 0
+    },
+    "host-benign-service-account": {
+      "planned": 3,
+      "eligible": 3
+    }
+  },
+  "counts_match": false,
+  "local_workflow_matches": true,
+  "plan_sha256": "7e54d05615debd915889a51a31a8961a2fc6755298de8d038ad57719f11375ae",
+  "scope": "observed_lab_history",
+  "assessed_on": "2026-12-21"
+}
