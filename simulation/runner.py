@@ -47,6 +47,7 @@ from simulation.catalog import SCENARIO_DIR, case_in_run, load_scenarios, merged
 PCAP_DIR = ROOT / "rules" / "pcaps"
 GROUND_TRUTH_ACTOR = "sim:ground-truth"
 INSTANCE_RE = re.compile(r"^i-[0-9a-f]{8,17}$")
+SSM_OUTPUT_LIMIT = 24_000  # characters of StandardOutputContent; SSM cuts the rest without an error
 
 
 def new_run_id(scenario_id: str) -> str:
@@ -95,6 +96,7 @@ def siem_alerts_command(agent: str, day: str | None = None) -> str:
     so that line cannot be glued to an archive's first line (lab 2026-10-20: "parse error: Invalid literal at line
     14981, column 2189", the junction of alerts.json and ossec-alerts-19.json).
     The agent name (= EC2 instance id) is validated because it ends up inside a shell command.
+    Preserve the complete revision tag. An ambiguous or malformed tag cannot establish the deployed release.
     """
     if not INSTANCE_RE.fullmatch(agent):
         raise ValueError(f"not an EC2 instance id: {agent!r}")
@@ -108,17 +110,32 @@ def siem_alerts_command(agent: str, day: str | None = None) -> str:
         source = (f"(for f in {archive} {archive}.gz; do "
                   f"if [ -e \"$f\" ] && ! [ \"$f\" -ef {current} ]; then zcat -f \"$f\"; echo; fi; done; "
                   f"cat {current}) 2>/dev/null")
-    return (f"{source} | jq -R -r 'fromjson? | select(.agent.name==\"{agent}\") | "
-            f"select((.rule.groups // []) | index(\"siemsoar\")) | \"\\(.rule.id) \\(.timestamp)\"'")
+    return ("test -r /var/ossec/logs/alerts/alerts.json || exit 1; "
+            f"{source} | jq -R -r 'fromjson? | select(.agent.name==\"{agent}\") | "
+            'select((.rule.groups // []) | index("siemsoar")) | '
+            '(.rule.groups | map(select(startswith("siemsoar_rev_"))) | unique) as $tags | '
+            '[.rule.id, .timestamp, (if ($tags | length) == 0 then "" '
+            'elif ($tags | length) == 1 and ($tags[0] | test("^siemsoar_rev_[a-f0-9]{7,40}$")) '
+            'then $tags[0][13:] else "conflict" end)] | @tsv\'')
 
 
 def parse_siem_alerts(output: str) -> list[dict]:
     out = []
     for line in output.splitlines():
-        rule_id, _, ts = line.strip().partition(" ")
+        fields = line.split(maxsplit=2)
+        if len(fields) < 2:
+            continue
+        rule_id, ts = fields[:2]
         when = parse_iso(ts)
         if rule_id.isdigit() and when is not None:
-            out.append({"rule_id": rule_id, "timestamp": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"})
+            row = {"rule_id": rule_id, "timestamp": when.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"}
+            if len(fields) == 3:
+                match = re.fullmatch("[a-f0-9]{7,40}", fields[2])
+                if match:
+                    row["rule_revision"] = match[0]
+                else:
+                    row["revision_conflict"] = True
+            out.append(row)
     return out
 
 
@@ -258,7 +275,7 @@ class Runner:
         return self.conclude(run, s, self.store.list_cases(), day=run["started_at"][:10])
 
     def rules_release(self) -> str | None:
-        """The rule release deployed on the lab (releases/current.json): every run is measured against one version."""
+        """Published release pointer. Engine observations may report a different revision."""
         try:
             body = self.aws.client("s3").get_object(Bucket=self.rules_bucket, Key="releases/current.json")["Body"]
             return json.loads(body.read()).get("sha")
@@ -421,6 +438,8 @@ class Runner:
         if not run.get("target") or not INSTANCE_RE.fullmatch(str(run["target"])):
             return []
         output = self.ssm_run(self.instance("wazuh-manager"), [siem_alerts_command(run["target"], day)])
+        if len(output) >= SSM_OUTPUT_LIMIT or "Output truncated" in output:
+            raise ValueError("incomplete SSM observation")
         return in_window(parse_siem_alerts(output), run["started_at"], run["ended_at"], run["settle_seconds"])
 
     def close_benign_cases(self, run: dict, cases: list[dict]) -> list[str]:

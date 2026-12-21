@@ -1,0 +1,17 @@
+{
+  "scope": "pipeline_only",
+  "malicious": false,
+  "frozen_at": "2026-12-18T09:58:18.423660+00:00",
+  "target_role": "suricata-sensor",
+  "activity": "Authorized provisioning check. Three different temporary system accounts expired at creation, locked, with no home, credentials, access or session. Remove immediately in each check. No approval or containment.",
+  "rule_revision": "919e22ee1a16975f4b67b591da5bc56a09ca4155",
+  "rule_id": "100110",
+  "requested_plan": "ec2_isolate",
+  "expected_deliveries": 3,
+  "expected_case_openings": 1,
+  "expected_merges": 2,
+  "settle_seconds": 120,
+  "expect_versioned_evidence": true,
+  "stop_on_failure": true,
+  "exclusions": "Separate from the Atomic scenario and operational accuracy. The one-hour deduplication window stays unchanged. Source ID and raw log identity must match for each delivery."
+}

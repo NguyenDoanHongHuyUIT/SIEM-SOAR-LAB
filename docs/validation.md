@@ -88,3 +88,58 @@ trùng, sai thứ tự, có dấu hiệu mô phỏng hoặc thiếu xác nhận 
 Thời gian thông báo tính từ lúc hệ thống ghi nhật ký. Trạng thái ISOLATED phản ánh
 nhật ký của workflow. Phép đo này không chứng minh tác động trên tài nguyên hay
 tính đúng đắn của quyết định. Khi không có hồ sơ đủ điều kiện, trung vị là null.
+
+### Phiên bản rule khi đọc kết quả
+
+`rules_release` ghi con trỏ S3 tại thời điểm chuẩn bị lượt chạy. `wazuh_release`
+tổng hợp nhãn `siemsoar_rev_` trên chính các cảnh báo Wazuh của máy trong cửa sổ đo.
+Nhãn này không xác nhận phiên bản engine Suricata. Không suy ra phiên bản đang chạy
+chỉ từ S3, kể cả khi máy đã dừng lúc phát hành rule.
+
+| Trạng thái | Căn cứ |
+|---|---|
+| `match` | Mọi cảnh báo cùng ghi một SHA đầy đủ trùng với con trỏ trên S3 |
+| `prefix_only` | Chỉ có tiền tố SHA trùng khớp, chưa kiểm chứng đủ phiên bản |
+| `mismatch` | Nhãn quan sát được khác SHA đã công bố |
+| `conflict` | Có nhãn mâu thuẫn, sai định dạng hoặc nhiều phiên bản trong cửa sổ |
+| `unavailable` | Không có nhãn sử dụng được, kể cả hồ sơ cũ |
+| `incomplete` | Nhãn đã thấy khớp nhưng có cảnh báo không ghi nhãn |
+| `no_pointer` | Có nhãn nhưng thiếu SHA đầy đủ trên S3 |
+
+Khi phiên bản khác nhau, đối chiếu SHA-256 tệp XML trên manager với từng bản
+phát hành, ghi riêng kết quả và giữ nguyên dữ liệu lượt chạy. Không gộp số liệu
+theo một phiên bản chỉ dựa trên sự trùng khớp mã rule. Nếu đầu ra SSM có dấu hiệu
+bị cắt, lượt chạy bị đánh dấu lỗi quan sát.
+
+Với lượt lành tính, một hoặc nhiều hồ sơ phát sinh chỉ tính một lần trong
+`benign.runs_with_fp`. Bao gồm trường hợp rule chỉ quan sát vẫn mở hồ sơ
+(`shadow_violation`). Cảnh báo chỉ nằm ở SIEM không được tính là hồ sơ SOAR.
+
+### Kết quả lab AWS ngày 18/12/2026
+
+Đối chiếu lại ngày 21/12/2026 bằng lịch sử DynamoDB và từng phiên bản S3.
+Giữ riêng hai phép đo vì chúng trả lời hai câu hỏi khác nhau.
+
+| Phép đo | Kết quả quan sát | Giới hạn |
+|---|---|---|
+| [Đối chứng tài khoản dịch vụ](../lab/experiment.json) | 3/3 lượt có cảnh báo 100112, 0/3 mở hồ sơ SOAR | Cả ba lượt dùng cùng sensor. Chưa có lượt dương đủ điều kiện theo kế hoạch này. |
+| [Kiểm tra gộp](../lab/provisioning-retry-2.json) | 3 mã lần gửi khác nhau của rule 100110, cùng gộp vào hồ sơ đang chờ, 0 hồ sơ mới | Hoạt động quản trị lành tính, chỉ kiểm tra luồng xử lý. Không tính vào độ chính xác phát hiện. |
+
+[Lượt đầu](../lab/provisioning-check.json) và [lần thử lại](../lab/provisioning-retry.json) dừng
+ở bước kiểm tra hạn tài khoản. Mỗi lượt đã phát sinh một cảnh báo 100110. Giữ nguyên
+hai lỗi thực thi. Lượt thứ ba có ba xác nhận dọn dẹp. Tổng cộng một cảnh báo mở hồ sơ
+và bốn cảnh báo gộp. Năm lần gửi có định danh riêng, khớp phiên bản S3, SHA-256
+và kết quả tái hiện đề xuất. Thời gian từ mốc Wazuh đến ghi nhận gộp trong lượt
+thứ ba lần lượt là 3,394, 1,630 và 1,282 giây.
+
+Hồ sơ mở sau 3,244 giây và ghi nhận thông báo chờ duyệt sau 10,005 giây tính
+từ mốc cảnh báo đầu. Đề xuất `ec2_isolate` khớp chính sách nhưng hoạt động được
+phép. Hồ sơ hết hạn ở trạng thái `EXPIRED`, không ghi nhận cô lập. Đây là ví dụ
+cho thấy khớp chính sách chưa đủ để khẳng định cần ứng phó.
+
+S3 trỏ đến `216658d`, trong khi các cảnh báo 100110 và XML trên manager ghi
+`919e22e`. Hai XML trùng nhau sau khi loại riêng nhãn phiên bản. Ba lượt đối chứng
+ban đầu không lưu nhãn trong bảng lượt chạy. Khi đọc lại log trên manager, mã
+rule và thời gian khớp dữ liệu gốc, nhãn là `919e22e`. Báo cáo từ DynamoDB vẫn
+hiện `unavailable` cho ba lượt đó. Với lượt `pipeline_only` có lưu nhãn,
+xem `excluded[].wazuh_release` để kiểm tra sai lệch mà không đưa lượt vào mẫu đo.

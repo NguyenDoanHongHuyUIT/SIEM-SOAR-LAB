@@ -93,3 +93,85 @@ def test_response_intervals_require_unique_ordered_non_simulated_stages():
     assert data["seconds"]["opening_to_isolated"]["n"] == 1
     assert data["excluded"] == {"simulation_or_unknown": 1, "missing_or_multiple_stages": 1, "invalid_times": 1}
     assert response_intervals([], set())["seconds"]["approval_to_isolated"]["p50"] is None
+
+
+def test_published_release_is_not_assumed_active():
+    from evaluation.validation import observed_release
+    from simulation.runner import parse_siem_alerts
+
+    sha = "a" * 40
+    base = "100112\t2026-10-06T10:00:30.123+0000"
+    tagged = parse_siem_alerts(base + "\t" + sha)
+    short = parse_siem_alerts(base + "\t" + sha[:12])
+    assert observed_release(short, sha)["state"] == "prefix_only"
+    legacy = parse_siem_alerts(base)
+    ambiguous = parse_siem_alerts(base + "\tabcdef012345,123456789abc")
+    assert observed_release(tagged, sha)["state"] == "match"
+    assert observed_release(tagged, "b" * 40)["state"] == "mismatch"
+    assert observed_release(tagged, None)["state"] == "no_pointer"
+    assert observed_release(legacy, sha)["state"] == "unavailable"
+    assert observed_release(tagged + legacy, sha)["state"] == "incomplete"
+    assert observed_release(ambiguous, sha)["state"] == "conflict"
+    assert observed_release(tagged + [{"rule_revision": "b" * 40}], sha)["state"] == "conflict"
+
+
+def test_benign_shadow_opening_counts_as_a_noisy_run():
+    run = trial(False)
+    run["expect"][0]["case"] = False
+    run["predeclared"]["expect"][0]["case"] = False
+    report = validate([opening()], [run], set())
+    assert next(r for r in report["trials"][0]["rows"] if r["source"] == "wazuh")["label"] == "shadow_violation"
+    assert report["benign"]["runs_with_fp"] == 1
+
+
+def test_a_cut_ssm_answer_is_an_error_and_a_busy_day_still_fits():
+    from simulation import runner
+
+    run = {"target": "i-06c071a9fc8745d6c", "started_at": "2026-10-19T07:43:44Z",
+           "ended_at": "2026-10-19T07:43:54Z", "settle_seconds": 120}
+    row = "100110\t2026-10-19T07:43:50.123+0000\t" + "a" * 40 + "\n"
+    r = object.__new__(runner.Runner)
+    r.instance = lambda role: "i-0a00036dcb9d8047f"
+    r.ssm_run = lambda *a, **k: row * 284   # alerts of the busiest host and day on the lab, 2026-10-19
+    assert len(r.siem_alerts(run)) == 284
+    r.ssm_run = lambda *a, **k: (row * 1000)[:runner.SSM_OUTPUT_LIMIT]
+    with pytest.raises(ValueError, match="incomplete SSM observation"):
+        r.siem_alerts(run)
+    assert "siemsoar_rev_" in runner.siem_alerts_command(run["target"])
+
+
+def test_manager_command_preserves_full_revisions_and_conflicts(tmp_path):
+    import json
+    import shutil
+    import subprocess
+
+    from simulation.runner import parse_siem_alerts, siem_alerts_command
+
+    if not shutil.which("jq") or not shutil.which("sh"):
+        pytest.skip("requires the manager's jq and shell")
+    host = "i-06c071a9fc8745d6c"
+    tag = "siemsoar_rev_" + "a" * 40
+    other = tag[:-1] + "b"
+    groups = [[tag], [other], [tag, other], [tag + "invalid"], [], [tag, tag]]
+    path = tmp_path / "alerts.json"
+    path.write_text("".join(json.dumps({"agent": {"name": host}, "timestamp": "2026-10-19T07:43:50.123+0000",
+                                        "rule": {"id": "100110", "groups": ["siemsoar", *items]}}) + "\n"
+                            for items in groups))
+    cmd = siem_alerts_command(host).replace("/var/ossec/logs/alerts/alerts.json", "alerts.json")
+    rows = parse_siem_alerts(subprocess.check_output(["sh", "-c", cmd], text=True, cwd=tmp_path))
+    assert len(rows) == 6
+    assert rows[0]["rule_revision"] == rows[5]["rule_revision"] == "a" * 40
+    assert rows[1]["rule_revision"] == "a" * 39 + "b"
+    assert rows[2]["revision_conflict"] and rows[3]["revision_conflict"]
+    assert "rule_revision" not in rows[4]
+    path.unlink()
+    assert subprocess.run(["sh", "-c", cmd], cwd=tmp_path).returncode != 0
+
+
+def test_pipeline_only_evidence_exposes_drift_without_scoring_detection():
+    run = dict(trial(False), evaluation_scope="pipeline_only", rules_release="a" * 40,
+               siem_alerts=[{"rule_id": "100110", "rule_revision": "b" * 40}])
+    report = validate([opening()], [run], set())
+    excluded, = report["excluded"]
+    assert excluded["reason"] == "pipeline_only" and excluded["wazuh_release"]["state"] == "mismatch"
+    assert not report["trials"] and report["benign"]["fraction"] is None
