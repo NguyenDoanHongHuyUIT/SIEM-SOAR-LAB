@@ -1,6 +1,7 @@
 """Read-only, run-level validation of SOAR case openings against recorded trial results."""
 import argparse
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -54,6 +55,39 @@ def _gate(run, canaries):
     if len(set(keys)) != len(keys) or any(not s or r in {"", "None"} for s, r in keys):
         return "ambiguous_expectation"
     return None
+
+
+def observed_release(alerts, published):
+    """Wazuh group tags are observations, never a replacement for the S3 release pointer."""
+    revisions = set()
+    missing = conflicts = 0
+    for alert in alerts:
+        if not isinstance(alert, dict):
+            conflicts += 1
+            continue
+        value = alert.get("rule_revision")
+        valid = isinstance(value, str) and re.fullmatch("[a-f0-9]{7,40}", value)
+        if alert.get("revision_conflict") or (value is not None and not valid):
+            conflicts += 1
+        elif not value:
+            missing += 1
+        else:
+            revisions.add(value)
+    if conflicts or len(revisions) > 1:
+        state = "conflict"
+    elif not revisions:
+        state = "unavailable"
+    elif not isinstance(published, str) or not re.fullmatch("[a-f0-9]{40}", published):
+        state = "no_pointer"
+    elif not published.startswith(next(iter(revisions))):
+        state = "mismatch"
+    elif missing:
+        state = "incomplete"
+    elif revisions != {published}:
+        state = "prefix_only"
+    else:
+        state = "match"
+    return {"state": state, "observed": sorted(revisions), "untagged": missing, "conflicts": conflicts}
 
 
 def _trial(run, cases, runs, canaries):
@@ -186,11 +220,17 @@ def validate(cases, runs, canaries, *, verify=None, gap=None):
         if not reason:
             reason, rows = _trial(run, cases, runs, canaries)
         if reason:
-            rejected.append({"run_id": rid, "reason": reason})
+            item = {"run_id": rid, "reason": reason}
+            # Diagnostic runs can establish release drift, but never contribute to detection rates.
+            if reason == "pipeline_only" and run.get("siem_alerts"):
+                item["rules_release"] = run.get("rules_release")
+                item["wazuh_release"] = observed_release(run["siem_alerts"], item["rules_release"])
+            rejected.append(item)
             continue
         trials.append({"run_id": rid, "recorded_at": run["predeclared"]["recorded_at"],
                        "started_at": run["started_at"], "ended_at": run["ended_at"],
                        "scenario": run.get("scenario"), "rules_release": run.get("rules_release"),
+                       "wazuh_release": observed_release(run.get("siem_alerts") or [], run.get("rules_release")),
                        "malicious": run["malicious"], "rows": rows})
         expected, seen = set(), set()
         for row in rows:
@@ -216,7 +256,8 @@ def validate(cases, runs, canaries, *, verify=None, gap=None):
         tp, fn = bucket["tp"], bucket["fn"]
         sources[source] = {"counts": dict(bucket), "recall": tp / (tp + fn) if tp + fn else None}
     benign = [t for t in trials if not t["malicious"]]
-    noisy = sum(any(row["label"] == "fp" for row in t["rows"]) for t in benign)
+    # On a benign trial every observed opening counts once per run, including shadow violations.
+    noisy = sum(any(row["case_ids"] for row in t["rows"]) for t in benign)
     return {"schema": 1, "max_gap_seconds": gap, "runs_examined": len(runs), "excluded": rejected,
             "exclusion_counts": Counter(r["reason"] for r in rejected), "trials": trials,
             "case_openings_by_source": sources,
