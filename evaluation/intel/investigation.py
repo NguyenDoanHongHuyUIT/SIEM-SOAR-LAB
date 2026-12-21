@@ -10,10 +10,11 @@ from evaluation.evidence.case_context import asset
 from evaluation.evidence.case_context import timeline as incident_timeline
 from evaluation.evidence.correlation import correlate
 from evaluation.intel import intel_cache, intelligence
+from evaluation.intel.activity_context import activity_context
 
 
 def investigate(candidates, focus, *, verify=None, include=(), reason=None, address=None, providers=(), days=None,
-                max_gap_seconds=None, cache_file=None, cache_ttl=None):
+                max_gap_seconds=None, cache_file=None, cache_ttl=None, runs=None):
     """No IP from a log is forwarded automatically. Match an explicit address to the replayed peer."""
     selected = {focus, *include}
     reason = (reason or "").strip()
@@ -55,6 +56,7 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
         "group": group, "excluded": result["excluded"],
         "other_context_alerts": result["alerts_examined"] - len(timeline) - len(result["excluded"]),
         "assets": [asset(case) for case in cases], "incident_timeline": incident_timeline(cases),
+        "activity_context": activity_context(next(case for case in cases if case["case_id"] == focus), runs),
         "intelligence": None,
     }
     if "direct_comparison" in result:
@@ -75,7 +77,7 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
     return dossier
 
 
-def review_reference(path, case):
+def review_reference(path, case, *, runs=None):
     """An operator-supplied reference, never an authorization or vendor attestation."""
     content = path.read_bytes()
     dossier = json.loads(content)
@@ -86,4 +88,6 @@ def review_reference(path, case):
     key = playbooks.review_key(case)
     if len(rows) != 1 or rows[0].get("review_key") != key or rows[0].get("playbook_preview") != playbooks.preview(case):
         raise ValueError("stale or mismatched investigation, review the current case")
+    if runs is not None and dossier.get("activity_context") != activity_context(case, runs):
+        raise ValueError("activity context changed, refresh the investigation")
     return {"sha256": hashlib.sha256(content).hexdigest(), "review_key": key}

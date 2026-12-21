@@ -29,6 +29,21 @@ if SRC not in sys.path:
     sys.path.insert(0, SRC)
 
 
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate assessment fields")
+    return result
+
+
+def _context_runs(store, case):
+    from evaluation.evidence.provenance import read_history
+
+    if case.get("source") not in ("wazuh", "suricata") or not case.get("resource_id"):
+        return None
+    return read_history(store.table, run_target=case["resource_id"])[1]
+
+
 def _env(prefix: str) -> None:
     os.environ.setdefault("NAME_PREFIX", prefix)
     os.environ.setdefault("CASES_TABLE", f"{prefix}-cases")
@@ -157,6 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     dc.add_argument("case_id")
     dc.add_argument("--verify-bucket", help="replay evidence before a live rule approval")
     dc.add_argument("--investigation", type=Path, help="record the digest of the local investigation reviewed")
+    dc.add_argument("--assessment", type=Path, help="analyst assessment JSON bound to the investigation digest")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
     dc.add_argument("--decision", required=True)
     dc.add_argument("--approver", required=True, help="your Slack member id (must be in /<prefix>/slack/approver_ids)")
@@ -235,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
                     result = investigate(candidates.values(), args.case_id, verify=verify, include=args.include_case,
                                          reason=args.reason, address=args.lookup_ip, providers=args.provider,
                                          days=args.abuse_days, max_gap_seconds=args.max_gap_seconds,
-                                         cache_file=args.cache_file, cache_ttl=args.cache_ttl_seconds)
+                                         cache_file=args.cache_file, cache_ttl=args.cache_ttl_seconds,
+                                         runs=_context_runs(store, case))
                 except (ValueError, OverflowError) as exc:
                     ap.error(str(exc))
                 payload = json.dumps(result, indent=2, ensure_ascii=False)
@@ -270,17 +287,37 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(result, indent=2, default=str))
         return 0
     if args.cmd == "decide":
+        from siemsoar.decision import review
+        from siemsoar.decision.approval import APPROVING
+
         detail = {}
+        approving = args.gate == "approval" and args.decision in APPROVING
+        if args.assessment and not (approving and args.investigation and args.verify_bucket):
+            ap.error("--assessment requires containment approval, --investigation and --verify-bucket")
         if args.investigation:
             if args.gate != "approval":
                 ap.error("--investigation is for the approval gate only")
             from evaluation.intel.investigation import review_reference
             try:
                 case = store.get_case(args.case_id)
-                detail["investigation"] = review_reference(args.investigation, case)
+                needs_assessment = approving and review.required(case)
+                if args.assessment and not needs_assessment:
+                    raise ValueError("assessment applies only to live host or network rule approvals")
+                case["audit"] = store.list_audit(args.case_id)
+                runs = _context_runs(store, case) if needs_assessment else None
+                reference = review_reference(args.investigation, case, runs=runs)
+                if needs_assessment:
+                    if not args.assessment or not args.verify_bucket:
+                        raise ValueError("live rule approval requires --assessment and --verify-bucket")
+                    assessment = json.loads(args.assessment.read_bytes(), object_pairs_hook=_unique_fields)
+                    if not review.supports_containment(assessment, reference["sha256"]):
+                        raise ValueError("assessment missing, mismatched or does not support containment")
+                    reference["assessment"] = assessment
+                    print("Analyst assessment:", assessment["activity"], assessment["necessity"], assessment["evidence_ref"])
+                detail["investigation"] = reference
                 if args.verify_bucket:
                     from siemsoar.analysis.explanation import decision_record, verify_evidence
-                    record = decision_record(case, store.list_audit(args.case_id))
+                    record = decision_record(case, case["audit"])
                     if (not verify_evidence(record, args.verify_bucket) or record.get("scope_consistent") is not True
                             or record.get("scope_audit_matches") is not True):
                         raise ValueError("opening, history or scope verification failed")

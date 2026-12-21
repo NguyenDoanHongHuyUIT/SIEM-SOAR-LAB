@@ -92,7 +92,7 @@ def card_blocks(case: dict, gate: str) -> list[dict]:
                        _button("False positive", f"{cid}|approval|dismiss", "decide_dismiss")]
         elif review.required(case):
             blocks.append({"type": "section", "text": {"type": "plain_text", "text":
-                           "Rule request only. Containment requires CLI evidence verification and an analyst reason."}})
+                           "Rule request only. Check authorization and necessity in the CLI before containment."}})
             actions = [_button("Acknowledge without containment", f"{cid}|approval|acknowledge", "decide_acknowledge"),
                        _button("Dismiss (false positive)", f"{cid}|approval|dismiss", "decide_dismiss")]
         else:

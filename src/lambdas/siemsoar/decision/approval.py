@@ -58,7 +58,7 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
             raise DecisionRejected("unsupported playbook approval")
         if decision in APPROVING and review.required(case):
             if channel != "cli" or not review.valid(case, reference, reason):
-                raise DecisionRejected("requires an eligible rule, verified investigation and analyst reason via CLI")
+                raise DecisionRejected("requires an eligible rule, verified investigation, analyst assessment and reason via CLI")
         if decision in APPROVING and case.get("decision_trace"):
             selected = playbooks.binding(case["response_plan"])
             if not selected or selected != case["decision_trace"].get("playbook"):
