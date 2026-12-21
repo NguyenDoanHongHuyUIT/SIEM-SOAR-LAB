@@ -105,3 +105,21 @@ Giữ bản gốc tại nơi an toàn. Đối chiếu `Get-FileHash reports/revi
 Hai mô-đun EC2 và IAM trong `tools/playbooks` khai báo đầu vào, lựa chọn phê duyệt và các bước thực thi. Đăng ký mô-đun đã rà soát trong `MODULES`. Với hành động mới, kiểm tra thêm chính sách chọn hành động, bằng chứng, quyền IAM, phạm vi tài nguyên, xác minh kết quả, khôi phục và kiểm thử cả hai chế độ chạy.
 
 Chạy `python -m tools.gen_asl` rồi `python -m tools.gen_asl --check` để đồng bộ ASL và danh mục JSON. SHA-256 bao phủ mẫu workflow và danh mục được biên dịch. Thay đổi mã xử lý Lambda riêng lẻ có thể giữ nguyên mã băm này. Kiểm tra các vụ việc đang chờ trước khi triển khai vì phiên bản cũ có thể bị chặn ở Preflight.
+
+## Đối chiếu thay đổi quản trị
+
+Chỉ dùng `python -m tools.soarctl register-change <file.json>` sau khi kiểm tra phiếu đã phê duyệt và trước giờ bắt đầu. Lệnh ghi một lần theo cặp EC2 và mã thay đổi trong bảng DynamoDB của lab. Tệp JSON cần đúng các trường sau.
+
+| Trường | Nguồn |
+| --- | --- |
+| `change_id` | Mã phiếu, tối đa 128 ký tự ASCII gồm chữ, số, dấu chấm, gạch ngang hoặc gạch dưới, bắt đầu bằng chữ hoặc số |
+| `instance_id`, `rule_id` | EC2 và mã rule Wazuh dạng chuỗi số thuộc phạm vi thay đổi |
+| `start`, `end` | Thời gian ISO 8601 có múi giờ, tính từ đầu đến trước cuối |
+| `actor_field`, `actor` | Tên trường và định danh người thực hiện dự kiến. Hỗ trợ `data.audit.auid` hoặc `data.win.eventdata.subjectUserSid` |
+| `subject_field`, `subject` | Tên trường và tài khoản bị tác động dự kiến. Hỗ trợ `data.dstuser`, `data.audit.acct` hoặc `data.win.eventdata.targetUserName` |
+
+Chọn trường theo decoder và ý nghĩa của rule. Các định danh phải là chuỗi khớp nguyên văn. Nếu log không có người thực hiện, giữ thiếu. Không lấy tên tài khoản mới tạo thay cho người tạo.
+
+Chạy `investigate` với `--verify-bucket`. Trong `change_context.deliveries`, mỗi cảnh báo Wazuh được đối chiếu theo tài khoản AWS, vùng, EC2, rule và thời gian. Khi có ứng viên, CLI kiểm tra bản gốc S3 theo phiên bản và SHA-256 trước khi so sánh hai định danh. `match` nghĩa là khớp các trường đã khai báo, `partial` là thiếu định danh, `mismatch` là có trường khác. `ambiguous` giữ nhiều ứng viên, `no_overlap` không có phiếu trong phạm vi, `unavailable` thiếu căn cứ đối chiếu. CLI đọc lại khi duyệt. Xuất lại hồ sơ cũ trước khi duyệt hành động thật từ Wazuh hoặc Suricata.
+
+Sổ ghi danh tính AWS của người đăng ký qua STS và thời gian từ đồng hồ máy chạy CLI. Đây là khai báo của người vận hành. Người có quyền ghi trực tiếp vào bảng hoặc chỉnh đồng hồ vẫn có thể làm sai dữ liệu. Sổ chưa đồng bộ việc thu hồi phê duyệt, chưa xác thực phiếu bên ngoài và không cấp quyền phản ứng hoặc tự bỏ qua cảnh báo. Kiểm tra lại phiếu gốc ngay trước khi quyết định.

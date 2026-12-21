@@ -32,8 +32,15 @@ if SRC not in sys.path:
 def _unique_fields(pairs):
     result = dict(pairs)
     if len(result) != len(pairs):
-        raise ValueError("duplicate assessment fields")
+        raise ValueError("duplicate JSON fields")
     return result
+
+
+def _change_context(store, case, bucket):
+    from siemsoar import aws
+
+    from evaluation.intel.changes import change_context
+    return change_context(store.table, case, aws.client("s3") if bucket else None, bucket)
 
 
 def _context_runs(store, case):
@@ -134,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--prefix", default=os.environ.get("NAME_PREFIX", "siemsoar"))
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("playbooks", help="show locally compiled containment paths without accessing AWS")
+    register = sub.add_parser("register-change", help="record an approved Wazuh change before its window")
+    register.add_argument("path", type=Path)
     checkpoint = sub.add_parser("audit-checkpoint", help="save audit hashes to a new local file")
     checkpoint.add_argument("path", type=Path)
     verify = sub.add_parser("audit-verify", help="compare all audit rows with a pinned checkpoint")
@@ -203,6 +212,18 @@ def main(argv: list[str] | None = None) -> int:
         return labctl.main(["--prefix", args.prefix, args.action, "--hours", str(args.hours)])
 
     store = CaseStore()
+    if args.cmd == "register-change":
+        from botocore.exceptions import BotoCoreError, ClientError
+
+        from evaluation.intel.changes import register as record_change
+        try:
+            fields = json.loads(args.path.read_bytes(), object_pairs_hook=_unique_fields)
+            if not isinstance(fields, dict):
+                raise ValueError("expected a JSON object")
+            print(json.dumps(record_change(store.table, fields, _principal())))
+        except (ValueError, OSError, BotoCoreError, ClientError) as exc:
+            ap.error(str(exc))
+        return 0
     if args.cmd in {"audit-checkpoint", "audit-verify"}:
         from botocore.exceptions import BotoCoreError, ClientError
 
@@ -253,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
                                          days=args.abuse_days, max_gap_seconds=args.max_gap_seconds,
                                          cache_file=args.cache_file, cache_ttl=args.cache_ttl_seconds,
                                          runs=_context_runs(store, case))
+                    result["change_context"] = _change_context(store, case, args.verify_bucket)
                 except (ValueError, OverflowError) as exc:
                     ap.error(str(exc))
                 payload = json.dumps(result, indent=2, ensure_ascii=False)
@@ -305,7 +327,8 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("assessment applies only to live host or network rule approvals")
                 case["audit"] = store.list_audit(args.case_id)
                 runs = _context_runs(store, case) if needs_assessment else None
-                reference = review_reference(args.investigation, case, runs=runs)
+                changes = _change_context(store, case, args.verify_bucket) if needs_assessment else None
+                reference = review_reference(args.investigation, case, runs=runs, changes=changes)
                 if needs_assessment:
                     if not args.assessment or not args.verify_bucket:
                         raise ValueError("live rule approval requires --assessment and --verify-bucket")

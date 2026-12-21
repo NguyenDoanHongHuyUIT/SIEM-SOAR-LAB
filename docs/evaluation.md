@@ -223,3 +223,16 @@ Khi thiếu quyết định `restore_tp` hoặc `restore_fp`, Lambda dừng trư
 
 Mục **Luồng xử lý** trong tab **Vận hành** minh họa các nhánh và đếm từng mã sự cố một lần tại mỗi bước có nhật ký.
 Các số đếm không phải phép thử sức khỏe dịch vụ hay bằng chứng độc lập về hiệu quả ngăn chặn.
+
+### Cách đọc sai số đề xuất
+
+Trong `decision_quality`, `input_cases` gồm các hồ sơ đầu vào. Mỗi hồ sơ bị loại được đếm theo lý do đầu tiên trong `excluded`. Các hồ sơ còn lại nằm trong `cases`. Trường `rates` công bố tử số, mẫu số và tỷ lệ, giữ `null` khi mẫu số bằng 0.
+
+| Chỉ số | Tử số | Mẫu số |
+| --- | --- | --- |
+| `unscored` | Chưa đủ căn cứ chấm | Hồ sơ trong `cases` |
+| `unnecessary_containment` | Đề xuất tác động | Đã chấm, kỳ vọng `none` |
+| `missed_containment` | Đề xuất `none` | Đã chấm, kỳ vọng tác động |
+| `wrong_action_or_target` | Có đề xuất tác động nhưng sai loại hoặc sai đích | Đã chấm, kỳ vọng tác động |
+
+Các chỉ số chỉ xét đề xuất đã thông báo. Chúng không đo sự cố bị SIEM bỏ sót hay số lần cô lập thực tế. `case_to_notification_s` đo thời gian từ lúc tạo case đến thông báo trong nhóm đối chiếu, bao gồm các bước trung gian. Bỏ qua cặp thời gian thiếu hoặc đảo ngược.
