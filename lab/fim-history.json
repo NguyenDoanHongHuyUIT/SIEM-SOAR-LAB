@@ -1,0 +1,106 @@
+{
+  "before": {
+    "at": "2026-12-22T03:58:45.612537+00:00",
+    "manager": [
+      "active",
+      "wazuh-manager\t4.14.9-1",
+      "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+      "1"
+    ],
+    "sensor": [
+      "active",
+      "suricata\t1:7.0.17-0ubuntu2",
+      "wazuh-agent\t4.14.9-1",
+      "status='connected'",
+      "clean"
+    ],
+    "published": "216658ded3f46af96879150521430ec78b18f26c"
+  },
+  "cutoff": "2026-12-22T03:59:03.539090+00:00",
+  "history": [
+    {
+      "time": "2026-12-22T03:17:18.590+0000",
+      "path": "/etc/passwd",
+      "writer": "/usr/sbin/useradd",
+      "rid": "100100",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:17:18.684+0000",
+      "path": "/etc/shadow",
+      "writer": "/usr/sbin/useradd",
+      "rid": "100102",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:17:21.703+0000",
+      "path": "/etc/passwd",
+      "writer": "/usr/sbin/userdel",
+      "rid": "100100",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:17:21.810+0000",
+      "path": "/etc/shadow",
+      "writer": "/usr/sbin/userdel",
+      "rid": "100102",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:19:48.220+0000",
+      "path": "/etc/passwd",
+      "writer": "/usr/sbin/useradd",
+      "rid": "100100",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:19:48.222+0000",
+      "path": "/etc/shadow",
+      "writer": "/usr/sbin/useradd",
+      "rid": "100102",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:19:50.772+0000",
+      "path": "/etc/passwd",
+      "writer": "/usr/sbin/userdel",
+      "rid": "100100",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:19:50.882+0000",
+      "path": "/etc/shadow",
+      "writer": "/usr/sbin/userdel",
+      "rid": "100102",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:22:17.230+0000",
+      "path": "/etc/passwd",
+      "writer": "/usr/sbin/useradd",
+      "rid": "100100",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:22:17.322+0000",
+      "path": "/etc/shadow",
+      "writer": "/usr/sbin/useradd",
+      "rid": "100102",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:22:20.414+0000",
+      "path": "/etc/passwd",
+      "writer": "/usr/sbin/userdel",
+      "rid": "100100",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "time": "2026-12-22T03:22:20.524+0000",
+      "path": "/etc/shadow",
+      "writer": "/usr/sbin/userdel",
+      "rid": "100102",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    }
+  ]
+}

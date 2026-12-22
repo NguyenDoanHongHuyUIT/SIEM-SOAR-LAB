@@ -1,0 +1,13 @@
+{
+  "scope": "prospective_file_metadata_change_only",
+  "revision": "216658ded3f46af96879150521430ec78b18f26c",
+  "paths": ["/etc/passwd", "/etc/shadow"],
+  "history": "All retained Wazuh FIM modifications today on this sensor, same release and before the first observation. Freeze before collecting the test events.",
+  "design": "Four non-overlapping 30 s windows separated by at least 5 s. One service account create, one removal, two read-only lookups, randomized positions with create before removal. Nologin, no home. Wait 120 s after the last window before reading manager alerts.",
+  "window_seconds": 30,
+  "gap_seconds": 5,
+  "settle_seconds": 120,
+  "reference": "Compare Linux stat (device, inode, size, mtime_ns, ctime_ns) at window boundaries, without reading file contents. No scenario, verdict or rule expectation as label.",
+  "measurement": "Each path and window is one observation. Compare a Wazuh FIM modified event on that path to a net metadata change in that window. Count duplicate alerts once. Report out-of-window alerts separately. Stop on failed operation, missing telemetry check, mismatched revision or conflicting evidence.",
+  "context": "Measure prior executable counts by path and compare reported process basename with the executed command for changed windows. Missing who-data remains unassessed. Never infer maliciousness."
+}

@@ -1,0 +1,72 @@
+{
+  "events": [
+    {
+      "time": "2026-12-22T03:59:27.154+0000",
+      "path": "/etc/passwd",
+      "writer": "/usr/sbin/useradd",
+      "rid": "100100",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c",
+      "prior_rows": 6,
+      "prior_known_writer": 6,
+      "prior_same_writer": 3,
+      "historical_share": 0.5,
+      "intent": "unassessed"
+    },
+    {
+      "time": "2026-12-22T03:59:27.248+0000",
+      "path": "/etc/shadow",
+      "writer": "/usr/sbin/useradd",
+      "rid": "100102",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c",
+      "prior_rows": 6,
+      "prior_known_writer": 6,
+      "prior_same_writer": 3,
+      "historical_share": 0.5,
+      "intent": "unassessed"
+    },
+    {
+      "time": "2026-12-22T04:01:12.572+0000",
+      "path": "/etc/passwd",
+      "writer": "/usr/sbin/userdel",
+      "rid": "100100",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c",
+      "prior_rows": 6,
+      "prior_known_writer": 6,
+      "prior_same_writer": 3,
+      "historical_share": 0.5,
+      "intent": "unassessed"
+    },
+    {
+      "time": "2026-12-22T04:01:12.679+0000",
+      "path": "/etc/shadow",
+      "writer": "/usr/sbin/userdel",
+      "rid": "100102",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c",
+      "prior_rows": 6,
+      "prior_known_writer": 6,
+      "prior_same_writer": 3,
+      "historical_share": 0.5,
+      "intent": "unassessed"
+    }
+  ],
+  "read_at": "2026-12-22T04:04:06.710607+00:00",
+  "cutoff": "2026-12-22T03:59:03.539090+00:00",
+  "revision": "216658ded3f46af96879150521430ec78b18f26c",
+  "after": {
+    "at": "2026-12-22T04:03:51.645507+00:00",
+    "manager": [
+      "active",
+      "wazuh-manager\t4.14.9-1",
+      "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+      "1"
+    ],
+    "sensor": [
+      "active",
+      "suricata\t1:7.0.17-0ubuntu2",
+      "wazuh-agent\t4.14.9-1",
+      "status='connected'",
+      "clean"
+    ],
+    "published": "216658ded3f46af96879150521430ec78b18f26c"
+  }
+}
