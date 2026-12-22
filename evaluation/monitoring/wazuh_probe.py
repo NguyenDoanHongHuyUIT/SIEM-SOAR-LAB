@@ -33,7 +33,7 @@ def probe(sensor, tests):
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         posture = sca(db)
     xml = (ROOT / "etc/rules/siemsoar_rules.xml").read_bytes()
-    native = (ROOT / "ruleset/rules/0095-sshd_rules.xml").read_text()
+    native = (ROOT / "ruleset/rules/0095-sshd_rules.xml").read_text(encoding="utf8")
     results = {}
     for rid, samples in tests.items():
         wrapper, = [rule for rule in groups(xml.decode()) if rule.get("id") == rid]
