@@ -198,3 +198,34 @@ Hai rule FIM ghi nhận đúng thay đổi tệp. Nếu dùng riêng mỗi rule 
 Đây là một tình huống lặp lại trên một máy. Chưa đo khả năng phát hiện tấn công, tỷ lệ sai toàn hệ thống hay từng thao tác tạo và xóa riêng lẻ. Ba lượt cũ thiếu thẻ phiên bản vẫn được tách riêng. Báo cáo `shadow-review.json` là ảnh chụp trước phiên đo này.
 
 Kiểm tra tính nhất quán của bản rút gọn bằng `python -m pytest tests/unit/test_validation.py -k benign_fim`. Kiểm thử dùng bản ghi lưu trong Git. Muốn đối chiếu lại dữ liệu AWS, dùng ID từng lượt trong JSON để khớp với lịch sử và chạy lại `python -m evaluation.monitoring.review --out reports/review-new.json` với đường dẫn mới.
+
+## Đối chiếu độc lập với Linux ngày 22/12/2026
+
+**Câu hỏi đo được** — Trong cùng khoảng thời gian, Wazuh có báo thay đổi khi thuộc tính của tệp trên Linux thay đổi không? Tên tiến trình Wazuh ghi nhận có trùng tên lệnh thực hiện không?
+
+1. Chốt [thiết kế](fim-holdout-plan.json), [phép đo Linux](fim-reference.py) và [cách tính](../evaluation/monitoring/fim.py) ở `f7da4bb`. Chốt [12 dòng lịch sử](fim-history.json) ở `d57121a` trước thử nghiệm.
+2. Trên máy cảm biến, chương trình chọn ngẫu nhiên hai vị trí để tạo rồi xóa một tài khoản dịch vụ nologin. Hai vị trí còn lại chạy `id -u`. Đo thuộc tính tệp bằng `os.stat` trước và sau từng khoảng. Không lấy nội dung tệp. Kiểm tra kết nối Agent và đồng bộ giờ ở hai đầu mỗi khoảng. Sau khi chạy, lưu riêng kết quả Linux và lấy SHA-256.
+3. Chờ 120 giây. Đọc sự kiện FIM trên Manager theo máy, đường dẫn và loại thay đổi. Phần phân tích không nhận tên lệnh, trạng thái tệp từ Linux, kỳ vọng kịch bản hay nhãn tấn công. Chốt [kết quả Wazuh](fim-blind.json) ở `7e285d5` trước khi mở dữ liệu đối chứng.
+4. Đối chiếu theo đường dẫn và khoảng thời gian, bao gồm đầu và loại trừ cuối. Mỗi cặp tệp và khoảng chỉ tính một lần. Nhãn thay đổi lấy từ chênh lệch thiết bị, inode, kích thước, mtime hoặc ctime. [Kết quả](fim-comparison.json) giữ cả hai lần đo và phép tính.
+
+| Thao tác thực tế | Số tệp đổi thuộc tính | Số tệp có cảnh báo | Tiến trình Wazuh |
+|---|---:|---:|---|
+| Tạo tài khoản | 2 | 2 | /usr/sbin/useradd |
+| Tra cứu lần 1 | 0 | 0 | — |
+| Tra cứu lần 2 | 0 | 0 | — |
+| Xóa tài khoản | 2 | 2 | /usr/sbin/userdel |
+
+Cả bốn thay đổi đều được ghi nhận. Không thấy cảnh báo ở bốn cặp tệp và khoảng không thay đổi. Hai tệp cùng bị tác động bởi một lệnh, nên tám cặp không phải tám thí nghiệm độc lập. Một thay đổi tệp hợp lệ vẫn có thể dẫn tới kết luận sai nếu bị diễn giải là tấn công. Chưa đo độ chính xác phân loại tấn công, danh tính người thao tác hoặc lợi ích của việc thêm lịch sử vào quyết định SOAR.
+
+**Cách dùng lịch sử** — Đếm số lần tiến trình đã ghi vào cùng đường dẫn trong các cảnh báo trước mốc chốt. Trong sáu dòng có tên tiến trình cho mỗi tệp, useradd và userdel mỗi loại xuất hiện ba lần. Tỷ lệ 3/6 phản ánh ba lượt bảo trì cũ, không phải xác suất an toàn. Không có lịch sử hoặc thiếu tên tiến trình thì tỷ lệ là null. Không đặt ngưỡng rủi ro. Công cụ chạy riêng ở chế độ quan sát, không thay đổi Lambda hay quyền phản ứng.
+
+**Kiểm tra lại** — Chạy `python -m pytest tests/unit/test_fim_behavior.py`. Phép thử đối chứng bỏ toàn bộ cảnh báo khỏi bản sao đầu vào và xác nhận số lần bỏ sót tăng lên bốn. Git và SHA-256 giúp đối chiếu các bản ghi đã lưu. Cùng một người vận hành kiểm soát hai máy, chưa có bên thứ ba xác thực log gốc.
+
+Để quan sát dữ liệu mới, chạy hai lệnh sau trong cùng ngày UTC, cùng máy và phiên bản, khi lab đã bật. Dùng tệp đầu ra mới. Công cụ chỉ đọc log hiện tại qua SSM, không tự tạo hoạt động trên máy.
+
+```powershell
+python -m evaluation.monitoring.fim_read --out reports/prior.json
+python -m evaluation.monitoring.fim_read --baseline reports/prior.json --out reports/observed.json
+```
+
+Nếu log xoay vòng, phiên bản khác nhau hoặc đầu ra có thể bị cắt thì không sử dụng kết quả để kết luận. Việc lấy mẫu hai đầu có thể bỏ sót thay đổi tạm thời. Cảnh báo đến muộn có thể rơi ngoài khoảng đo. Hai máy lab đã tắt lúc 04:04 UTC.

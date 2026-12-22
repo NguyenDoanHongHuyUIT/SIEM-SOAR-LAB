@@ -63,3 +63,37 @@ def test_reader_rejects_ambiguous_evidence():
         observe(runner, baseline)
     with pytest.raises(ValueError):
         read_today(runner, "manager", "bad-id", REVISION)
+
+
+def test_replay_prospective_measurements():
+    import hashlib
+    import json
+
+    from evaluation import ROOT
+
+    lab = ROOT / "lab"
+    plan = json.loads((lab / "fim-holdout-plan.json").read_bytes())
+    baseline = json.loads((lab / "fim-history.json").read_bytes())
+    raw = (lab / "fim-blind.json").read_bytes()
+    blind = json.loads(raw)
+    report = json.loads((lab / "fim-comparison.json").read_bytes())
+    windows = report["windows"]
+    assert hashlib.sha256(raw).hexdigest() == report["blind_sha256"]
+    reference = (json.dumps(windows) + "\n").encode()
+    assert hashlib.sha256(reference).hexdigest() == report["reference_sha256"]
+    assert len(windows) == 4
+    assert baseline["cutoff"] == blind["cutoff"] < windows[0]["start"]
+    parse = datetime.fromisoformat
+    assert (parse(blind["read_at"]) - parse(windows[-1]["end"])).total_seconds() >= plan["settle_seconds"]
+    assert blind["revision"] == baseline["before"]["published"] == blind["after"]["published"] == plan["revision"]
+    for key in ("manager", "sensor"):
+        assert baseline["before"][key] == blind["after"][key]
+    keys = ("path", "time", "revision", "rid", "writer")
+    source = [{key: row[key] for key in keys} for row in blind["events"]]
+    rows = profile(baseline["history"], source, baseline["cutoff"], plan["revision"])
+    assert rows == blind["events"]
+    assert compare(plan, windows, rows) == report["scores"]
+    # Negative control: a broken collector must not obtain the recorded result.
+    empty = compare(plan, windows, [])["file_change"]
+    assert empty["fn"] == report["scores"]["file_change"]["tp"] > 0
+    assert empty["recall"] == 0
