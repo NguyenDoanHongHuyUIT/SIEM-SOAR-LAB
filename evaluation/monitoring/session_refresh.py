@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from botocore.exceptions import BotoCoreError, ClientError
 from siemsoar import aws
 
-from evaluation.monitoring import posture
+from evaluation.monitoring import auth, posture
 from tools import labctl
 
 POLL_SECONDS = 60
@@ -46,6 +46,14 @@ def emit(state, **fields):
     print(json.dumps({"at": datetime.now(UTC).isoformat(), "state": state, **fields}), flush=True)
 
 
+def _auth_health(interval, guard):
+    try:
+        minutes = min(1440, (interval + 59) // 60)
+        emit("auth_health", report=auth.collect(minutes, guard=guard))
+    except (BotoCoreError, ClientError, ValueError, RuntimeError, KeyError, TypeError, OSError) as exc:
+        emit("auth_unavailable", error=type(exc).__name__)
+
+
 def watch():
     nodes = due = None
     while True:
@@ -72,6 +80,8 @@ def watch():
                     reason = str(exc) if isinstance(exc, posture.ObservationRejected) else type(exc).__name__
                     emit("refresh_failed", error=reason)
                     due = None
+                else:
+                    _auth_health(report["interval_seconds"], guard)
             now = datetime.now(UTC)
             wake = min(deadline, now + timedelta(seconds=POLL_SECONDS))
             if due and due > now:

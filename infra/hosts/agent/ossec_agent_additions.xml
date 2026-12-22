@@ -26,8 +26,7 @@
     <location>/var/log/audit/audit.log</location>
   </localfile>
 
-  <!-- Not repeated here on purpose: the stock Linux agent already reads /var/log/auth.log and /var/log/syslog
-       (etc/templates/config/generic/localfile-logs/syslog-logs.template in Wazuh 4.14). A second <localfile> for the
-       same file would ingest every sshd/useradd line twice and distort frequency rules such as 5712/5763. -->
+  <!-- Not repeated here on purpose: the running lab agent already collects journald (verified in wazuh-logcollector.state).
+       Check evaluation.monitoring.auth before adding auth.log on other hosts. Duplicate inputs distort frequency rules. -->
 </ossec_config>
 <!-- END SIEMSOAR -->

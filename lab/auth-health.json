@@ -1,0 +1,109 @@
+{
+  "start": "2026-12-22T09:44:38+00:00",
+  "end_exclusive": "2026-12-22T09:47:21.475992+00:00",
+  "partial": true,
+  "sensor": {
+    "clock": {
+      "ntp": "yes",
+      "offset_bounds_seconds": [
+        -0.306,
+        4.067
+      ]
+    },
+    "files": {
+      "/var/log/audit/audit.log": "current_file",
+      "/var/log/auth.log": "current_file",
+      "journald": "current_boot"
+    },
+    "collector": {
+      "/var/log/auth.log": {
+        "entries": 0,
+        "events": null,
+        "drops": null
+      },
+      "/var/log/audit/audit.log": {
+        "entries": 1,
+        "events": 1219,
+        "drops": 0
+      },
+      "journald": {
+        "entries": 1,
+        "events": 4392,
+        "drops": 0
+      }
+    },
+    "kernel": {
+      "enabled": 1,
+      "lost": 0,
+      "backlog": 0
+    },
+    "session_counts": {
+      "SYSCALL": 3,
+      "missing_login_uid_or_session": 4,
+      "USER_CMD": 1
+    },
+    "journal_issues": {
+      "missing_login_uid_or_session": 31
+    },
+    "observed": {
+      "journal_sshd": 25,
+      "journal_sudo": 6,
+      "audit": 4,
+      "sshd": 2,
+      "sudo": 3
+    },
+    "truncated": false
+  },
+  "manager": {
+    "clock": {
+      "ntp": "yes",
+      "offset_bounds_seconds": [
+        0.138,
+        3.351
+      ]
+    },
+    "files": {
+      "/var/ossec/logs/alerts/alerts.json": "tail_only"
+    },
+    "counts": {
+      "auid_field": 3,
+      "session_field": 3
+    },
+    "observed": 6,
+    "truncated": false
+  },
+  "links": {
+    "sensor_to_manager": {
+      "journal_sshd": {
+        "no_matching_alert": 25
+      },
+      "journal_sudo": {
+        "no_matching_alert": 3,
+        "matched": 3
+      },
+      "audit": {
+        "matched": 3,
+        "no_matching_alert": 1
+      },
+      "sshd": {
+        "no_matching_alert": 2
+      },
+      "sudo": {
+        "no_matching_alert": 3
+      }
+    },
+    "manager_to_case": {
+      "outside_forwarding_groups": 6
+    },
+    "nonnegative_timestamp_delta_seconds": {
+      "n": 6,
+      "mean": 3.52,
+      "p50": 0.37,
+      "p95": 14.72,
+      "max": 19.5
+    }
+  },
+  "loss_attribution": "unassessed",
+  "authorization": "unknown",
+  "test_scope": "one_controlled_sudo_id_as_nobody_via_ssm_in_boot_window"
+}
