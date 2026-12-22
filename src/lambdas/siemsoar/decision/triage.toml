@@ -1,5 +1,6 @@
-version = 1
+version = 2
 basis = "operator-policy"
-reason = "Review recent activity preceding an alert. Limit each source to one bounded page to protect notification latency. This is a lab collection budget, not a threshold for maliciousness."
+reason = "Review recent activity preceding an alert. Use a separate preceding week for descriptive counts. Limit each window to one bounded page to protect notification latency. This is a lab collection budget, not a threshold for maliciousness."
 lookback_minutes = 60
 max_rows = 20
+history_days = 7

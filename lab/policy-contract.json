@@ -1,9 +1,9 @@
 {
-  "revision": 1,
+  "revision": 2,
   "policy_sha256": "72e902e02cdf54c9bd5ca341a9210e8134356c421c2aaae5a104f2d3ca35faec",
-  "triage_sha256": "c8c02eb2752f609add9138eb4174a9a63d11f688fb5659b7d3ef06667464fe61",
-  "logic_sha256": "d77922c2ba87300ef8b76b7deeb91db51557fb255113c5faf8a76a4d185e8cca",
+  "triage_sha256": "86e20cf8b76d7d5fb20b84255e1512423ecd9a6f84c63bd028440e265850f6d2",
+  "logic_sha256": "754673683a52feb867c635850da47004116fc3c2f1dc4ec3020d8cfae8c1f379",
   "workflow_sha256": "e40bd6cf35fc4b81ca76e56588b610b761da0dc92186e2da2aa7dee832193c6a",
-  "purpose": "Prioritize evidence review before notification without granting containment authority.",
+  "purpose": "Expose missing inputs and count previous openings separately from recent links. Never infer anomalous behavior from missing telemetry.",
   "validation": "Synthetic regression and read-only observation. No field accuracy claim."
 }
