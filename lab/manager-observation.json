@@ -1,0 +1,22 @@
+{
+  "start": "2026-12-22T02:22:16.407367+00:00",
+  "before": "2eb5a005b6e9995c56b1df3627a00249bd21e05dd0d8f863a275f2897332fc50",
+  "after": "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+  "deployment": "deployed",
+  "service": "active",
+  "checked_at": "2026-12-22T02:24:06.516132+00:00",
+  "stopped_at": "2026-12-22T02:24:37.187000+00:00",
+  "plan_sha256": "b4a3c1d8c85fcfab85582f0c653de54cea8a859a893ce80615ee695d1c447491",
+  "fixtures": [
+    {
+      "rule": "100110",
+      "state": "active",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    },
+    {
+      "rule": "100112",
+      "state": "shadow",
+      "revision": "216658ded3f46af96879150521430ec78b18f26c"
+    }
+  ]
+}

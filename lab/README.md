@@ -162,3 +162,20 @@ Chạy `python -m pytest tests/unit/test_triage.py tests/unit/test_context_workf
 Đây là phép thử một lần cho đường đi của rule shadow. Cấu hình chỉ chuyển rule active và enforce. Phiên này không kiểm chứng luồng tạo hồ sơ active, phát hiện tấn công, hiệu quả cô lập hay chất lượng cảnh báo Suricata. Mẫu 100 dòng cuối của EVE xác nhận có log gần thời điểm đo. Không dùng mốc của hai máy để tính độ trễ.
 
 Kiểm tra lại tính nhất quán của tệp rút gọn bằng `python -m pytest tests/unit/test_validation.py`. Kiểm thử này không xác thực lại log AWS gốc.
+
+## Đối chiếu rule active và thông báo ngày 22/12/2026
+
+[Kế hoạch](manager-check.json) đã khóa ở commit `aaf0a8c`. [Kết quả Manager](manager-observation.json) ghi SHA-256 XML trước và sau khi đồng bộ bằng tài liệu SSM của lab. Chỉ Manager được bật. Sau khi kiểm tra cú pháp và khởi động lại dịch vụ, XML trên máy khớp bản công bố `216658d`. Hai đầu vào syslog có sẵn trong metadata được đưa qua `wazuh-logtest`. Rule 100110 trả về active và ngoại lệ 100112 trả về shadow. Không tạo tài khoản, không gửi thông báo mới. Kết quả chỉ kiểm tra decoder và rule trên Manager.
+
+[Bằng chứng lịch sử](notification-observations.json) lấy riêng từ 10 hồ sơ Wazuh 100110 có sẵn. Cả 10 có bước Enrich trước NotifyApproval. Chín hồ sơ cũ thiếu căn cứ xác minh bằng chứng gốc. Hồ sơ ngày 18/12 có 5 cảnh báo khớp SHA-256 ở các phiên bản S3 được ghi nhận, tái tạo được lựa chọn, có audit thông báo và kết thúc EXPIRED. Phiên bản rule lịch sử là `919e22e`. Không gán kết quả này cho phiên bản vừa đồng bộ.
+
+Chạy lại bằng quyền đọc AWS và chọn tệp đầu ra mới.
+
+```powershell
+python -m evaluation.monitoring.receipts --source wazuh --rule 100110 --out reports/notification-check.json
+```
+
+- `workflow=entered` xác nhận thứ tự hai bước trong lịch sử thực thi, chưa xác nhận người dùng đã đọc thông báo.
+- `channel_accepted` lấy từ nhật ký gửi qua Slack và SNS. Trường thiếu giữ giá trị null. Công cụ không lấy nội dung thực thi Step Functions hoặc xuất mã máy và task token.
+- `linked_to_notification` yêu cầu bản ghi active, chạy thật, không có cờ mẫu, đủ kiểm tra bằng chứng và ít nhất một kênh ghi nhận gửi thành công. Phép kiểm này không đánh giá độ chính xác phát hiện, không xác minh riêng từng lần nhận của người duyệt và không chứng minh phản ứng thành công.
+- Nếu máy đang tắt khi công bố, đối chiếu lại XML sau khi bật. Con trỏ S3 không bảo đảm máy đã áp dụng phiên bản đó.

@@ -1,0 +1,192 @@
+{
+  "scope": "historical_notifications_only",
+  "source": "wazuh",
+  "rule_id": "100110",
+  "cases": 10,
+  "linked": 1,
+  "paths": {
+    "entered": 10
+  },
+  "rows": [
+    {
+      "created_at": "2026-10-17T19:04:44.152Z",
+      "status": "RESTORED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 1,
+      "alert_digest_checks": {
+        "unavailable": 1
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-10-18T06:09:33.214Z",
+      "status": "DISMISSED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 1,
+      "alert_digest_checks": {
+        "unavailable": 1
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-10-18T06:10:16.157Z",
+      "status": "DISMISSED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 1,
+      "alert_digest_checks": {
+        "unavailable": 1
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": false,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-10-18T06:10:47.594Z",
+      "status": "FAILED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 1,
+      "alert_digest_checks": {
+        "unavailable": 1
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-10-18T06:13:20.215Z",
+      "status": "FAILED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 1,
+      "alert_digest_checks": {
+        "unavailable": 1
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-10-19T01:29:40.973Z",
+      "status": "RESTORED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 1,
+      "alert_digest_checks": {
+        "unavailable": 1
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-10-19T04:39:06.076Z",
+      "status": "FAILED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 2,
+      "alert_digest_checks": {
+        "unavailable": 2
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-10-19T06:47:33.955Z",
+      "status": "RESTORED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 4,
+      "alert_digest_checks": {
+        "unavailable": 4
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-10-19T09:27:03.171Z",
+      "status": "RESTORED",
+      "active_group": null,
+      "rule_revision": null,
+      "alerts": 1,
+      "alert_digest_checks": {
+        "unavailable": 1
+      },
+      "selection_replay": "unavailable",
+      "evidence_verified": false,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": false
+    },
+    {
+      "created_at": "2026-12-18T10:03:15.454Z",
+      "status": "EXPIRED",
+      "active_group": true,
+      "rule_revision": "919e22ee1a16975f4b67b591da5bc56a09ca4155",
+      "alerts": 5,
+      "alert_digest_checks": {
+        "match": 5
+      },
+      "selection_replay": "match",
+      "evidence_verified": true,
+      "workflow": "entered",
+      "channel_accepted": {
+        "slack": true,
+        "sns": true
+      },
+      "linked_to_notification": true
+    }
+  ]
+}
