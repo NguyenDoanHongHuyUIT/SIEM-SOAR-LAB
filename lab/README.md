@@ -24,7 +24,7 @@ SOAR hạ đề xuất xuống chỉ xem xét. Việc tạo tài khoản có th�
 Acknowledge without containment, không gán nhãn báo nhầm nếu chưa kết luận.
 
 Để duyệt cô lập, người trực xem hồ sơ tạo bởi `soarctl investigate`. Lệnh `soarctl decide` cần thêm
-`--investigation`, `--verify-bucket`, `--reason` và [`--assessment`](../docs/investigation.md). CLI kiểm tra lại dữ liệu nguồn, quyết định và nhật ký
+`--investigation`, `--verify-bucket`, `--reason`, `--evidence-file` và [`--assessment`](../docs/investigation.md). CLI kiểm tra lại dữ liệu nguồn, quyết định và nhật ký
 trước khi người trực xác nhận. Không ghi bí mật vào lý do. Phần preflight đối chiếu dấu vết duyệt trước
 hành động. Thay đổi dữ liệu yêu cầu rà soát lại. Chính sách này không thay đổi đường duyệt GuardDuty.
 Độ chính xác của đánh giá con người và độ tin cậy của máy chạy CLI vẫn cần được quản lý riêng.

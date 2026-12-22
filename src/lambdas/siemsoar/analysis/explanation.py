@@ -8,7 +8,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 
 from siemsoar import aws
 from siemsoar.analysis import asset_snapshot, scope, triage
-from siemsoar.decision import playbooks
+from siemsoar.decision import playbooks, review
 from siemsoar.decision.policy import policy, policy_digest
 from siemsoar.detection import entities
 from siemsoar.detection.schema import normalize_detail
@@ -182,6 +182,7 @@ def decision_record(case: dict, audit: list[dict]) -> dict:
               "failure_error", "safe_state", "manual_recovery_at", "verdict", "fp_reason", "approver", "evidence_snapshots")
     record = {key: case.get(key) for key in fields}
     plan = case.get("response_plan") or {}
+    record["assessment_replay"] = review.recorded(case, history)
     record["decision_trace"] = case.get("decision_trace")
     trace = record["decision_trace"] or {}
     record["triage_replay"] = triage.replay(trace.get("triage"), case.get("source"))

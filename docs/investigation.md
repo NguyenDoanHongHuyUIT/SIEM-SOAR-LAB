@@ -85,16 +85,52 @@ Với Wazuh và Suricata, `activity_context.deliveries` tách cảnh báo đầu
 
 Trùng mốc thời gian chưa chứng minh quan hệ nhân quả. Chẳng hạn, rule 100110 có thể xuất hiện khi quản trị viên tạo tài khoản hợp lệ. Hãy kiểm tra tài khoản, người thực hiện và phạm vi phiếu thay đổi. `declared_malicious` chỉ mô tả kế hoạch thử. Hệ thống giữ `authorization=unknown` và `necessity=unassessed`.
 
-Khi duyệt hành động thật từ rule Wazuh hoặc Suricata bằng `approve` hoặc `approve_and_stop`, CLI yêu cầu `--investigation reports/review.json`, `--verify-bucket`, `--reason` và `--assessment <tệp JSON>`. Ghi đánh giá riêng sau khi đọc hồ sơ và kiểm tra bằng chứng độc lập. Tệp chứa đúng bốn trường sau.
+Khi duyệt cô lập thật từ Wazuh hoặc Suricata, dùng CLI với `--investigation`, `--verify-bucket`,
+`--reason`, `--assessment` và `--evidence-file`. Có thể dùng cùng quy trình để ghi nhận
+`acknowledge` có bằng chứng mà không cô lập. Luồng GuardDuty giữ nguyên.
+
+Đọc hồ sơ và kiểm tra một tài liệu độc lập, chẳng hạn biên bản xác nhận của quản trị viên.
+Đối chiếu người thực hiện, đối tượng, thao tác và thời điểm. Không coi thiếu phiếu thay đổi,
+IP trùng hoặc rule khớp là bằng chứng trái phép. Không cần đăng ký trước hoạt động.
+Dùng bản đã loại bí mật và giữ nguyên bản này để kiểm tra lại. Không đưa nội dung tệp vào lý do.
+
+Tạo tệp JSON đánh giá với đúng sáu trường dưới đây. Riêng `approve_and_stop` cần thêm
+`stop_necessity` bằng `required` và `stop_reason` giải thích vì sao cần dừng máy sau cô lập.
+Dùng lý do riêng, tối đa 200 ký tự in được. Lập lại đánh giá cũ chỉ có bốn trường trước khi duyệt mới.
 
 | Trường | Căn cứ |
 | --- | --- |
-| `investigation_sha256` | Kết quả `(Get-FileHash reports/review.json -Algorithm SHA256).Hash.ToLowerInvariant()` |
-| `activity` | Chỉ dùng `unauthorized` khi có căn cứ hoạt động trái phép |
-| `necessity` | Chỉ dùng `required` khi cần tác động đến tài nguyên. Nêu lý do trong `--reason` |
-| `evidence_ref` | Mã tham chiếu hồ sơ độc lập, 1–128 ký tự ASCII, bắt đầu bằng chữ hoặc số, cho phép thêm `._:/-`. Không ghi bí mật |
+| `investigation_sha256` | `(Get-FileHash reports/review.json -Algorithm SHA256).Hash.ToLowerInvariant()` |
+| `evidence_sha256` | `(Get-FileHash $proof -Algorithm SHA256).Hash.ToLowerInvariant()` với đúng tệp đã kiểm tra |
+| `activity` | `authorized`, `unauthorized` hoặc `unknown`, do người duyệt đánh giá |
+| `necessity` | `required`, `not_required` hoặc `unassessed`, đánh giá riêng với quyền thực hiện |
+| `decision` | `approve`, `approve_and_stop` hoặc `acknowledge`, phải khớp lựa chọn trong CLI |
+| `evidence_ref` | Mã hồ sơ độc lập, 1–128 ký tự ASCII, bắt đầu bằng chữ hoặc số, cho phép thêm `._:/-` |
 
-Nếu chưa đủ căn cứ, giữ chờ điều tra. Dùng `acknowledge` hoặc `dismiss` khi kết quả xem xét phù hợp. CLI đối chiếu lại lịch sử lượt thử trước khi duyệt. Nếu danh sách khớp thay đổi, xuất lại hồ sơ và đánh giá lại. Preflight kiểm tra điều kiện duyệt trên dữ liệu đã lưu. Hệ thống lưu đánh giá trong `approval_investigation.assessment` và nhật ký, chưa xác thực nội dung phiếu bên ngoài.
+Chỉ `unauthorized` cùng `required` hỗ trợ duyệt cô lập. Hoạt động trái phép vẫn có thể
+không cần cô lập. Khi xác định được quyền thực hiện và `not_required`, có thể chọn
+`acknowledge`. Thiếu thông tin hoặc khai báo mâu thuẫn thì giữ chờ điều tra.
+Các lựa chọn ghi nhận thông thường không kèm đánh giá vẫn được giữ nguyên.
+
+Kiểm tra trước khi gửi, với biến `$caseId` đã đặt ở trên. Lệnh này không gửi quyết định.
+
+```powershell
+$proof = Read-Host 'Local evidence file'
+$decision = Read-Host 'Decision in the assessment'
+$reason = Read-Host 'Reason for the decision'
+python -m tools.soarctl decide $caseId --gate approval --decision $decision --investigation reports/review.json --verify-bucket $env:EVIDENCE_BUCKET --assessment reports/assessment.json --evidence-file $proof --reason $reason --check-only
+```
+
+Khi gửi quyết định, thay `--check-only` bằng `--approver` cùng mã người duyệt và xác nhận
+trên terminal. CLI đọc lại lịch sử lượt thử, bằng chứng S3, phạm vi và tệp cục bộ.
+Preflight đối chiếu quyết định đã lưu trước khi cho phép tác động. AWS giữ bản đánh giá,
+mã băm và lý do, không nhận nội dung tệp độc lập. Không ghi bí mật vào bất kỳ trường nào.
+
+Sau khi duyệt, chạy `python -m tools.soarctl explain $caseId --evidence-file $proof`.
+`assessment_replay` kiểm tra bản đánh giá với nhật ký và trạng thái hồ sơ hiện tại.
+`external_file=digest_match` chỉ xác nhận tệp khớp mã băm đã ghi. Mã thoát 2 nghĩa là
+không xác minh được. Hệ thống chưa xác thực tác giả hoặc tính đúng đắn của nội dung tệp.
+Hồ sơ trước nâng cấp có thể hiện `legacy_unverified`. Không tự bổ sung kết quả cho hồ sơ cũ.
 
 Với các trường hợp khác, người duyệt có thể thêm `--investigation reports/review.json` vào lệnh `decide` ở cổng `approval`. CLI kiểm tra vụ việc chính, bản xem trước và các trường trong `review_key`. Nếu số cảnh báo thay đổi khi ghi quyết định, cần xuất và xem lại hồ sơ. Trước khi tác động, Preflight kiểm tra lại thông tin đã duyệt và phiên bản workflow.
 

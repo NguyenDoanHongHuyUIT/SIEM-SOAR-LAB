@@ -73,10 +73,13 @@ def test_neither_policy_nor_unbound_assessment_can_authorize_containment():
     digest = "a" * 64
     assessment = {"investigation_sha256": digest, "activity": "unauthorized",
                   "necessity": "required", "evidence_ref": "TEST-001"}
-    assert review.supports_containment(assessment, digest)
+    proof = "b" * 64
+    assert review.assessment_state(assessment, digest, "approve", proof) == "invalid_fields"
+    assessment.update(decision="approve", evidence_sha256=proof)
+    assert review.assessment_state(assessment, digest, "approve", proof) == "supports_containment"
     for change in [{"activity": "authorized"}, {"activity": "unknown"}, {"necessity": "unassessed"},
                    {"necessity": "not_required"}, {"evidence_ref": ""}, {"evidence_ref": "line\nbreak"},
                    {"investigation_sha256": "b" * 64}, {"note": "untrusted"}]:
-        assert not review.supports_containment({**assessment, **change}, digest)
+        assert review.assessment_state({**assessment, **change}, digest, "approve", proof) != "supports_containment"
     with pytest.raises(ValueError, match="duplicate"):
         json.loads('{"activity":"authorized","activity":"unauthorized"}', object_pairs_hook=_unique_fields)

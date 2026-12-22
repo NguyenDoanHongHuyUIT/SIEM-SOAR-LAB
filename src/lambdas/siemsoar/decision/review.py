@@ -27,22 +27,74 @@ def eligible(case):
                 and re.fullmatch("[a-f0-9]{64}", str(ref.get("sha256"))))
 
 
-def supports_containment(assessment, digest):
-    """An analyst declaration bound to one dossier. The external record is not authenticated here."""
-    if not isinstance(assessment, dict) or set(assessment) != {
-            "investigation_sha256", "activity", "necessity", "evidence_ref"}:
-        return False
+def assessment_state(assessment, digest, decision, evidence_sha256):
+    """Classify a human assessment. A file digest establishes identity, never truth or authorship."""
+    fields = {"investigation_sha256", "activity", "necessity", "evidence_ref", "evidence_sha256", "decision"}
+    if decision == "approve_and_stop":
+        fields.update(("stop_necessity", "stop_reason"))
+    if not isinstance(assessment, dict) or set(assessment) != fields:
+        return "invalid_fields"
+    if assessment["decision"] != decision or decision not in ("approve", "approve_and_stop", "acknowledge"):
+        return "decision_mismatch"
+    for expected, name in ((digest, "investigation_sha256"), (evidence_sha256, "evidence_sha256")):
+        if (not isinstance(expected, str) or not re.fullmatch("[a-f0-9]{64}", expected)
+                or assessment[name] != expected):
+            return name + "_mismatch"
     ref = assessment["evidence_ref"]
-    return bool(isinstance(digest, str) and re.fullmatch("[a-f0-9]{64}", digest)
-                and assessment["investigation_sha256"] == digest
-                and assessment["activity"] == "unauthorized" and assessment["necessity"] == "required"
-                and isinstance(ref, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}", ref)
-                and ref != digest)
+    if (not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}", ref)
+            or ref in (digest, evidence_sha256) or digest == evidence_sha256):
+        return "invalid_independent_reference"
+    activity, necessity = assessment["activity"], assessment["necessity"]
+    if activity not in ("authorized", "unauthorized", "unknown") or necessity not in ("required", "not_required", "unassessed"):
+        return "invalid_assessment"
+    if activity == "unknown" or necessity == "unassessed":
+        return "manual_review"
+    if activity == "authorized" and necessity == "required":
+        return "conflicting_assessment"
+    if necessity == "not_required":
+        return "no_containment" if decision == "acknowledge" else "decision_mismatch"
+    if decision == "acknowledge":
+        return "decision_mismatch"
+    if decision == "approve_and_stop":
+        reason = assessment["stop_reason"]
+        if (assessment["stop_necessity"] != "required" or not isinstance(reason, str)
+                or not reason.strip() or len(reason) > 200 or not reason.isprintable()):
+            return "stop_not_justified"
+    return "supports_containment"
 
 
-def valid(case, reference, reason):
+def valid(case, reference, reason, decision):
     ref = ((case.get("origin") or {}).get("evidence") or {})
-    return bool(eligible(case) and isinstance(reference, dict) and isinstance(reason, str) and reason.strip()
-                and reference.get("verified_opening") == ref["sha256"]
-                and supports_containment(reference.get("assessment"), reference.get("sha256"))
-                and reference.get("review_key") == playbooks.review_key(case))
+    if not isinstance(reference, dict) or reference.get("review_key") != playbooks.review_key(case):
+        return False
+    state = assessment_state(reference.get("assessment"), reference.get("sha256"), decision,
+                             reference.get("checked_evidence_sha256"))
+    common = (isinstance(reason, str) and reason.strip() and ref.get("sha256")
+              and reference.get("verified_opening") == ref["sha256"]
+              and reference.get("checked_evidence_sha256") != ref["sha256"])
+    if decision == "acknowledge":
+        return bool(common and state == "no_containment")
+    return bool(common and eligible(case) and state == "supports_containment"
+                and (decision != "approve_and_stop"
+                     or reference["assessment"]["stop_reason"].strip().casefold() != reason.strip().casefold()))
+
+
+def recorded(case, history):
+    """Compare the persisted assessment with the human decision audit, without inferring intent."""
+    ref = case.get("approval_investigation") or {}
+    if not isinstance(ref, dict) or not ref.get("assessment"):
+        return "not_recorded"
+    if not ref.get("checked_evidence_sha256"):
+        return "legacy_unverified"
+    rows = [r for r in history if str(r.get("action")).startswith("decision:approval:")]
+    if len(rows) != 1 or rows[0].get("investigation") != ref or rows[0].get("channel") != "cli":
+        return "audit_mismatch"
+    decision = rows[0]["action"].split(":")[-1]
+    if decision != (case.get("approval_decision") or "acknowledge"):
+        return "decision_mismatch"
+    rationale = rows[0].get("reason")
+    if decision != "acknowledge" and rationale != case.get("approval_rationale"):
+        return "rationale_mismatch"
+    if not valid(case, ref, rationale, decision):
+        return "invalid_or_changed"
+    return "match"
