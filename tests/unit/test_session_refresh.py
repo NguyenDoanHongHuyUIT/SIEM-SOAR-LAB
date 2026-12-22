@@ -84,7 +84,7 @@ def test_refresh_retries_respects_expiry_extension_and_replacement(monkeypatch, 
             raise ValueError("private details")
         refresh_guard("a", "b")
         due = now + timedelta(seconds=elapsed + 120)
-        return {"publication": {"state": "published", "expires_at": due.isoformat(), "sha256": "digest"}}
+        return {"interval_seconds": 120, "publication": {"state": "published", "expires_at": due.isoformat(), "sha256": "digest"}}
 
     clock = Mock()
     clock.now.side_effect = lambda zone: now + timedelta(seconds=elapsed)
@@ -93,7 +93,10 @@ def test_refresh_retries_respects_expiry_extension_and_replacement(monkeypatch, 
     monkeypatch.setattr(refresh, "time", Mock(sleep=sleep))
     monkeypatch.setattr(refresh, "session", session)
     monkeypatch.setattr(refresh.posture, "collect", collect)
+    health = Mock(side_effect=[RuntimeError("private"), {"partial": True}])
+    monkeypatch.setattr(refresh.auth, "collect", health)
     assert refresh.watch() == 0
+    assert [c.args for c in health.call_args_list] == [(2,), (2,)]
     assert calls == [0, 60, 180]
     output = capsys.readouterr().out
     assert "private details" not in output and "nodes_changed" in output

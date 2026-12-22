@@ -470,3 +470,52 @@ của từng hành động. Không cộng các hồ sơ mô phỏng vào số đ
 Để kiểm chứng độc lập việc phát hiện thay đổi tệp, chạy
 `python -m pytest tests/unit/test_fim_behavior.py`. Bộ thử kiểm tra mã băm bằng chứng đã lưu
 và tính lại kết quả từ cảnh báo Wazuh cùng số đo metadata Linux. Phép đo chỉ xét thay đổi tệp.
+
+## Theo dõi SSH, sudo và Linux Audit
+
+`python -m tools.soarctl lab watch` in `auth_health` sau mỗi lần đồng bộ ngữ cảnh thành công.
+Cửa sổ lấy theo chu kỳ Syscollector làm tròn lên phút, tối đa một ngày.
+Nếu kiểm tra này lỗi, tiến trình in `auth_unavailable` và giữ lịch đồng bộ.
+Để lấy riêng một báo cáo khi Manager và sensor đang chạy, dùng môi trường Python của lab.
+
+```powershell
+python -m evaluation.monitoring.auth --minutes 30 --out reports/auth-check.json
+```
+
+Lệnh chỉ đọc qua SSM. Không đăng nhập SSH, chạy sudo thử hay chuyển cảnh báo mới sang SOAR.
+Chọn đường dẫn mới. Khoảng đo tính theo UTC, bắt đầu không sớm hơn nửa đêm và lần khởi động
+gần nhất của sensor. Báo cáo tổng hợp không chứa tên người dùng, nội dung câu lệnh hay IP.
+
+- `sensor.collector` lấy bộ đếm global của [Wazuh logcollector](https://documentation.wazuh.com/current/user-manual/reference/statistics-files/wazuh-logcollector-state.html).
+  Đọc riêng số sự kiện, số dòng bị bỏ khi chuyển tới agent và số cấu hình cho mỗi đường dẫn.
+  Thiếu hoặc trùng mục thì không suy ra số lần mất bằng 0. `sensor.kernel.lost` là bộ đếm
+  của Linux Audit. Các bộ đếm này có thể bao trùm thời gian dài hơn cửa sổ truy vấn.
+- `sensor.observed` đếm bản ghi sshd và sudo theo từng nguồn. Không cộng journald với auth.log
+  vì có thể là cùng sự kiện. Số bản ghi sshd không phải số lần đăng nhập thành công.
+  `session_counts` chỉ tìm USER_LOGIN thành công từ sshd xảy ra trước SYSCALL thực thi
+  sudo có cùng auid và ses hợp lệ trong cùng lần khởi động. Không xác nhận người thực hiện
+  hoặc mục đích. Thiếu trường hoặc nhiều lần đăng nhập trùng thì không kết luận.
+- `sensor_to_manager` ghép bản ghi journald theo chương trình và nội dung sau khi bỏ khoảng
+  trắng đầu cuối, auth.log theo nguyên dòng, Audit theo cặp thời điểm và số thứ tự sự kiện.
+  Chỉ dùng mã băm có giá trị ngẫu nhiên riêng từng lượt khi chuyển kết quả qua SSM.
+  Loại cặp không duy nhất khỏi phép đo thời gian. `negative_timestamp_delta` đếm chênh lệch âm.
+  `clock.offset_bounds_seconds` là khoảng ước lượng so với máy điều khiển từ lúc gửi đến khi
+  nhận kết quả SSM, bao gồm độ trễ mạng. `ntp` là trạng thái đồng bộ do từng máy báo.
+- `manager_to_case` chỉ tìm mã giao nhận trên cùng máy trong hồ sơ SOAR khi có nhóm
+  `siemsoar_active` hoặc `siemsoar_enforce`. Khớp mã chỉ xác nhận có bản ghi.
+  Không thấy bản ghi có thể do lọc, độ trễ hoặc thiếu dữ liệu. Không coi đó là bằng chứng mất log.
+- Chỉ đọc tối đa 16 MiB cuối mỗi tệp hiện tại và 1.001 bản ghi journal gần nhất trong cửa sổ.
+  `partial` báo dữ liệu giới hạn hoặc thiếu. Quá 100 hàng đối chiếu ở một đầu thì trả
+  `row_limit_exceeded`. Thu hẹp cửa sổ để thử lại. Các tệp đã xoay không được đọc.
+
+### Kiểm tra ngày 22/12/2026
+
+[Báo cáo thực địa](auth-health.json) gồm một lần đọc UID của nobody bằng sudo qua SSM
+trong cửa sổ sau khởi động. Agent có journald và audit.log, không có mục riêng cho auth.log.
+Khớp được 3 bản ghi sudo từ journald và 3 từ Linux Audit với Manager. Cả 6 nằm ngoài nhóm
+chuyển sang SOAR. Không quy toàn bộ hoạt động trong cửa sổ cho một lệnh thử.
+Manager chỉ đọc phần cuối tệp. Ba cảnh báo Audit có trường auid và session nhưng không có
+giá trị dùng được. Chưa xác nhận được chuỗi đăng nhập SSH thật rồi sử dụng sudo.
+
+Đã kiểm tra riêng một dòng SSH mô phỏng bằng wazuh-logtest trên Manager, nhận rule 5715
+và nhóm authentication_success. Kết quả kiểm tra bộ giải mã này không nằm trong số liệu thực địa.
