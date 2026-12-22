@@ -149,14 +149,23 @@ def status(prefix: str) -> dict:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tools.labctl")
     ap.add_argument("--prefix", default=os.environ.get("NAME_PREFIX", "siemsoar"))
-    ap.add_argument("action", choices=["up", "extend", "down", "status", "ensure-timer", "refresh-agents"])
+    ap.add_argument("action", choices=["up", "extend", "down", "status", "ensure-timer", "refresh-agents", "watch"])
     ap.add_argument("--hours", type=float, default=4)
+    ap.add_argument("--watch", action="store_true", help="refresh asset context in the foreground after up/extend")
     args = ap.parse_args(argv)
+    if args.watch or args.action == "watch":
+        if args.prefix != "siemsoar" or args.action not in ("up", "extend", "watch"):
+            ap.error("watch requires the siemsoar lab and up, extend or watch")
+        from evaluation.monitoring.session_refresh import watch
+        if args.action == "watch":
+            return watch()
     fn = {"up": lambda: up(args.prefix, args.hours), "extend": lambda: extend(args.prefix, args.hours),
           "down": lambda: down(args.prefix), "status": lambda: status(args.prefix),
           "ensure-timer": lambda: ensure_timer(args.prefix),
           "refresh-agents": lambda: refresh_agents(args.prefix)}[args.action]
-    print(json.dumps(fn(), indent=2))
+    print(json.dumps(fn(), indent=2), flush=True)
+    if args.watch:
+        return watch()
     return 0
 
 

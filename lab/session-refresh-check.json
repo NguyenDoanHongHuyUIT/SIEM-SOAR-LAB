@@ -1,0 +1,14 @@
+{
+  "scope": "short_live_session_with_immediate_second_collection",
+  "date_utc": "2026-12-22",
+  "inventory_at": "2026-12-22T07:24:19+00:00",
+  "expires_at": "2026-12-22T08:24:19+00:00",
+  "first_attempt": "ValueError",
+  "retry": "published",
+  "second_collection": "unchanged",
+  "s3_versions_added": 1,
+  "sha256_matches": true,
+  "stopped_instances_after_check": 4,
+  "timer_removed": true,
+  "next_inventory_cycle_observed": false
+}

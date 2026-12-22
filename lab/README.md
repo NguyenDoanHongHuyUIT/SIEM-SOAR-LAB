@@ -308,7 +308,30 @@ python -m evaluation.monitoring.posture --out reports/posture-summary.json
 
 ## Ngữ cảnh tài sản trước sự kiện
 
-Khi dùng GitHub Actions lab-session để bật hoặc gia hạn lab, quy trình thử xuất bản một bản tổng hợp cho máy cảm biến. Nếu Agent và Manager chưa đồng bộ, quy trình thử lại có giới hạn rồi cảnh báo. Không chặn phiên lab khi thiếu dữ liệu. Lệnh labctl cục bộ không tự xuất bản. Không có tác vụ làm mới định kỳ trong phiên dài. Để cập nhật thủ công với đường dẫn đầu ra mới, chạy khi hai máy đã đồng bộ.
+Khi dùng GitHub Actions lab-session để bật hoặc gia hạn lab, quy trình thử xuất bản một bản tổng hợp cho máy cảm biến. Nếu Agent và Manager chưa đồng bộ, quy trình thử lại có giới hạn rồi cảnh báo. Không chặn phiên lab khi thiếu dữ liệu. Lệnh cục bộ mặc định vẫn trả về ngay.
+
+### Đồng bộ trong phiên lab
+
+Cài các gói trong `requirements-dev.txt` trên máy điều khiển và dùng thông tin đăng nhập AWS của lab.
+Chọn **một** trong hai lệnh sau.
+
+```powershell
+# Bật lab trong 4 giờ và theo dõi ở cửa sổ hiện tại
+python -m tools.soarctl lab up --hours 4 --watch
+
+# Hoặc gắn vào một phiên đã bật, kể cả phiên khởi động bằng GitHub Actions
+python -m tools.soarctl lab watch
+```
+
+- Chế độ `watch` chỉ hỗ trợ lab mặc định `siemsoar`. Cửa sổ phải mở, máy điều khiển và phiên AWS phải còn hoạt động. Ctrl+C dừng đồng bộ, lịch tự tắt EC2 vẫn giữ nguyên. Không có tiến trình chạy nền trên GitHub hay AWS.
+- Tiến trình đọc lịch tự tắt và trạng thái máy mỗi 60 giây khi chờ. Nếu gia hạn bằng `lab extend`, tiến trình đang chạy theo lịch mới. Nếu chưa theo dõi, dùng `lab extend --hours 2 --watch`. Mất lịch, đổi máy hoặc dừng một trong hai máy sẽ kết thúc đồng bộ khi kiểm tra lại.
+- Đọc lần đầu ngay khi bắt đầu. Sau đó mốc đọc tiếp theo bằng thời điểm hoàn tất Syscollector cộng chu kỳ trong cấu hình agent. Nếu bản mới chưa sẵn sàng, thử lại sau 60 giây. Có thể có khoảng trống khi dữ liệu cũ hết hạn. Không kéo dài thời hạn để lấp khoảng trống.
+- `published` ghi một phiên bản S3 mới. `unchanged` giữ nguyên phiên bản khi hai mốc quét và chu kỳ không đổi. Trước khi ghi, kiểm tra lại phiên, từ chối mốc cũ hơn và dùng điều kiện ETag để tránh ghi đè khi có tiến trình khác vừa cập nhật.
+- `refresh_failed` ghi loại lỗi, không in log SSM. Nếu không đọc được lịch hay trạng thái máy, kiểm tra kết nối và chạy lại `lab watch`. Mốc `due` là hạn dữ liệu, không phải bằng chứng lần quét tiếp theo thành công. Không dùng chế độ này để thu thập lịch sử hồ sơ hay truy vấn chỉ mục lỗ hổng.
+
+[Kiểm tra AWS ngày 22/12/2026](session-refresh-check.json) ghi nhận một lần thử lại thành công và một lần đọc lại cùng chu kỳ. S3 có đúng một phiên bản mới. Thử nghiệm ngắn chưa quan sát trọn hai chu kỳ Syscollector. Kiểm thử đồng hồ mô phỏng bao gồm đổi chu kỳ đọc, gia hạn phiên và thay máy.
+
+Để cập nhật thủ công với đường dẫn đầu ra mới, chạy khi hai máy đã đồng bộ.
 
 ```powershell
 $env:AWS_DEFAULT_REGION = "us-east-1"
