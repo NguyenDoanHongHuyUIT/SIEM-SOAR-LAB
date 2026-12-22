@@ -1,0 +1,23 @@
+{
+  "scope": "manager_logtest_only",
+  "revision": "216658ded3f46af96879150521430ec78b18f26c",
+  "xml_sha256": "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+  "fixtures": [
+    {
+      "rule": "100110",
+      "state": "active",
+      "input_sha256": "638cbef4ca1e34af8525fd5a91808a2362f319f6cf743ee475fcc375b7e20444"
+    },
+    {
+      "rule": "100112",
+      "state": "shadow",
+      "input_sha256": "fea9bbb5670c4186875bbe4832ac2a8109cdcfe711becd8f4a67c7af120ccccc"
+    }
+  ],
+  "expectations": [
+    "manager active",
+    "installed XML SHA-256 matches pinned S3 object",
+    "expected Wazuh rule, lifecycle and revision per fixture"
+  ],
+  "historical_check": "Compare all recorded Wazuh 100110 cases against retained AWS execution and delivery records. Never score these as new trials."
+}
