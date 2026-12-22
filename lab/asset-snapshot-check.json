@@ -1,0 +1,12 @@
+{
+  "scope": "versioned_s3_read_with_clock_controls",
+  "checked_at": "2026-12-22T06:21:49.318323+00:00",
+  "collected_at": "2026-12-22T06:21:22.682957+00:00",
+  "expires_at": "2026-12-22T07:19:05+00:00",
+  "interval_seconds": 3600,
+  "digest_match": true,
+  "version_match": true,
+  "synthetic_current_time": "prior_observation",
+  "historical_event": "after_event",
+  "synthetic_expiry": "expired"
+}

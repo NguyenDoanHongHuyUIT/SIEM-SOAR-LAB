@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from siemsoar import aws
-from siemsoar.analysis import triage
+from siemsoar.analysis import asset_snapshot, triage
 from siemsoar.detection.entities import fingerprint
 
 from evaluation.evidence.provenance import live_history
@@ -52,7 +52,41 @@ def totals_agree(engines, files):
     return sum(sum(f.values()) for f in files.values()) == engines[0]["rules_loaded"]
 
 
-def collect(index_count=False):
+def projection(report, subject):
+    """The only fields publishable to Enrich. No case IDs, addresses, tags or individual findings."""
+    sca = report["sca"]
+    if not (sca["usable"] and report["xml_sha256_matches"] and report["managed_sha256_matches"]):
+        raise ValueError("unverified posture")
+    scan = datetime.strptime(report["sensor"]["syscollector_finished"], "%Y/%m/%d %H:%M:%S").replace(tzinfo=UTC)
+    inventory = report["inventory"]
+    counts = {k: inventory[k]["rows"] for k in ("packages", "services", "processes")}
+    if any(v is None for v in counts.values()) or not inventory["operating_system"]["rows"]:
+        raise ValueError("incomplete inventory")
+    index = report["vulnerabilities"]
+    counts.update(cis_passed=sca["passed"], cis_failed=sca["failed"], cis_not_applicable=sca["invalid"],
+                  vulnerability_documents=index["documents"] if index["state"] == "read" else None)
+    row = {"schema": "asset-v1", "subject": subject, "collected_at": report["collected_at"],
+           "cis_at": sca["manager_end"], "cis_policy_sha256": sca["sha256"], "inventory_at": scan.isoformat(),
+           "interval_seconds": report["interval_seconds"], "counts": counts}
+    if asset_snapshot.validate(row, subject) <= datetime.now(UTC):
+        raise ValueError("inventory already due for refresh")
+    return row
+
+
+def publish(s3, bucket, report, subject):
+    row = projection(report, subject)
+    if s3.get_bucket_versioning(Bucket=bucket).get("Status") != "Enabled":
+        raise ValueError("versioned snapshot storage required")
+    raw = json.dumps(row, separators=(",", ":"), sort_keys=True).encode()
+    response = s3.put_object(Bucket=bucket, Key=asset_snapshot.object_key(subject), Body=raw,
+                             ContentType="application/json", ChecksumAlgorithm="SHA256")
+    version = response.get("VersionId")
+    if not version or version == "null":
+        raise ValueError("missing snapshot version")
+    return {"version_id": version, "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+def collect(index_count=False, *, publish_snapshot=False, include_history=True):
     runner = Runner()
     host = runner.instance("suricata-sensor")
     manager = runner.instance("wazuh-manager")
@@ -78,13 +112,18 @@ def collect(index_count=False):
     account = aws.client("sts").get_caller_identity()["Account"]
     subject = fingerprint("ec2_instance", account, aws.region(), host)
     config = aws.client("lambda").get_function_configuration(FunctionName="siemsoar-ingest")["Environment"]["Variables"]
-    cases, _ = live_history()
-    report["context"] = link(cases, integrity(cases, s3, config["EVIDENCE_BUCKET"]), subject, now)
+    report["context"] = {"scope": "not_requested"}
+    if include_history:
+        cases, _ = live_history()
+        report["context"] = link(cases, integrity(cases, s3, config["EVIDENCE_BUCKET"]), subject, now)
+    if publish_snapshot:
+        report["publication"] = publish(s3, config["EVIDENCE_BUCKET"], report, subject)
     return report
 
 
 def public(report):
-    return {**report, "context": {k: v for k, v in report["context"].items() if k != "cases"}}
+    return {**{k: v for k, v in report.items() if k != "publication"},
+            "context": {k: v for k, v in report["context"].items() if k != "cases"}}
 
 
 if __name__ == "__main__":
@@ -92,8 +131,9 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--index-count", action="store_true", help="read one aggregate using the Manager's local indexer cert")
     parser.add_argument("--include-cases", action="store_true", help="private only, include verified case references")
+    parser.add_argument("--publish", action="store_true", help="publish the bounded observation to versioned evidence storage")
     args = parser.parse_args()
-    result = collect(args.index_count)
+    result = collect(args.index_count, publish_snapshot=args.publish, include_history=not args.publish or args.include_cases)
     with args.out.open("x", encoding="utf8", newline="\n") as stream:
         json.dump(result if args.include_cases else public(result), stream, indent=2)
         stream.write("\n")

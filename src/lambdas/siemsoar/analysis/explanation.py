@@ -7,7 +7,7 @@ import re
 from botocore.exceptions import BotoCoreError, ClientError
 
 from siemsoar import aws
-from siemsoar.analysis import scope, triage
+from siemsoar.analysis import asset_snapshot, scope, triage
 from siemsoar.decision import playbooks
 from siemsoar.decision.policy import policy, policy_digest
 from siemsoar.detection import entities
@@ -112,6 +112,13 @@ def decision_context(case: dict, gate: str = "approval") -> str:
                          f"| Days with records: {baseline['days_observed']} | {baseline['state']}")
         elif baseline:
             lines.append(f"Earlier cases: {baseline['state']}")
+    if gate == "approval" and (asset := trace.get("asset_snapshot")):
+        if asset.get("state") == "prior_observation":
+            counts = asset["counts"]
+            lines.append(f"Prior inventory: {asset['inventory_at']} | Packages: {counts['packages']} "
+                         f"| Services: {counts['services']} | CIS failed: {counts['cis_failed']} at {asset['cis_at']}")
+        else:
+            lines.append(f"Asset snapshot: {asset.get('state', 'unknown')}")
     if trace.get("version") == 2:
         lines.append("Lab policy | Resource eligibility only | Need for containment unassessed")
         selection = origin.get("selection") or {}
@@ -226,6 +233,7 @@ def replay_selection(record, body, *, merged=False):
 def verify_evidence(record: dict, bucket: str) -> bool:
     """Check recorded bytes in the operator-selected bucket. A missing digest cannot establish integrity."""
     client = aws.client("s3")
+    record["asset_snapshot_replay"] = asset_snapshot.replay(client, bucket, record)
 
     record["selection_replay"] = "unavailable"
 

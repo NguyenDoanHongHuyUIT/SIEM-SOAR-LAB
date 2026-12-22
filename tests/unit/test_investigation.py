@@ -77,6 +77,10 @@ def test_verified_peer_only_and_no_combined_score(store, transport, capsys):
     intel = json.loads(output)["intelligence"]
     assert len(intel["delivery_hashes"]) == 2
     vt, abuse = intel["reports"]
+    assert len(intel["links"]) == 4
+    assert {link["delivery_hash"] for link in intel["links"]} == set(intel["delivery_hashes"])
+    assert {link["response_sha256"] for link in intel["links"]} == {vt["response_sha256"], abuse["response_sha256"]}
+    assert all(link["state"] in ("at_or_before_event", "after_event") for link in intel["links"])
     assert vt["values"]["last_analysis_stats"] == {"malicious": 0, "undetected": 10}
     assert abuse["values"]["abuseConfidenceScore"] == 42 and abuse["maxAgeInDays"] == 7
     assert all(r["status"] == "observed" and r["received_at"] and len(r["response_sha256"]) == 64 for r in (vt, abuse))

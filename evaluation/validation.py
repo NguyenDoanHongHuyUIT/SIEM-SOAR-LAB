@@ -303,6 +303,8 @@ def notification_context(cases):
             group["excluded"]["unverified_plan"] += 1
             continue
         group["observed"][(request, available, snapshot["recommendation"])] += 1
+        asset = trace.get("asset_snapshot") or {}
+        group.setdefault("asset_observations", Counter())[asset.get("state", "not_recorded")] += 1
         group["linked_sources"].update({row["source"] for row in snapshot["history"]["rows"]
                                         if row.get("source") in ("wazuh", "suricata", "guardduty") and row["source"] != source})
     for group in sources.values():

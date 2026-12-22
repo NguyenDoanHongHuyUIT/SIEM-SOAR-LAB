@@ -19,6 +19,7 @@ def asset(case):
             observations.append({"field": check.get("field"), "source": obs["source"], "path": obs["path"],
                                  "observed_at": obs.get("observed_at"), "actual": check.get("actual")})
     return {"basis": "recorded_only", "case_id": case["case_id"],
+            "asset_snapshot": (case.get("decision_trace") or {}).get("asset_snapshot"),
             "entity_hash": entity.get("entity_hash") if entity.get("state") == "resolved" else None,
             "kind": entity.get("kind") if entity.get("state") == "resolved" else None,
             "criticality": criticality if criticality in policy()["ocsf"]["asset_criticality"] else "Unknown",

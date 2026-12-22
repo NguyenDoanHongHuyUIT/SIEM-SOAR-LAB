@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from botocore.exceptions import ClientError
 from siemsoar import aws
-from siemsoar.analysis import scope, triage
+from siemsoar.analysis import asset_snapshot, scope, triage
 from siemsoar.config import settings
 from siemsoar.decision import playbooks, review
 from siemsoar.decision.policy import policy, policy_digest
@@ -148,6 +148,8 @@ def handler(event, context=None):
     context_snapshot = triage.analyze(store.table, {**case, "dry_run": dry_run_of(event)})
     decision = scope.evaluate(plan, {}, sample=case.get("sample", False), observations=observations)
     decision["triage"] = context_snapshot
+    decision["asset_snapshot"] = asset_snapshot.capture(
+        case, context_snapshot["input_quality"], settings().evidence_bucket, block)
     decision["policy_sha256"] = policy_digest()
     decision["opening_sha256"] = ref.get("sha256")
     decision["target_sha256"] = scope.target_hash(plan)

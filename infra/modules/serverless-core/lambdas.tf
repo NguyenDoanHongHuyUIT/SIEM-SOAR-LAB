@@ -190,6 +190,7 @@ locals {
       timeout = 30, memory = 256
       statements = [
         local.st.ddb, local.st.ec2_read, local.st.iam_user_read,
+        { actions = ["s3:GetObject"], resources = ["${aws_s3_bucket.evidence.arn}/context/v1/*"] },
         { actions = ["dynamodb:Query"], resources = ["${aws_dynamodb_table.cases.arn}/index/resource-index"] },
         {
           actions   = ["cloudtrail:LookupEvents"]

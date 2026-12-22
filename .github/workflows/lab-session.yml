@@ -71,6 +71,24 @@ jobs:
           HOURS: ${{ inputs.hours }}
         run: python -m tools.labctl "$ACTION" --hours "$HOURS"
 
+      - name: Publish a versioned asset snapshot after startup or extension
+        if: inputs.action != 'down'
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          PYTHONPATH: src/lambdas:.
+        run: |
+          pip install pyyaml suricata-update requests
+          for attempt in 1 2 3 4 5 6; do
+            if python -m evaluation.monitoring.posture --publish --out "$RUNNER_TEMP/posture.json" >"$RUNNER_TEMP/posture.log" 2>&1; then
+              echo 'Published asset snapshot' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            if [ "$attempt" -lt 6 ]; then sleep 45; fi
+          done
+          echo "::warning::Asset snapshot unavailable. Verify Manager and Agent synchronization."
+          exit 1
+
       - name: Session summary
         if: inputs.action != 'down'
         env:

@@ -108,6 +108,18 @@ def file_counts(path):
     return dict(actions)
 
 
+def inventory_interval(xml):
+    # Return no interval for an ambiguous local configuration.
+    blocks = re.findall(r'<wodle\s+name="syscollector"\s*>(.*?)</wodle>', re.sub(r"<!--.*?-->", "", xml, flags=re.S), re.S)
+    if len(blocks) != 1 or re.search(r"<disabled>\s*yes\s*</disabled>", blocks[0]):
+        return None
+    values = re.findall(r"<interval>\s*([0-9]+)([smhd]?)\s*</interval>", blocks[0])
+    if len(values) != 1:
+        return None
+    value, unit = values[0]
+    return int(value) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[unit]
+
+
 def sensor(policy):
     subprocess.run(["systemctl", "is-active", "--quiet", "wazuh-agent"], check=True)
     policy_file = Path("/var/ossec/ruleset/sca") / (policy + ".yml")
@@ -122,5 +134,6 @@ def sensor(policy):
     rules = Path("/var/lib/suricata/rules/siemsoar.rules")
     return {"agent_policy_sha256": hashlib.sha256(policy_file.read_bytes()).hexdigest(), "boot_epoch": boot(),
             "sensor": recent(), "suricata_engines": engines,
+            "interval_seconds": inventory_interval(Path("/var/ossec/etc/ossec.conf").read_text(encoding="utf8")),
             "suricata_files": {name: file_counts(rules.with_name(name)) for name in ("siemsoar.rules", "suricata.rules")},
             "managed_sha256": hashlib.sha256(rules.read_bytes()).hexdigest() if rules.is_file() else None}
