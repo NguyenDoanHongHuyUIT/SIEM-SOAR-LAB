@@ -323,3 +323,29 @@ python -m evaluation.monitoring.posture --publish --out reports/publication-summ
 - Điều tra VirusTotal và AbuseIPDB vẫn yêu cầu IP được chọn rõ ràng và khớp bằng chứng đã phát lại. Mỗi phản hồi liên kết đến từng lần giao nhận cùng IP bằng mã băm. Đánh dấu thời điểm nhận phản hồi trước hoặc sau sự kiện, không suy ra danh tiếng lịch sử từ kết quả tra cứu muộn.
 
 [Kiểm tra S3 ngày 22/12/2026](asset-snapshot-check.json) dùng dữ liệu tổng hợp thật và mốc giờ đối chứng. Đã kiểm tra từ chối dữ liệu sau sự kiện và quá hạn, khớp phiên bản và mã băm khi hợp lệ. Kiểm thử Enrich cục bộ so sánh cùng kế hoạch trước và sau khi có dữ liệu, xác nhận ghi thêm bằng chứng và giữ nguyên kết quả phản ứng. Chưa có phép đo thực địa chứng minh giảm cảnh báo sai hoặc thời gian xử lý.
+
+## Đối chiếu liên kết giữa các nguồn
+
+Chạy trong môi trường Python của lab với PYTHONPATH gồm src/lambdas và thư mục gốc dự án.
+Báo cáo có mã hồ sơ, chỉ lưu nội bộ. Dùng đường dẫn mới cho mỗi lần chạy.
+
+```powershell
+python -m evaluation.validation --verify-bucket $env:EVIDENCE_BUCKET --max-gap-seconds 300 --out reports/link-review.json
+```
+
+Tham số 300 giây là ví dụ cho phần đánh giá lượt thử nghiệm. Phần
+`notification_context.link_audit` dùng cửa sổ của chính sách triage khi gửi thông báo.
+Chỉ xét cảnh báo mở hồ sơ từ nguồn khác, cùng định danh tài sản, thời điểm sự kiện
+trong cửa sổ và hồ sơ được tạo không muộn hơn hồ sơ đang xét. Không nối qua trung gian.
+Hệ thống đọc lại từng phiên bản S3, kiểm tra SHA-256 và dùng phạm vi tài khoản, vùng
+đã ghi nhận. Loại các lượt thử nghiệm, dry-run và cảnh báo mẫu.
+
+- `match` xác nhận nguồn, rule, thời gian và kết quả so sánh IP khớp với dữ liệu đọc lại.
+  IP thiếu được ghi là `unavailable`. Kết quả này không chứng minh hai sự kiện cùng một cuộc tấn công.
+- `record_mismatch`, `outside_scope` và `duplicate_record` cần kiểm tra lại bản ghi.
+- `unverified_prior` thiếu cơ sở xác nhận hồ sơ trước. Xem `anchor_states` nếu chính hồ sơ đang xét thiếu bằng chứng.
+- `not_recorded` là liên kết tìm thấy khi đọc lại nhưng vắng trong lịch sử lúc gửi thông báo.
+  Độ trễ chỉ mục, giới hạn số dòng hoặc lỗi truy vấn có thể gây khác biệt. Xem `history_state`.
+- `no_eligible_notifications` hoặc `no_comparable_links` không đủ dữ liệu để tính độ chính xác.
+
+Báo cáo chỉ đọc, không thay đổi hồ sơ, đề xuất phản ứng hay gửi dữ liệu cho bên thứ ba.

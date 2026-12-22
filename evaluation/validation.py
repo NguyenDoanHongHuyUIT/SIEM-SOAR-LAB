@@ -266,10 +266,11 @@ def validate(cases, runs, canaries, *, verify=None, gap=None):
             "event_to_case": _latency(cases, canaries)}
 
 
-def notification_context(cases):
+def notification_context(cases, *, verify=None):
     """Describe recorded advice only. Never substitute a retrospective lookup or infer correctness."""
     from siemsoar.analysis import triage
 
+    notifications = []
     sources = {}
     for case in cases:
         source = case.get("source")
@@ -302,6 +303,7 @@ def notification_context(cases):
         if request not in plans or available not in plans or trace.get("effective") != available:
             group["excluded"]["unverified_plan"] += 1
             continue
+        notifications.append(case)
         group["observed"][(request, available, snapshot["recommendation"])] += 1
         asset = trace.get("asset_snapshot") or {}
         group.setdefault("asset_observations", Counter())[asset.get("state", "not_recorded")] += 1
@@ -311,7 +313,11 @@ def notification_context(cases):
         group["compared"] = sum(group["observed"].values())
         group["observed"] = [{"requested": req, "available": action, "advice": advice, "cases": count}
                              for (req, action, advice), count in sorted(group["observed"].items())]
-    return {"scope": "recorded_notifications_only", "by_source": sources}
+    result = {"scope": "recorded_notifications_only", "by_source": sources}
+    if verify is not None:
+        from evaluation.evidence.link_audit import audit_links
+        result["link_audit"] = audit_links(cases, notifications, verify)
+    return result
 
 
 def main(argv=None):
@@ -337,7 +343,7 @@ def main(argv=None):
     canaries = canary_ids(rulesctl.load_metadata())
     report = validate(cases, runs, canaries, verify=verify, gap=args.max_gap_seconds)
     report["historical_response"] = response_intervals(cases, canaries)
-    report["notification_context"] = notification_context(cases)
+    report["notification_context"] = notification_context(cases, verify=verify)
     report["input"] = "offline" if args.offline else "dynamodb"
     report["canary_rules"] = sorted(canaries)
     payload = json.dumps(report, indent=2, ensure_ascii=False)

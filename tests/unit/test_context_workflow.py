@@ -5,14 +5,17 @@ import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from siemsoar import aws
 from siemsoar.analysis import triage
 from siemsoar.response.notifier import approval_email
 from siemsoar.util import iso
 
 from evaluation import ROOT
+from evaluation.evidence.correlation import evidence_reader
+from evaluation.evidence.link_audit import audit_links
 from evaluation.validation import notification_context
 from tests import asl_runner
-from tests.unit.test_correlation import _events
+from tests.unit.test_correlation import BUCKET, _events
 from tests.unit.test_triage import _client
 from tests.unit.test_workflow import CFG, Lab, gates, start
 
@@ -61,6 +64,11 @@ def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
     assert summary["guardduty"]["linked_sources"] == {"wazuh": 1, "suricata": 1}
     assert summary["guardduty"]["observed"] == [{"requested": "ec2_isolate", "available": "ec2_isolate",
                                                  "advice": "investigate_shared_peer", "cases": 1}]
+    verify = evidence_reader(aws.client("s3"), BUCKET)
+    report = notification_context(cases, verify=verify)["link_audit"]
+    assert report["link_states"] == {"match": 3}, report
+    assert all(link["peer_comparison"] == "same" for link in report["links"])
+    assert "link_audit" not in notification_context(cases)
     stale = [{**cases[0], "audit": []}, {**cases[0], "decision_trace": None}, {**cases[0], "notified_at": None}]
     group = notification_context(stale)["by_source"]["suricata"]
     assert group["excluded"] == {"unverified_trace": 1, "not_recorded": 1, "not_notified": 1}
@@ -70,3 +78,28 @@ def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
             json.dump({"scope": protocol["scope"], "started": now.isoformat(), "plan_sha256": PIN,
                        "logic_sha256": triage.LOGIC, "results": observed}, stream, indent=2)
             stream.write("\n")
+
+    history = cases[-1]["decision_trace"]["triage"]["history"]["rows"]
+    history[0]["same_peer"] = False
+    history.pop()
+
+    def check(reader=verify):
+        return audit_links(cases, [cases[-1]], reader)
+
+    assert check()["link_states"] == {"record_mismatch": 1, "not_recorded": 1}
+    history.append(history[0])
+    assert check()["link_states"]["duplicate_record"] == 1
+    history.pop()
+    assert check(lambda origin, time: "unversioned")["anchor_states"] == {"unversioned": 1}
+    assert check(lambda origin, time: verify(origin, time) if origin["source"] == "guardduty"
+                 else "unversioned")["link_states"] == {"unverified_prior": 1}
+    cases[-1]["decision_trace"]["triage"]["window"]["start"] = "changed"
+    assert check()["anchor_states"] == {"window_mismatch": 1}
+
+
+def test_no_notifications_never_reads_raw_evidence():
+    def forbidden(*args):
+        raise AssertionError("unexpected evidence read")
+
+    result = notification_context([], verify=forbidden)
+    assert result["link_audit"]["state"] == "no_eligible_notifications"
