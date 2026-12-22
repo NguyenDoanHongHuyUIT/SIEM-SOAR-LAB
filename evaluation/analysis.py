@@ -13,9 +13,9 @@ from siemsoar.decision.policy import policy_digest
 from evaluation.evidence.correlation import correlate, evidence_reader
 from evaluation.evidence.provenance import live_history
 from evaluation.metrics import releases
-from evaluation.metrics.trials import canary_ids
+from evaluation.metrics.trials import canary_ids, collector_id, unique_collectors
 from evaluation.readiness import integrity
-from evaluation.validation import _time, validate
+from evaluation.validation import _time, observed_release, validate
 from tools import rulesctl
 
 
@@ -53,15 +53,24 @@ def deliveries(cases, now, minutes):
             for s in sorted({"wazuh", "suricata", "guardduty", *counts})}
 
 
+def trial_rates(labels):
+    def ratio(event, other):
+        count = len(labels.get(event, []))
+        total = count + len(labels.get(other, []))
+        return {"count": count, "trials": total, "rate": count / total if total else None}
+
+    return {"detection": ratio("hit", "miss"), "benign_trigger": ratio("false_positive", "quiet")}
+
+
 def rule_evidence(runs, trials, meta):
     """Keep releases separate. A wrapper ID alone does not establish the native signature."""
     eligible = {t["run_id"] for t in trials}
-    index = defaultdict(list)
+    index = unique_collectors(meta)
     rows, skipped = {}, Counter()
     for key, rule in meta.items():
-        rid = str(rule.get("wazuh_rule_id") or rule["rule_id"])
-        index[rid].append(key)
-        rows[key] = {"current_state": rule["state"], "collector_id": rid, "releases": {}}
+        rid = collector_id(rule)
+        rows[key] = {"current_state": rule["state"], "collector_id": rid, "releases": {},
+                     "unverified": {}, "response": rule.get("response")}
     for run in runs:
         if run.get("run_id") not in eligible:
             continue
@@ -81,12 +90,13 @@ def rule_evidence(runs, trials, meta):
                or not start <= _time(a["timestamp"]) <= stop for a in alerts):
             skipped["invalid_observation"] += 1
             continue
+        revision = observed_release(alerts, sha)["state"]
         seen = {str(a["rule_id"]) for a in alerts}
         for e in run["expect"]:
             if e.get("optional") or e["source"] not in {"wazuh", "suricata"}:
                 continue
             rid = str(e["rule_id"])
-            if len(index[rid]) != 1:
+            if rid not in index:
                 skipped["ambiguous_or_unknown_id"] += 1
                 continue
             key = index[rid][0]
@@ -99,7 +109,15 @@ def rule_evidence(runs, trials, meta):
                 label = "false_positive" if rid in seen else "quiet"
             else:
                 continue
-            rows[key]["releases"].setdefault(sha, {}).setdefault(label, []).append(run["run_id"])
+            # The manager tag identifies Wazuh XML, not the native Suricata engine or loaded SID.
+            reason = "native_signature_unverified" if e["source"] == "suricata" else revision
+            if reason == "match":
+                labels = rows[key]["releases"].setdefault(sha, {})
+            else:
+                labels = rows[key]["unverified"].setdefault(sha, {}).setdefault(reason, {})
+            labels.setdefault(label, []).append(run["run_id"])
+    for row in rows.values():
+        row["rates"] = {sha: trial_rates(labels) for sha, labels in row["releases"].items()}
     return {"rules": rows, "skipped": skipped}
 
 

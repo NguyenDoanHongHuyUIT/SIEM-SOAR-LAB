@@ -49,7 +49,14 @@ from evaluation.metrics.markdown import render_markdown  # noqa: E402
 from evaluation.metrics.releases import release_metadata, rule_was_deployed  # noqa: E402
 from evaluation.metrics.statistics import _with_intervals, percentile, summary  # noqa: E402
 from evaluation.metrics.statistics import clopper_pearson as clopper_pearson
-from evaluation.metrics.trials import attribute, canary_ids, exclusion, execution_failed, expectation_state  # noqa: E402
+from evaluation.metrics.trials import (  # noqa: E402
+    attribute,
+    canary_ids,
+    exclusion,
+    execution_failed,
+    expectation_state,
+    unique_collectors,
+)
 from simulation.catalog import SIM_ACTOR_RE, case_in_run, merged_in_run  # noqa: E402
 
 GROUND_TRUTH_ACTOR = "sim:ground-truth"
@@ -182,13 +189,13 @@ def detection_quality(runs: list[dict], rules_meta: dict | None = None, releases
     hour earlier showed precision 1.0 with no benign run behind it).
     """
     rules_meta = rules_meta or {}
-    states = {str(m.get("wazuh_rule_id") or m.get("rule_id")): m.get("state") for m in rules_meta.values()}
-    keys = {str(m.get("wazuh_rule_id") or m.get("rule_id")): (k, m) for k, m in rules_meta.items()}
+    keys = unique_collectors(rules_meta)
     rules: dict[str, dict] = {}
     unobserved = 0
 
     def bucket(rule_id: str) -> dict:
-        return rules.setdefault(rule_id, {"state": states.get(rule_id), "tp": 0, "fp": 0, "fn": 0, "unplanned": 0,
+        state = keys[rule_id][1].get("state") if rule_id in keys else None
+        return rules.setdefault(rule_id, {"state": state, "tp": 0, "fp": 0, "fn": 0, "unplanned": 0,
                                           "benign_runs": 0})
 
     benign_runs = 0

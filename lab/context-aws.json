@@ -1,0 +1,27 @@
+{
+  "scope": "aws_test_state_mocked_tasks",
+  "checked": "2026-12-22T02:52:35.909204+00:00",
+  "definition_sha256": "3ee2f46928a78d5f6fefafda45bbf8bfe934feb7b03887e09d0dfa1a85cd4adf",
+  "trial": "2026-12-22T02:51:22.040402+00:00",
+  "plan_sha256": "08e12417ad7e94bdcf90ecb47c023a49ab0c9868a2376d30af8bebfcd76697d3",
+  "logic_sha256": "754673683a52feb867c635850da47004116fc3c2f1dc4ec3020d8cfae8c1f379",
+  "paths": {
+    "suricata": [
+      "Enrich",
+      "NotifyApproval",
+      "ApprovalChoice",
+      "MarkAcknowledged"
+    ],
+    "wazuh": [
+      "Enrich",
+      "NotifyApproval",
+      "ApprovalChoice",
+      "MarkAcknowledged"
+    ],
+    "guardduty": [
+      "Enrich",
+      "NotifyApproval",
+      "MarkExpired"
+    ]
+  }
+}

@@ -4,8 +4,24 @@ from siemsoar.util import parse_iso
 from simulation.catalog import case_in_run
 
 
+def collector_id(rule):
+    """ID in the Wazuh stream. Never use a native Suricata SID as its wrapper ID."""
+    value = rule.get("wazuh_rule_id")
+    if value is None and rule.get("engine") != "suricata":
+        value = rule.get("rule_id")
+    return str(value) if value is not None else None
+
+
+def unique_collectors(metadata):
+    groups = {}
+    for key, rule in metadata.items():
+        if rid := collector_id(rule):
+            groups.setdefault(rid, []).append((key, rule))
+    return {rid: entries[0] for rid, entries in groups.items() if len(entries) == 1}
+
+
 def canary_ids(metadata):
-    return frozenset(str(rule["rule_id"]) for rule in metadata.values() if rule.get("canary"))
+    return frozenset(rid for rule in metadata.values() if rule.get("canary") and (rid := collector_id(rule)))
 
 
 def attribute(case: dict, runs: list[dict]) -> tuple[dict | None, dict | None]:
