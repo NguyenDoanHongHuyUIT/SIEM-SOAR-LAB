@@ -140,3 +140,13 @@ def test_shadow_review_is_release_specific_and_never_promotes(monkeypatch):
         run["expect"][0]["source"] = "suricata"
     assert review()["review"] == "hold"
     assert "native_signature_unverified" in review()["unverified"][sha]
+
+
+def test_collector_id_never_substitutes_native_sid():
+    from evaluation.metrics.trials import canary_ids, collector_id, unique_collectors
+
+    rule = {"engine": "suricata", "rule_id": 3, "canary": True}
+    assert collector_id(rule) is None
+    assert unique_collectors({"a": {"rule_id": 1}, "b": {"rule_id": "1"}}) == {}
+    rule["wazuh_rule_id"] = 110103
+    assert canary_ids({"suricata-3": rule}) == {"110103"}

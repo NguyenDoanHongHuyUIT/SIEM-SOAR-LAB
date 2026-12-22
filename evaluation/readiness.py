@@ -16,7 +16,7 @@ from evaluation.evidence.case_context import asset, feedback, timeline
 from evaluation.evidence.correlation import evidence_reader
 from evaluation.evidence.provenance import lineage, live_history
 from evaluation.evidence.source_check import reader
-from evaluation.metrics.trials import canary_ids
+from evaluation.metrics.trials import canary_ids, collector_id
 from evaluation.validation import validate
 from simulation.catalog import EVIDENCE_KINDS, GD_MAPPING, load_scenarios
 from tools import rulesctl
@@ -80,7 +80,10 @@ def coverage(meta, reference, scenarios, runs, validation, cases, receipts):
     unknown = []
     for key, spec in sorted(meta.items()):
         source = spec["engine"]
-        rid = str(spec.get("wazuh_rule_id") or spec["rule_id"])
+        rid = collector_id(spec)
+        if not rid:
+            unknown.append({"rule": key, "reason": "missing_collector_id"})
+            continue
         mappings = spec.get("mitre") or []
         if not mappings:
             unknown.append({"rule": key, "reason": "no_mapping"})

@@ -15,6 +15,7 @@ from evaluation.evaluate import attribution as attribute_case
 from evaluation.evidence.correlation import correlate
 from evaluation.evidence.provenance import alert_link, lineage, live_history
 from evaluation.metrics.statistics import summary
+from evaluation.metrics.trials import collector_id
 from evaluation.monitoring.telemetry import delivery_health, read_metrics
 
 CATALOG = (ROOT / "rules/reference/guardduty-finding-types.json").read_bytes()
@@ -30,7 +31,7 @@ def detector(origin, manifests):
     if source not in ("suricata", "wazuh") or not rid or len(hits) != 1:
         return {"kind": "unknown", "basis": "no_unique_reference"}
     rules = [r for r in hits[0]["rules"]
-             if str(r.get("wazuh_rule_id") or r.get("rule_id")) == str(rid)]
+             if collector_id(r) == str(rid)]
     if len(rules) != 1 or rules[0].get("engine") != source:
         return {"kind": "unknown", "basis": "no_unique_mapping"}
     rule = rules[0]

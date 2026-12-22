@@ -13,7 +13,7 @@ from siemsoar.decision.policy import policy_digest
 from evaluation.evidence.correlation import correlate, evidence_reader
 from evaluation.evidence.provenance import live_history
 from evaluation.metrics import releases
-from evaluation.metrics.trials import canary_ids
+from evaluation.metrics.trials import canary_ids, collector_id, unique_collectors
 from evaluation.readiness import integrity
 from evaluation.validation import _time, observed_release, validate
 from tools import rulesctl
@@ -65,11 +65,10 @@ def trial_rates(labels):
 def rule_evidence(runs, trials, meta):
     """Keep releases separate. A wrapper ID alone does not establish the native signature."""
     eligible = {t["run_id"] for t in trials}
-    index = defaultdict(list)
+    index = unique_collectors(meta)
     rows, skipped = {}, Counter()
     for key, rule in meta.items():
-        rid = str(rule.get("wazuh_rule_id") or rule["rule_id"])
-        index[rid].append(key)
+        rid = collector_id(rule)
         rows[key] = {"current_state": rule["state"], "collector_id": rid, "releases": {},
                      "unverified": {}, "response": rule.get("response")}
     for run in runs:
@@ -97,7 +96,7 @@ def rule_evidence(runs, trials, meta):
             if e.get("optional") or e["source"] not in {"wazuh", "suricata"}:
                 continue
             rid = str(e["rule_id"])
-            if len(index[rid]) != 1:
+            if rid not in index:
                 skipped["ambiguous_or_unknown_id"] += 1
                 continue
             key = index[rid][0]
