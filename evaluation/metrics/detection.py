@@ -17,6 +17,20 @@ def trial_rates(labels):
     return {"detection": ratio("hit", "miss"), "benign_trigger": ratio("false_positive", "quiet")}
 
 
+def observation_error(run):
+    alerts = run.get("siem_alerts")
+    settle = run.get("settle_seconds")
+    if not isinstance(alerts, list) or type(settle) is not int or not 1 <= settle <= 3600:
+        return "missing_observation_window"
+    # Match simulation.runner.in_window, including its clock-skew allowance.
+    start = _time(run["started_at"]) - timedelta(seconds=5)
+    stop = _time(run["ended_at"]) + timedelta(seconds=settle)
+    if any(not isinstance(a, dict) or not str(a.get("rule_id")).isdigit() or not _time(a.get("timestamp"))
+           or not start <= _time(a["timestamp"]) <= stop for a in alerts):
+        return "invalid_observation"
+    return None
+
+
 def rule_evidence(runs, trials, meta):
     """Keep releases separate. A wrapper ID alone does not establish the native signature."""
     eligible = {t["run_id"] for t in trials}
@@ -34,16 +48,8 @@ def rule_evidence(runs, trials, meta):
         if not files:
             skipped["unknown_release"] += 1
             continue
-        settle = run.get("settle_seconds")
-        if not isinstance(alerts, list) or type(settle) is not int or not 1 <= settle <= 3600:
-            skipped["missing_observation_window"] += 1
-            continue
-        # Match simulation.runner.in_window, including its clock-skew allowance.
-        start = _time(run["started_at"]) - timedelta(seconds=5)
-        stop = _time(run["ended_at"]) + timedelta(seconds=settle)
-        if any(not isinstance(a, dict) or not str(a.get("rule_id")).isdigit() or not _time(a.get("timestamp"))
-               or not start <= _time(a["timestamp"]) <= stop for a in alerts):
-            skipped["invalid_observation"] += 1
+        if reason := observation_error(run):
+            skipped[reason] += 1
             continue
         revision = observed_release(alerts, sha)["state"]
         seen = {str(a["rule_id"]) for a in alerts}

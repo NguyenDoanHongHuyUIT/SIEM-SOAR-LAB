@@ -2,11 +2,15 @@
 import hashlib
 import json
 import os
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 
+from handlers import enrich
 from siemsoar import aws
 from siemsoar.analysis import triage
+from siemsoar.decision import playbooks
 from siemsoar.response.notifier import approval_email
 from siemsoar.util import iso
 
@@ -24,10 +28,42 @@ from tests.unit.test_workflow import CFG, Lab, gates, start
 PIN = "08e12417ad7e94bdcf90ecb47c023a49ab0c9868a2376d30af8bebfcd76697d3"
 
 
+PAIR_PIN = "7df9ef2bc1705e34b02a77031a35834db36ca878e1fce21ceedededc746005f9"
+
+
+def _paired(store, cid, conditions, monkeypatch):
+    opening = store.get_case(cid)
+    arms = {}
+    for name in conditions:
+        sink = Mock(table=store.table)
+        with monkeypatch.context() as patch:
+            patch.setattr(enrich, "load", lambda event, sink=sink: (sink, deepcopy(opening)))
+            if name in ("history_unavailable", "both_unavailable"):
+                patch.setattr(triage, "_history", Mock(side_effect=OSError))
+            if name in ("cloudtrail_unavailable", "both_unavailable"):
+                patch.setattr(triage, "_trail", Mock(side_effect=OSError))
+            result = enrich.handler({"op": "enrich", "workflow_sha256": playbooks.revision(),
+                                     "state": {"case_id": cid, "config": CFG}})
+        snapshot = sink.update_case.call_args.kwargs["decision_trace"]["triage"]
+        assert triage.replay(snapshot, opening["source"]) == "match"
+        assert snapshot["input_quality"] == "eligible"
+        assert snapshot["history"]["state"] == ("unavailable" if name in ("history_unavailable", "both_unavailable") else "read")
+        assert snapshot["cloudtrail"]["state"] == ("unavailable" if name in ("cloudtrail_unavailable", "both_unavailable") else "read")
+        arms[name] = {"advice": snapshot["recommendation"], "plan": result["plan_type"], "params": result["plan_params"]}
+    assert store.get_case(cid) == opening
+    assert arms["both_unavailable"]["advice"] == "verify_sources"
+    return arms
+
+
 def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
     raw = (ROOT / "lab/context-trial.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == PIN
     protocol = json.loads(raw)
+    pair_raw = (ROOT / "lab/context-pairs-plan.json").read_bytes()
+    assert hashlib.sha256(pair_raw).hexdigest() == PAIR_PIN
+    design = json.loads(pair_raw)
+    assert design["base_protocol_sha256"] == PIN
+    paired = []
     lab = Lab()
     client = _client(monkeypatch, {"Events": []})
     finding, host, network = _events()
@@ -41,6 +77,9 @@ def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
     cases = []
     for event, expected in zip([network, host, finding], protocol["expected"], strict=True):
         cid = start(store, event)
+        before = client.lookup_events.call_count
+        arms = _paired(store, cid, design["conditions"], monkeypatch)
+        assert client.lookup_events.call_count - before == 2
         expire = event is finding
         outcome, state, path = asl_runner.run(cid, CFG, gates("timeout" if expire else "acknowledge"))
         case = store.get_case(cid)
@@ -56,11 +95,21 @@ def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
         actual = {"source": case["source"], "recommendation": snapshot["recommendation"],
                   "recent": len(snapshot["history"]["rows"])}
         assert actual == expected
+        assert client.lookup_events.call_count - before == 3
+        assert arms["recorded_history"]["advice"] == actual["recommendation"]
+        for arm in arms.values():
+            params = arm.pop("params")
+            assert (arm["plan"], params) == (case["response_plan"]["type"], case["response_plan"]["params"])
+        paired.append({"source": case["source"], "conditions": arms, "targets_equal": True})
         assert actual["recommendation"] in approval_email(case, "approval")
         observed.append({**actual, "enrich": state["steps"]["enrich"]["out"], "available_action": case["response_plan"]["type"],
                          "linked_sources": sorted(r["source"] for r in snapshot["history"]["rows"]),
                          "terminal_status": case["status"]})
-    assert client.lookup_events.call_count == 3
+    if path := os.environ.get("CONTEXT_PAIRS_REPORT"):
+        with Path(path).open("x", encoding="utf8", newline="\n") as stream:
+            json.dump({"scope": design["scope"], "started": now.isoformat(), "plan_sha256": PAIR_PIN,
+                       "logic_sha256": triage.LOGIC, "pairs": paired}, stream, indent=2)
+            stream.write("\n")
     summary = notification_context(cases)["by_source"]
     assert all(summary[c["source"]]["compared"] == 1 for c in cases)
     assert summary["guardduty"]["linked_sources"] == {"wazuh": 1, "suricata": 1}
