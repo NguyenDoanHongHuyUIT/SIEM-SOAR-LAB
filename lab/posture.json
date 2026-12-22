@@ -1,0 +1,89 @@
+{
+  "sca": {
+    "policy": "cis_ubuntu22-04",
+    "name": "CIS Ubuntu Linux 22.04 LTS Benchmark v2.0.0.",
+    "sha256": "dfe69a9765bc5a5f9a8e50e82736665c93dd82321e26c9392a5004d941f8cfe5",
+    "end_epoch": 1797916626,
+    "passed": 100,
+    "failed": 101,
+    "invalid": 6,
+    "total": 207,
+    "score": 49,
+    "consistent": true,
+    "manager_end": "2026-12-22T05:17:06+00:00",
+    "predates_boot": false,
+    "usable": true
+  },
+  "inventory": {
+    "packages": {
+      "rows": 747,
+      "oldest_row": "2026/10/17 16:46:43",
+      "newest_row": "2026/12/18 09:55:32"
+    },
+    "services": {
+      "rows": 143,
+      "oldest_row": "2026/10/17 16:47:06",
+      "newest_row": "2026/12/22 05:17:37"
+    },
+    "processes": {
+      "rows": 128,
+      "oldest_row": "2026/12/22 05:17:25",
+      "newest_row": "2026/12/22 05:17:37"
+    },
+    "operating_system": {
+      "rows": 1,
+      "oldest_row": "2026/12/22 05:17:11",
+      "newest_row": "2026/12/22 05:17:11"
+    }
+  },
+  "manager": {
+    "rules_enabled": 8500,
+    "rules_at": "2026/12/22 05:17:09",
+    "scanner_started": "2026/12/22 05:17:11",
+    "syscollector_finished": "2026/12/22 05:17:14"
+  },
+  "xml_sha256": "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+  "vulnerabilities": {
+    "state": "read",
+    "documents": 3934
+  },
+  "agent_policy_sha256": "dfe69a9765bc5a5f9a8e50e82736665c93dd82321e26c9392a5004d941f8cfe5",
+  "boot_epoch": 1797916610,
+  "sensor": {
+    "syscollector_finished": "2026/12/22 05:17:04"
+  },
+  "suricata_engines": [
+    {
+      "id": 0,
+      "rules_loaded": 53199,
+      "rules_failed": 0,
+      "rules_skipped": 0
+    }
+  ],
+  "suricata_files": {
+    "siemsoar.rules": {
+      "alert": 3
+    },
+    "suricata.rules": {
+      "alert": 53195,
+      "drop": 1
+    }
+  },
+  "managed_sha256": "7d73453abb8fd30a71e7f0673db8acea4b26186e0486c08aec23871a670133eb",
+  "collected_at": "2026-12-22T05:22:14.222171+00:00",
+  "published": "216658ded3f46af96879150521430ec78b18f26c",
+  "suricata_totals_agree": true,
+  "xml_sha256_matches": true,
+  "managed_sha256_matches": true,
+  "context": {
+    "scope": "same_asset_current_context_only",
+    "excluded": {
+      "missing_entity": 24,
+      "sample": 5
+    },
+    "linked": 1,
+    "by_source": {
+      "wazuh": 1
+    }
+  }
+}

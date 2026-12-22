@@ -14,7 +14,7 @@ from tools.rulesctl import load_metadata
 from tools.wazuh_logtest import lines_of
 
 
-def assess(data, tests, revision):
+def assess_sca(data):
     posture = data["sca"]
     counts = Counter(row[1] for row in posture["checks"])
     posture["consistent"] = (
@@ -26,6 +26,10 @@ def assess(data, tests, revision):
     posture["predates_boot"] = posture["end_epoch"] < data["boot_epoch"]
     posture["usable"] = (posture["consistent"] and not posture["predates_boot"]
                          and posture["end_epoch"] <= datetime.fromisoformat(data["collected_at"]).timestamp())
+
+
+def assess(data, tests, revision):
+    assess_sca(data)
     if not tests or set(tests) != set(data["ssh"]):
         raise ValueError("missing correlation rule")
     for rid, info in data["ssh"].items():
