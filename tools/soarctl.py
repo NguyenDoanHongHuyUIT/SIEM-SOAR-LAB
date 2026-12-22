@@ -184,7 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     rc.add_argument("--reason", required=True, help="why the containment can be lifted (kept in the audit)")
     sub.add_parser("feedback")
     lab = sub.add_parser("lab")
-    lab.add_argument("action", choices=["status", "up", "extend", "down"])
+    lab.add_argument("action", choices=["status", "up", "extend", "down", "watch"])
+    lab.add_argument("--watch", action="store_true", help="refresh context after up/extend")
     lab.add_argument("--hours", type=float, default=4)
     args = ap.parse_args(argv)
     if args.cmd == "playbooks":
@@ -200,7 +201,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "lab":
         from tools import labctl
-        return labctl.main(["--prefix", args.prefix, args.action, "--hours", str(args.hours)])
+        return labctl.main(["--prefix", args.prefix, args.action, "--hours", str(args.hours),
+                            *(["--watch"] if args.watch else [])])
 
     store = CaseStore()
     if args.cmd in {"audit-checkpoint", "audit-verify"}:
