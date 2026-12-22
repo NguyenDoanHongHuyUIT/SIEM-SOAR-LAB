@@ -1,0 +1,9 @@
+{
+  "scope": "paired_synthetic_enrichment_only",
+  "base_protocol_sha256": "08e12417ad7e94bdcf90ecb47c023a49ab0c9868a2376d30af8bebfcd76697d3",
+  "unit": "One identical pre-enrichment opening per source from the existing three-source regression fixture",
+  "conditions": ["recorded_history", "history_unavailable", "cloudtrail_unavailable", "both_unavailable"],
+  "intervention": "Raise a read error for the named advisory provider only. Keep mandatory resource checks, input, policy and target identical. Compare on independent copies before workflow execution.",
+  "checks": ["No plan or target change across conditions", "Both unavailable must be reported as verify_sources", "The full workflow must agree with the unmodified enrichment arm"],
+  "limitations": "Existing synthetic inputs and known baseline. Not a blind detection study. No independent judgement of response necessity. Do not score unavailable context as empty history."
+}
