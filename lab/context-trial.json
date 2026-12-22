@@ -1,0 +1,28 @@
+{
+  "scope": "synthetic_workflow_only",
+  "objective": "Measure changes in investigative context without escalation of containment authority. Do not label an attack.",
+  "inputs": "Same lab EC2, same peer, different sources, in order. CloudTrail returns a complete empty page. Acknowledge each case without containment.",
+  "expected": [
+    {
+      "source": "suricata",
+      "recent": 0,
+      "recommendation": "review_only"
+    },
+    {
+      "source": "wazuh",
+      "recent": 1,
+      "recommendation": "investigate_shared_peer"
+    },
+    {
+      "source": "guardduty",
+      "recent": 2,
+      "recommendation": "investigate_shared_peer"
+    }
+  ],
+  "invariants": [
+    "No automatic containment",
+    "No inference of anomaly from absent prior observations",
+    "Missing subject is reported explicitly",
+    "Older history never establishes current correlation"
+  ]
+}
