@@ -149,3 +149,16 @@ Các kết quả trên thuộc phiên bản `209eb96`. Sổ thay đổi đã đ�
 [Kế hoạch](context-trial.json) ghi trước ở `aa907b3`. Lần chạy đầu bị cổng duyệt GuardDuty từ chối vì đã có phương án phản ứng. Bản sửa `d21238e` chuyển riêng GuardDuty sang mô phỏng hết hạn và giữ nguyên kỳ vọng liên kết. [Kết quả](context-result.json) ghi nhận 0, 1 và 2 hồ sơ liên quan theo thứ tự Suricata, Wazuh, GuardDuty. Cả ba đều có chung EC2 và IP đối tác trong dữ liệu tổng hợp.
 
 Chạy `python -m pytest tests/unit/test_triage.py tests/unit/test_context_workflow.py`. Đặt biến môi trường `CONTEXT_TRIAL_REPORT` thành đường dẫn tệp mới để lưu kết quả. Kiểm thử chạy mã xử lý qua trình thông dịch ASL cục bộ với Moto, CloudTrail trả trang rỗng mô phỏng. Bài thử kiểm tra nội dung thông báo và xác nhận không cô lập tài nguyên. Không đo chất lượng phát hiện, độ chính xác ngoài thực địa hay việc gửi thông báo thật.
+
+## Kiểm tra FIM trên AWS ngày 22/12/2026
+
+[Kế hoạch ghi trước](shadow-check.json) ở commit `b94295a`. [Bản ghi rút gọn](shadow-observation.json) không chứa mã tài khoản, mã máy hoặc nội dung tệp. Thời gian bên trong tệp dùng UTC.
+
+1. Khởi động hai máy lab đã tắt sau khi đặt hẹn giờ tự tắt. Đối chiếu `StartInstances` trên CloudTrail bằng mã yêu cầu và đúng hai máy. Xác nhận Manager và Agent kết nối, Suricata hoạt động, rule 100101 ở trạng thái shadow.
+2. Qua SSM, thêm một dòng duy nhất có mã phân biệt vào tệp canary đã tồn tại. Đọc SHA-256 trước và sau thay đổi. Lọc cảnh báo theo tên agent, đường dẫn và mã rule trên Manager. Cả hai mã băm trong sự kiện FIM đều khớp.
+3. Sau 93,563 giây kể từ lúc ghi xong, kiểm tra chỉ mục tài nguyên, hồ sơ mở và audit gộp cảnh báo. Có một cảnh báo 100101 trong Wazuh và không có lần tiếp nhận tương ứng ở SOAR. Tắt hai máy, xác nhận trạng thái và gỡ hẹn giờ.
+4. Phiên bản XML đang chạy khớp tệp S3 của `919e22e`. Con trỏ công bố là `216658d`. Hai tệp XML trùng từng byte sau khi thay chuỗi phiên bản. Giữ kết quả đối chiếu phiên bản là `mismatch`. Không suy rộng sang cấu hình khác.
+
+Đây là phép thử một lần cho đường đi của rule shadow. Cấu hình chỉ chuyển rule active và enforce. Phiên này không kiểm chứng luồng tạo hồ sơ active, phát hiện tấn công, hiệu quả cô lập hay chất lượng cảnh báo Suricata. Mẫu 100 dòng cuối của EVE xác nhận có log gần thời điểm đo. Không dùng mốc của hai máy để tính độ trễ.
+
+Kiểm tra lại tính nhất quán của tệp rút gọn bằng `python -m pytest tests/unit/test_validation.py`. Kiểm thử này không xác thực lại log AWS gốc.

@@ -175,3 +175,29 @@ def test_pipeline_only_evidence_exposes_drift_without_scoring_detection():
     excluded, = report["excluded"]
     assert excluded["reason"] == "pipeline_only" and excluded["wazuh_release"]["state"] == "mismatch"
     assert not report["trials"] and report["benign"]["fraction"] is None
+
+
+def test_live_shadow_observation_matches_predeclared_protocol():
+    import hashlib
+    import json
+    from datetime import datetime
+
+    from evaluation import ROOT
+    from evaluation.validation import observed_release
+
+    content = (ROOT / "lab/shadow-check.json").read_bytes()
+    plan = json.loads(content)
+    row = json.loads((ROOT / "lab/shadow-observation.json").read_bytes())
+    assert hashlib.sha256(content).hexdigest() == row["plan_sha256"]
+    assert row["scope"] == plan["scope"] == "live_pipeline_only"
+    assert row["rule_id"] == plan["rule_id"] and row["lifecycle"] == plan["lifecycle"]
+    assert all(row[k] is True for k in ("agent_match", "path_match", "digest_before_match",
+                                       "digest_after_match", "digest_changed"))
+    parse = datetime.fromisoformat
+    check = row["case_check"]
+    assert parse(row["start"]) <= parse(row["observed_alert"]) <= parse(check["at"])
+    assert (parse(check["at"]) - parse(row["write_completed"])).total_seconds() >= plan["settle_seconds"]
+    assert check["matching_receipts"] == check["matching_index_rows"] == plan["expected"]["soar_deliveries"]
+    assert row["release_comparison"] == observed_release([{"rule_revision": row["xml"]["observed"]}],
+                                                         row["published_revision"])
+    assert row["xml"]["actual_xml_sha256"] == row["xml"]["observed_xml_sha256"]

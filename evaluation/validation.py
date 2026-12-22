@@ -266,6 +266,52 @@ def validate(cases, runs, canaries, *, verify=None, gap=None):
             "event_to_case": _latency(cases, canaries)}
 
 
+def notification_context(cases):
+    """Describe recorded advice only. Never substitute a retrospective lookup or infer correctness."""
+    from siemsoar.analysis import triage
+
+    sources = {}
+    for case in cases:
+        source = case.get("source")
+        if source not in ("wazuh", "suricata", "guardduty"):
+            source = "other"
+        group = sources.setdefault(source, {"cases": 0, "input_quality": Counter(), "excluded": Counter(),
+                                            "observed": Counter(), "linked_sources": Counter()})
+        group["cases"] += 1
+        quality = triage.quality(case)
+        group["input_quality"][quality] += 1
+        trace = case.get("decision_trace") or {}
+        snapshot = trace.get("triage")
+        reason = triage.replay(snapshot, source)
+        if reason != "match":
+            group["excluded"][reason] += 1
+            continue
+        if quality != "eligible" or snapshot["input_quality"] != quality:
+            group["excluded"]["ineligible_or_changed"] += 1
+            continue
+        if not case.get("notified_at"):
+            group["excluded"]["not_notified"] += 1
+            continue
+        audits = [(a.get("detail") or {}).get("trace") for a in case.get("audit") or [] if a.get("action") == "enriched"]
+        if not audits or audits[-1] != trace:
+            group["excluded"]["unverified_trace"] += 1
+            continue
+        request = (case.get("origin") or {}).get("requested_plan")
+        available = (case.get("response_plan") or {}).get("type")
+        plans = ("none", "ec2_isolate", "iam_key_disable")
+        if request not in plans or available not in plans or trace.get("effective") != available:
+            group["excluded"]["unverified_plan"] += 1
+            continue
+        group["observed"][(request, available, snapshot["recommendation"])] += 1
+        group["linked_sources"].update({row["source"] for row in snapshot["history"]["rows"]
+                                        if row.get("source") in ("wazuh", "suricata", "guardduty") and row["source"] != source})
+    for group in sources.values():
+        group["compared"] = sum(group["observed"].values())
+        group["observed"] = [{"requested": req, "available": action, "advice": advice, "cases": count}
+                             for (req, action, advice), count in sorted(group["observed"].items())]
+    return {"scope": "recorded_notifications_only", "by_source": sources}
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--offline", nargs=2, type=Path, metavar=("CASES", "RUNS"))
@@ -289,6 +335,7 @@ def main(argv=None):
     canaries = canary_ids(rulesctl.load_metadata())
     report = validate(cases, runs, canaries, verify=verify, gap=args.max_gap_seconds)
     report["historical_response"] = response_intervals(cases, canaries)
+    report["notification_context"] = notification_context(cases)
     report["input"] = "offline" if args.offline else "dynamodb"
     report["canary_rules"] = sorted(canaries)
     payload = json.dumps(report, indent=2, ensure_ascii=False)
