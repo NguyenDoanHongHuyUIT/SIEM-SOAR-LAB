@@ -18,6 +18,7 @@ CASES_TABLE / EVIDENCE_BUCKET / NAME_PREFIX.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -34,6 +35,27 @@ def _unique_fields(pairs):
     if len(result) != len(pairs):
         raise ValueError("duplicate JSON fields")
     return result
+
+
+def _evidence_digest(evidence):
+    if not evidence.is_file() or not evidence.stat().st_size:
+        raise ValueError("external evidence must be a nonempty local file")
+    with evidence.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _check_assessment(path, evidence, reference, decision, opening_digest):
+    from siemsoar.decision import review
+
+    assessment = json.loads(path.read_bytes(), object_pairs_hook=_unique_fields)
+    digest = _evidence_digest(evidence)
+    if digest == opening_digest:
+        raise ValueError("opening alert is not independent evidence")
+    state = review.assessment_state(assessment, reference["sha256"], decision, digest)
+    if state not in ("supports_containment", "no_containment"):
+        raise ValueError("assessment requires human review: " + state)
+    reference.update(assessment=assessment, checked_evidence_sha256=digest)
+    return state
 
 
 def _context_runs(store, case):
@@ -145,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("case_id")
     explain = sub.add_parser("explain", help="recorded rationale, evidence references and decision history")
     explain.add_argument("case_id")
+    explain.add_argument("--evidence-file", type=Path, help="recheck the independent file against the assessment audit")
     explain.add_argument("--verify-bucket", help="verify digests and replay the opening selection with the matching policy")
     related = sub.add_parser("related", help="review shared resource timelines without changing any case")
     related.add_argument("case_id")
@@ -173,9 +196,11 @@ def main(argv: list[str] | None = None) -> int:
     dc.add_argument("--verify-bucket", help="replay evidence before a live rule approval")
     dc.add_argument("--investigation", type=Path, help="record the digest of the local investigation reviewed")
     dc.add_argument("--assessment", type=Path, help="analyst assessment JSON bound to the investigation digest")
+    dc.add_argument("--evidence-file", type=Path, help="local independent record, only its SHA-256 is retained")
+    dc.add_argument("--check-only", action="store_true", help="validate assessment and evidence without submitting a decision")
     dc.add_argument("--gate", choices=["approval", "restore"], required=True)
     dc.add_argument("--decision", required=True)
-    dc.add_argument("--approver", required=True, help="your Slack member id (must be in /<prefix>/slack/approver_ids)")
+    dc.add_argument("--approver", help="your Slack member id (must be in /<prefix>/slack/approver_ids)")
     dc.add_argument("--reason", help="decision rationale recorded in the audit (up to 200 characters). "
                                      "For dismiss / restore_fp it also feeds feedback.")
     rc = sub.add_parser("recover")
@@ -281,7 +306,17 @@ def main(argv: list[str] | None = None) -> int:
         if args.cmd == "explain":
             from siemsoar.analysis.explanation import decision_record, verify_evidence
             result = decision_record(case, audit)
-            if args.verify_bucket and not verify_evidence(result, args.verify_bucket):
+            failed = False
+            if args.evidence_file:
+                try:
+                    digest = _evidence_digest(args.evidence_file)
+                    ref = case.get("approval_investigation") or {}
+                    matched = result["assessment_replay"] == "match" and digest == ref.get("checked_evidence_sha256")
+                    result["external_file"] = "digest_match" if matched else "unverified"
+                except (OSError, ValueError):
+                    result["external_file"] = "unavailable"
+                failed = result["external_file"] != "digest_match"
+            if (args.verify_bucket and not verify_evidence(result, args.verify_bucket)) or failed:
                 print(json.dumps(result, indent=2, default=str))
                 return 2
         else:
@@ -294,28 +329,29 @@ def main(argv: list[str] | None = None) -> int:
 
         detail = {}
         approving = args.gate == "approval" and args.decision in APPROVING
-        if args.assessment and not (approving and args.investigation and args.verify_bucket):
-            ap.error("--assessment requires containment approval, --investigation and --verify-bucket")
+        if not args.check_only and not args.approver:
+            ap.error("--approver is required to submit a decision")
+        if args.assessment or args.evidence_file or args.check_only:
+            if not (args.assessment and args.evidence_file and args.investigation and args.verify_bucket
+                    and args.gate == "approval" and (approving or args.decision == "acknowledge")):
+                ap.error("provide --investigation, --assessment, --evidence-file, --verify-bucket and an approval decision")
         if args.investigation:
             if args.gate != "approval":
                 ap.error("--investigation is for the approval gate only")
             from evaluation.intel.investigation import review_reference
             try:
                 case = store.get_case(args.case_id)
-                needs_assessment = approving and review.required(case)
+                needs_assessment = (approving or bool(args.assessment)) and review.required(case)
                 if args.assessment and not needs_assessment:
                     raise ValueError("assessment applies only to live host or network rule approvals")
                 case["audit"] = store.list_audit(args.case_id)
                 runs = _context_runs(store, case) if needs_assessment else None
                 reference = review_reference(args.investigation, case, runs=runs)
                 if needs_assessment:
-                    if not args.assessment or not args.verify_bucket:
-                        raise ValueError("live rule approval requires --assessment and --verify-bucket")
-                    assessment = json.loads(args.assessment.read_bytes(), object_pairs_hook=_unique_fields)
-                    if not review.supports_containment(assessment, reference["sha256"]):
-                        raise ValueError("assessment missing, mismatched or does not support containment")
-                    reference["assessment"] = assessment
-                    print("Analyst assessment:", assessment["activity"], assessment["necessity"], assessment["evidence_ref"])
+                    if not args.assessment or not args.evidence_file or not args.verify_bucket:
+                        raise ValueError("live rule approval requires --assessment, --evidence-file and --verify-bucket")
+                    state = _check_assessment(args.assessment, args.evidence_file, reference, args.decision,
+                                              ((case.get("origin") or {}).get("evidence") or {}).get("sha256"))
                 detail["investigation"] = reference
                 if args.verify_bucket:
                     from siemsoar.analysis.explanation import decision_record, verify_evidence
@@ -326,10 +362,19 @@ def main(argv: list[str] | None = None) -> int:
                             or record.get("scope_audit_matches") is not True):
                         raise ValueError("opening, history or scope verification failed")
                     detail["investigation"]["verified_opening"] = case["origin"]["evidence"]["sha256"]
+                    if needs_assessment:
+                        if not review.valid(case, reference, (args.reason or "").strip()[:200], args.decision):
+                            raise ValueError("check rule eligibility, rationale and separate stop justification")
+                        if args.check_only:
+                            print(json.dumps({"assessment": state, "decision": args.decision,
+                                              "external_content_authenticated": False, "submitted": False}))
+                            return 0
             except (CaseNotFound, OSError, ValueError) as err:
                 print(f"rejected: {err}", file=sys.stderr)
                 return 1
             print("Investigation SHA-256", detail["investigation"]["sha256"])
+        if args.check_only:
+            return 1
         tty = sys.stdin.isatty()
         typed = input(f"{args.decision} on gate {args.gate} as {args.approver}. Type the case id to confirm: ") \
             if tty else None

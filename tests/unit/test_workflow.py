@@ -976,8 +976,12 @@ def test_rule_approval_requires_versioned_review_and_reason(store, sfn):
         options = {"actor": "cli:UTEST", "channel": "cli", "detail": {"investigation": ref}}
         with pytest.raises(DecisionRejected, match="assessment"):
             apply_decision(store, cid, gate, "approve", reason="rule alone", **options)
+        ref["checked_evidence_sha256"] = "b" * 64
         ref["assessment"] = {"investigation_sha256": ref["sha256"], "activity": "unauthorized",
-                             "necessity": "required", "evidence_ref": "fixture-1"}
+                             "necessity": "required", "evidence_ref": "fixture-1", "decision": "approve",
+                             "evidence_sha256": ref["checked_evidence_sha256"]}
+        with pytest.raises(DecisionRejected, match="assessment"):
+            apply_decision(store, cid, gate, "approve_and_stop", reason="different impact", **options)
         with pytest.raises(DecisionRejected):
             apply_decision(store, cid, gate, "approve", **options)
         with pytest.raises(DecisionRejected):
@@ -992,4 +996,10 @@ def test_rule_approval_requires_versioned_review_and_reason(store, sfn):
 
     outcome, _, _ = asl_runner.run(cid, CFG, callback)
     assert outcome == "Succeed" and store.get_case(cid)["approval_rationale"] == "synthetic review"
+    saved = store.get_case(cid)
+    history = store.list_audit(cid)
+    assert decision_record(saved, history)["assessment_replay"] == "match"
+    assert decision_record(saved, [])["assessment_replay"] == "audit_mismatch"
+    saved["approval_decision"] = "approve_and_stop"
+    assert decision_record(saved, history)["assessment_replay"] == "decision_mismatch"
     assert lab.sgs() == [lab.sg]
