@@ -236,3 +236,9 @@ Trong `decision_quality`, `input_cases` gồm các hồ sơ đầu vào. Mỗi h
 | `wrong_action_or_target` | Có đề xuất tác động nhưng sai loại hoặc sai đích | Đã chấm, kỳ vọng tác động |
 
 Các chỉ số chỉ xét đề xuất đã thông báo. Chúng không đo sự cố bị SIEM bỏ sót hay số lần cô lập thực tế. `case_to_notification_s` đo thời gian từ lúc tạo case đến thông báo trong nhóm đối chiếu, bao gồm các bước trung gian. Bỏ qua cặp thời gian thiếu hoặc đảo ngược.
+
+### Đối chiếu theo nguồn ở thời điểm thông báo
+
+Chạy `python -m evaluation.validation --out reports/validation.json` với tên tệp mới. Đọc `notification_context.by_source`. Mỗi nguồn có số hồ sơ, chất lượng đầu vào kiểm tra bằng mã hiện tại, số đã đối chiếu và lý do loại đầu tiên. Dữ liệu điều tra được lấy từ bản ghi lúc xử lý. Không thay bằng kết quả tra cứu hôm nay.
+
+Chỉ đối chiếu khi có thông báo, đầu vào đủ điều kiện, tính lại được khuyến nghị đúng phiên bản, bản ghi Enrich khớp audit và hành động khả dụng khớp hồ sơ. Mỗi hàng trong `observed` gồm yêu cầu ban đầu, hành động khả dụng, khuyến nghị điều tra và số hồ sơ. `linked_sources` đếm mỗi nguồn khác tối đa một lần trên một hồ sơ. Không suy ra tác động nhân quả hay tỷ lệ quyết định đúng từ các số đếm này.

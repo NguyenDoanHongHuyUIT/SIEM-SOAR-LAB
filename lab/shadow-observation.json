@@ -1,0 +1,88 @@
+{
+  "scope": "live_pipeline_only",
+  "plan_sha256": "2191d4a7d1ed4dc917c1656b73cffecc4a44415c37317800171d37094fd09780",
+  "region": "us-east-1",
+  "start": "2026-12-22T01:57:13.706280+00:00",
+  "start_event": {
+    "event_name": "StartInstances",
+    "time": "2026-12-22T01:57:16Z",
+    "request_id_match": true,
+    "targets_match": true
+  },
+  "write_completed": "2026-12-22T01:59:09.964Z",
+  "observed_alert": "2026-12-22T01:59:09.971+0000",
+  "rule_id": "100101",
+  "lifecycle": "siemsoar_shadow",
+  "agent_match": true,
+  "path_match": true,
+  "digest_before_match": true,
+  "digest_after_match": true,
+  "digest_changed": true,
+  "observation_seconds": 93.563,
+  "case_check": {
+    "at": "2026-12-22T02:00:43.527Z",
+    "matching_receipts": 0,
+    "matching_index_rows": 0,
+    "openings_after_start": 0
+  },
+  "published_revision": "216658ded3f46af96879150521430ec78b18f26c",
+  "release_comparison": {
+    "state": "mismatch",
+    "observed": [
+      "919e22ee1a16975f4b67b591da5bc56a09ca4155"
+    ],
+    "untagged": 0,
+    "conflicts": 0
+  },
+  "xml": {
+    "observed": "919e22ee1a16975f4b67b591da5bc56a09ca4155",
+    "actual_xml_sha256": "2eb5a005b6e9995c56b1df3627a00249bd21e05dd0d8f863a275f2897332fc50",
+    "observed_xml_sha256": "2eb5a005b6e9995c56b1df3627a00249bd21e05dd0d8f863a275f2897332fc50",
+    "published_xml_sha256": "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+    "same_after_replacing_revision": true
+  },
+  "sensor_eve_tail": {
+    "last": "2026-12-22T02:00:23.914970+0000",
+    "types": {
+      "dns": 8,
+      "fileinfo": 22,
+      "flow": 36,
+      "http": 21,
+      "stats": 12,
+      "tls": 1
+    }
+  },
+  "stop_requested": "2026-12-22T02:00:56.123916+00:00",
+  "stopped_confirmed": "2026-12-22T02:01:21.264105+00:00",
+  "notification_context": {
+    "scope": "recorded_notifications_only",
+    "by_source": {
+      "wazuh": {
+        "cases": 10,
+        "input_quality": {
+          "missing_entity": 9,
+          "eligible": 1
+        },
+        "excluded": {
+          "not_recorded": 10
+        },
+        "observed": [],
+        "linked_sources": {},
+        "compared": 0
+      },
+      "guardduty": {
+        "cases": 20,
+        "input_quality": {
+          "sample": 5,
+          "missing_entity": 15
+        },
+        "excluded": {
+          "not_recorded": 20
+        },
+        "observed": [],
+        "linked_sources": {},
+        "compared": 0
+      }
+    }
+  }
+}
