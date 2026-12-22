@@ -143,3 +143,9 @@ Các kết quả trên thuộc phiên bản `209eb96`. Sổ thay đổi đã đ�
 2. Kiểm tra diff của `policy.toml`, `triage.toml`, mã phân tích và workflow. Tăng revision và ghi căn cứ cùng các SHA-256 tương ứng trong [policy-contract.json](policy-contract.json). CI kiểm tra khớp mã băm. Việc cập nhật tệp này vẫn cần người đánh giá nội dung.
 3. Chạy `python -m pytest tests/unit/test_policy.py tests/unit/test_triage.py tests/unit/test_response_trials.py tests/unit/test_decision_evidence.py`. So sánh trường hợp bình thường, xung đột, thiếu dữ liệu, sai phạm vi và lỗi nguồn. Kiểm thử hồi quy không thay thế đo lường độ chính xác.
 4. Dùng `explain` để xem `triage_replay`. Giá trị `match` chỉ xác nhận có thể tái tạo khuyến nghị từ dữ liệu đã lưu. Nếu `different_revision`, kiểm tra lại đúng phiên bản Git. `mismatch` yêu cầu điều tra chênh lệch. Hồ sơ cũ có thể có `not_recorded`. Giữ phê duyệt thủ công và dùng Git revert nếu phát hiện hồi quy.
+
+### Kiểm thử liên kết qua ba nguồn
+
+[Kế hoạch](context-trial.json) ghi trước ở `aa907b3`. Lần chạy đầu bị cổng duyệt GuardDuty từ chối vì đã có phương án phản ứng. Bản sửa `d21238e` chuyển riêng GuardDuty sang mô phỏng hết hạn và giữ nguyên kỳ vọng liên kết. [Kết quả](context-result.json) ghi nhận 0, 1 và 2 hồ sơ liên quan theo thứ tự Suricata, Wazuh, GuardDuty. Cả ba đều có chung EC2 và IP đối tác trong dữ liệu tổng hợp.
+
+Chạy `python -m pytest tests/unit/test_triage.py tests/unit/test_context_workflow.py`. Đặt biến môi trường `CONTEXT_TRIAL_REPORT` thành đường dẫn tệp mới để lưu kết quả. Kiểm thử chạy mã xử lý qua trình thông dịch ASL cục bộ với Moto, CloudTrail trả trang rỗng mô phỏng. Bài thử kiểm tra nội dung thông báo và xác nhận không cô lập tài nguyên. Không đo chất lượng phát hiện, độ chính xác ngoài thực địa hay việc gửi thông báo thật.

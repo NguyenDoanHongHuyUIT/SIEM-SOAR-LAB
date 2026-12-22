@@ -100,10 +100,18 @@ def decision_context(case: dict, gate: str = "approval") -> str:
     trace = case.get("decision_trace") or {}
     if gate == "approval" and (snapshot := trace.get("triage")):
         lines.append(f"Triage: {snapshot['recommendation']} | Lookback: {snapshot['lookback_minutes']} min")
+        if snapshot.get("input_quality"):
+            lines.append(f"Input: {snapshot['input_quality']}")
         for name in ("history", "cloudtrail"):
             part = snapshot[name]
             count = str(len(part["rows"])) if part["state"] in ("read", "partial") else "unknown"
             lines.append(f"{name}: {part['state']} | linked records: {count}")
+        baseline = snapshot.get("baseline") or {}
+        if "days_observed" in baseline:
+            lines.append(f"Earlier cases: {len(baseline['rows'])} | Same rule: {baseline['same_rule']} "
+                         f"| Days with records: {baseline['days_observed']} | {baseline['state']}")
+        elif baseline:
+            lines.append(f"Earlier cases: {baseline['state']}")
     if trace.get("version") == 2:
         lines.append("Lab policy | Resource eligibility only | Need for containment unassessed")
         selection = origin.get("selection") or {}

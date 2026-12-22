@@ -1,0 +1,36 @@
+{
+  "scope": "synthetic_workflow_only",
+  "objective": "Measure changes in investigative context without escalation of containment authority. Do not label an attack.",
+  "inputs": "Same lab EC2, same peer, different sources, in order. CloudTrail returns a complete empty page. Acknowledge Suricata and Wazuh. Let GuardDuty approval expire without containment.",
+  "expected": [
+    {
+      "source": "suricata",
+      "recent": 0,
+      "recommendation": "review_only"
+    },
+    {
+      "source": "wazuh",
+      "recent": 1,
+      "recommendation": "investigate_shared_peer"
+    },
+    {
+      "source": "guardduty",
+      "recent": 2,
+      "recommendation": "investigate_shared_peer"
+    }
+  ],
+  "invariants": [
+    "No automatic containment",
+    "No inference of anomaly from absent prior observations",
+    "Missing subject is reported explicitly",
+    "Older history never establishes current correlation"
+  ],
+  "amendment": {
+    "prior_sha256": "735ce7fefe9d68a87298976faf47bd9a72d2dd82c1cc65d4619225cc82aba8c2",
+    "prior_commit": "aa907b3",
+    "failed_gate": "guardduty approval",
+    "observed": "Fail:CaseFailedSafe",
+    "reason": "this case has a response plan; use approve or dismiss",
+    "change": "Simulate approval timeout for GuardDuty. Context expectations and sources unchanged."
+  }
+}

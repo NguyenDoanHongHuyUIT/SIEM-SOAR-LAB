@@ -104,3 +104,59 @@ def test_reviewed_policy_bundle():
     assert contract["triage_sha256"] == triage.DIGEST
     assert contract["logic_sha256"] == triage.LOGIC
     assert contract["workflow_sha256"] == playbooks.revision()
+
+
+def test_history_windows_do_not_overlap_or_promote_old_activity(store, monkeypatch):
+    case, prior, _, _ = _subject(store)
+    _client(monkeypatch, {"Events": []})
+    end = triage._time(case["event_time"]) - timedelta(minutes=triage.RULE["lookback_minutes"])
+    start = end - timedelta(days=triage.RULE["history_days"])
+    for when in (start, end - timedelta(milliseconds=1)):
+        store.table.put_item(Item=dict(prior, created_at=iso(when), event_time=iso(when)))
+        result = triage.analyze(store.table, case)
+        assert result["recommendation"] == "review_only"
+        assert not result["history"]["rows"]
+        baseline = result["baseline"]
+        assert baseline["source_counts"] == {"suricata": 1}
+        assert baseline["same_rule"] == 0 and baseline["days_observed"] == 1
+        assert baseline["anomaly"] == "unassessed"
+        assert triage.replay(result, "wazuh") == "match"
+        baseline["days_observed"] = 9
+        assert triage.replay(result, "wazuh") == "mismatch"
+    store.table.put_item(Item=dict(prior, created_at=iso(end), event_time=iso(end)))
+    result = triage.analyze(store.table, case)
+    assert len(result["history"]["rows"]) == 1 and not result["baseline"]["rows"]
+    assert result["recommendation"] == "investigate_shared_peer"
+
+
+def test_quality_refuses_incomplete_metadata_before_lookup(store, monkeypatch):
+    case, _, _, _ = _subject(store)
+    client = Mock(side_effect=AssertionError("no lookup"))
+    monkeypatch.setattr(aws, "fast_client", client)
+    for change, reason in [
+        ({"origin": {}}, "missing_entity"), ({"dry_run": None}, "unknown_mode"),
+        ({"rule_id": "other"}, "rule_mismatch"), ({"event_time": "bad"}, "invalid_time"),
+        ({"resource_id": "i-00000000"}, "subject_mismatch"), ({"sample": True}, "sample"),
+        ({"dry_run": True}, "dry_run"), ({"run_id": "fixture"}, "trial"),
+    ]:
+        result = triage.analyze(store.table, {**case, **change})
+        assert result["input_quality"] == reason
+        assert result["baseline"]["state"] == "not_queried"
+        assert triage.replay(result, "wazuh") == "match"
+    client.assert_not_called()
+
+
+def test_partial_and_unavailable_baselines(store, monkeypatch):
+    case, _, _, _ = _subject(store)
+    ddb = Mock()
+    trail = Mock()
+    trail.lookup_events.return_value = {"Events": []}
+    monkeypatch.setattr(aws, "fast_client", lambda name: ddb if name == "dynamodb" else trail)
+    empty = {"Items": []}
+    ddb.query.side_effect = [empty, dict(empty, LastEvaluatedKey={"case_id": "extra"}), empty, TimeoutError()]
+    for state in ("partial", "unavailable"):
+        result = triage.analyze(store.table, case)
+        assert result["baseline"]["state"] == state
+        assert result["baseline"]["anomaly"] == "unassessed"
+        assert (state == "partial") == ("days_observed" in result["baseline"])
+        assert triage.replay(result, "wazuh") == "match"

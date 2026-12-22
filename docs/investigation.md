@@ -122,7 +122,7 @@ Chạy `python -m tools.gen_asl` rồi `python -m tools.gen_asl --check` để �
 
 **CloudTrail.** Đọc tối đa một trang 20 sự kiện quản trị trong cùng cửa sổ bằng `LookupEvents`. Kiểm tra vùng, tài khoản nhận sự kiện và EC2 hoặc khóa truy cập khớp. Chỉ giữ mã sự kiện, thời gian, tên thao tác, loại danh tính, mã băm principal và mã lỗi. Principal AWS không xác định người dùng hệ điều hành. Lịch sử CloudTrail có thể đến muộn. Không truy vấn cửa sổ quá 90 ngày. Xem [tài liệu API](https://docs.aws.amazon.com/awscloudtrail/latest/APIReference/API_LookupEvents.html).
 
-Các giới hạn 60 phút và 20 dòng là ngân sách truy vấn của lab. Cả hai nguồn dùng một lần gọi mỗi nguồn với thời gian chờ ngắn. `read` ghi kết quả trang đã đọc, `partial` còn trang tiếp theo, `unavailable` không đọc được và `not_queried` chưa truy vấn. Chỉ mục DynamoDB có thể trễ. Không thấy bản ghi không chứng minh an toàn.
+Các giới hạn 60 phút và 20 dòng là ngân sách truy vấn của lab. Mỗi cửa sổ dùng một truy vấn chỉ mục với thời gian chờ ngắn. CloudTrail chỉ được tra cứu cho cửa sổ gần. `read` ghi kết quả trang đã đọc, `partial` còn trang tiếp theo, `unavailable` không đọc được và `not_queried` chưa truy vấn. Chỉ mục DynamoDB có thể trễ. Không thấy bản ghi không chứng minh an toàn.
 
 | Khuyến nghị | Điều kiện theo thứ tự |
 | --- | --- |
@@ -133,3 +133,19 @@ Các giới hạn 60 phút và 20 dòng là ngân sách truy vấn của lab. C�
 | `review_only` | Không có liên kết trong dữ liệu đã đọc hoặc không đủ điều kiện truy vấn |
 
 Sổ thay đổi thủ công đã ngừng sử dụng. Không cần tạo phiếu hoặc đối chiếu mã phiếu bằng CLI. Khi duyệt hành động thật từ Wazuh hay Suricata, vẫn phải xác nhận bằng chứng độc lập, lý do và tính cần thiết. Không tự động gửi IP ra dịch vụ ngoài.
+
+### Kiểm tra dữ liệu đầu vào và lịch sử trước đó
+
+Từ phiên bản 2, `decision_trace.triage.input_quality` ghi điều kiện đầu tiên khiến hệ thống bỏ qua truy vấn. Xem `origin.entity.state` để biết chi tiết khi không xác định được tài nguyên.
+
+| Trạng thái | Cách kiểm tra |
+| --- | --- |
+| `eligible` | Có thể tra cứu. Kiểm tra trạng thái từng nguồn sau khi đọc. |
+| `sample`, `dry_run`, `trial`, `conflicting_run` | Kiểm tra cờ mẫu, chế độ chạy, mã lượt thử và xung đột. |
+| `missing_entity`, `unresolved_entity`, `incomplete_subject`, `subject_mismatch` | Đối chiếu nguồn, tài khoản, vùng, mã tài nguyên và mã băm. Không tự điền cho hồ sơ cũ. |
+| `rule_mismatch`, `unknown_mode` | Kiểm tra mã rule gốc và trạng thái chạy thật hay thử. |
+| `time_conflict`, `invalid_time`, `invalid_window` | Kiểm tra múi giờ, thứ tự sự kiện và thời gian tạo hồ sơ. |
+
+`baseline` lưu tối đa một trang dữ liệu của 7 ngày ngay trước cửa sổ liên kết 60 phút. Thời điểm kết thúc bị loại khỏi lịch sử cũ để không tính trùng với cửa sổ gần. Chỉ tính các lần mở hồ sơ trên cùng tài nguyên có thời gian sự kiện và thời gian ghi nhận phù hợp. Trường `source_counts` đếm theo nguồn, `same_rule` đếm trùng nguồn và rule, `days_observed` đếm các khoảng 24 giờ có hồ sơ tính từ đầu cửa sổ. Mỗi dòng có mã hồ sơ để đối chiếu. Xem `exclusions` để biết các lý do loại.
+
+`partial` chỉ mô tả trang đã đọc. Nếu `not_queried` hoặc `unavailable`, hệ thống không báo số đếm bằng 0. Dữ liệu chỉ phản ánh các hồ sơ đã mở. Không có phép đo độ bao phủ log nên `anomaly` giữ `unassessed`. Hoạt động cũ không tự tạo liên kết gần hoặc cấp quyền phản ứng. Khi duyệt một hồ sơ cũ có phiên bản khác, đối chiếu bằng phiên bản mã đã lưu.
