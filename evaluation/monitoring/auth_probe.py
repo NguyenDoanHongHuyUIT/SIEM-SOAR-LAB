@@ -157,7 +157,7 @@ def _journal(start, end, salt, status):
 def sensor(since, end, salt):
     if time.localtime().tm_gmtoff != 0:
         raise ValueError("lab timezone must be UTC")
-    boot = int(next(line.split()[1] for line in Path("/proc/stat").read_text().splitlines() if line.startswith("btime ")))
+    boot = int(next(line.split()[1] for line in Path("/proc/stat").read_text(encoding="utf-8").splitlines() if line.startswith("btime ")))
     start = max(since, boot)
     status = {}
     audit, counts = audit_rows(_tail(AUDIT, status), start, end, salt)
