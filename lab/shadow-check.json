@@ -1,0 +1,27 @@
+{
+  "scope": "live_pipeline_only",
+  "purpose": "Check Wazuh shadow FIM delivery without asking for containment. Never score as detection or response accuracy.",
+  "hosts": [
+    "wazuh-manager",
+    "suricata-sensor"
+  ],
+  "action": "Append a unique monitor line to the existing /srv/lab/canary.txt on the lab sensor via SSM and verify its SHA-256 after the write.",
+  "rule_id": "100101",
+  "lifecycle": "siemsoar_shadow",
+  "settle_seconds": 90,
+  "expected": {
+    "manager_event": "same agent, exact path, rule and file digest after the write",
+    "soar_deliveries": 0
+  },
+  "controls": [
+    "Require manager and agent ready before writing",
+    "Check SOAR case openings and merged deliveries for the same resource and rule",
+    "No missing source treated as a successful negative observation",
+    "Report actual revision separately from the published release",
+    "Do not send synthetic findings or approve any response"
+  ],
+  "secondary": [
+    "Confirm scoped StartInstances in CloudTrail by request ID",
+    "Check Suricata service and recent EVE output separately from any detection verdict"
+  ]
+}
