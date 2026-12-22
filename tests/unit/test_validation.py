@@ -201,3 +201,54 @@ def test_live_shadow_observation_matches_predeclared_protocol():
     assert row["release_comparison"] == observed_release([{"rule_revision": row["xml"]["observed"]}],
                                                          row["published_revision"])
     assert row["xml"]["actual_xml_sha256"] == row["xml"]["observed_xml_sha256"]
+
+
+def test_benign_fim_evidence_consistency():
+    """Check the archived observations, not the accuracy of a deployed sensor."""
+    import hashlib
+    import json
+    from collections import Counter
+    from datetime import datetime, timedelta
+
+    from evaluation import ROOT
+    from simulation.runner import in_window
+
+    raw = (ROOT / "lab/fim-control-plan.json").read_bytes()
+    plan = json.loads(raw)
+    report = json.loads((ROOT / "lab/fim-observation.json").read_bytes())
+    assert report["plan_sha256"] == hashlib.sha256(raw).hexdigest()
+    for snapshot in (report["before"], report["after"]):
+        assert snapshot["published"] == plan["revision"]
+        assert snapshot["manager"][2] == plan["manager_xml_sha256"]
+        assert snapshot["sensor"][-2:] == ["status='connected'", "clean"]
+    assert report["before"]["manager"] == report["after"]["manager"]
+    assert report["before"]["sensor"] == report["after"]["sensor"]
+    trials = report["trials"]
+    assert len(set(t["run_id"] for t in trials)) == len(trials) == plan["repetitions"]
+    parse = datetime.fromisoformat
+    previous_end = parse(report["before"]["at"])
+    for t in trials:
+        assert previous_end < parse(t["started_at"]) <= parse(t["ended_at"])
+        assert parse(t["recorded_at"]) <= parse(t["started_at"])
+        assert t["settle_seconds"] == plan["settle_seconds"]
+        previous_end = parse(t["ended_at"]) + timedelta(seconds=t["settle_seconds"])
+        assert not t["execution_error"] and not t["observation_error"]
+        assert t["cases"] == plan["expected_cases"]
+        assert t["rules_release"] == plan["revision"]
+        assert t["revision"] == {"observed": [plan["revision"]], "state": "match", "untagged": 0, "conflicts": 0}
+        alerts = t["manager_alerts"]
+        assert alerts == in_window(alerts, t["started_at"], t["ended_at"], t["settle_seconds"])
+        assert Counter(a["rule_id"] for a in alerts) == t["counts"]
+        assert all(a["lifecycle"] == "shadow" for a in alerts)
+        assert plan["unexpected_active"] not in t["counts"]
+        assert plan["expected_shadow_exception"] in t["counts"]
+        for a in alerts:
+            if a["rule_id"] in plan["unexpected_benign_triggers"]:
+                assert a["event"] == "modified"
+                assert a["path"] == {"100100": "/etc/passwd", "100102": "/etc/shadow"}[a["rule_id"]]
+    assert previous_end <= parse(report["after"]["at"]) < parse(report["stopped_at"])
+    for rid in plan["unexpected_benign_triggers"]:
+        rate = report["benign_trigger"][rid]
+        assert rate["trials"] == len(trials)
+        assert rate["count"] == sum(rid in t["counts"] for t in trials)
+        assert rate["rate"] == rate["count"] / rate["trials"]

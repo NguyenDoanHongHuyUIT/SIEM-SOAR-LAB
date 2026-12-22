@@ -179,3 +179,22 @@ python -m evaluation.monitoring.receipts --source wazuh --rule 100110 --out repo
 - `channel_accepted` lấy từ nhật ký gửi qua Slack và SNS. Trường thiếu giữ giá trị null. Công cụ không lấy nội dung thực thi Step Functions hoặc xuất mã máy và task token.
 - `linked_to_notification` yêu cầu bản ghi active, chạy thật, không có cờ mẫu, đủ kiểm tra bằng chứng và ít nhất một kênh ghi nhận gửi thành công. Phép kiểm này không đánh giá độ chính xác phát hiện, không xác minh riêng từng lần nhận của người duyệt và không chứng minh phản ứng thành công.
 - Nếu máy đang tắt khi công bố, đối chiếu lại XML sau khi bật. Con trỏ S3 không bảo đảm máy đã áp dụng phiên bản đó.
+
+## Đối chứng FIM trên AWS ngày 22/12/2026
+
+[Kế hoạch](fim-control-plan.json) được chốt trong commit `33672d7` trước khi bật hai máy lab. [Kết quả rút gọn](fim-observation.json) chỉ gồm ba lượt mới. Kịch bản `host-benign-service-account` tạo rồi xóa tài khoản dịch vụ với shell nologin. Mỗi lượt lưu kỳ vọng vào DynamoDB trước khi thực hiện, chờ 120 giây sau khi kết thúc và kiểm tra tài khoản thử đã được dọn. Phiên này tắt tự đóng hồ sơ.
+
+| Rule | Quan sát trên Manager | Số dòng | Lượt có cảnh báo |
+|---|---|---:|---:|
+| 100100 | `/etc/passwd` modified | 6 | 3/3 |
+| 100102 | `/etc/shadow` modified | 6 | 3/3 |
+| 100112 | Ngoại lệ tài khoản dịch vụ đã dự kiến | 3 | 3/3 |
+| 100110 | Không thấy trong cửa sổ đo | 0 | 0/3 |
+
+Cả 15 dòng có cùng thẻ phiên bản đầy đủ và nhãn shadow. Đọc lại log Manager cho cùng Agent và đối chiếu với DynamoDB theo mã rule, thời gian tới mili giây và số lần xuất hiện. Đường dẫn và loại thay đổi lấy từ log Manager. Các trường này không có trong danh sách SIEM của DynamoDB. Trước và sau thử nghiệm, SHA-256 XML khớp bản công bố, Wazuh Manager và Agent đều là 4.14.9-1. Không có hồ sơ SOAR tương ứng. Ghi nhận phiên bản gói Suricata, chưa đo chữ ký mạng.
+
+Hai rule FIM ghi nhận đúng thay đổi tệp. Nếu dùng riêng mỗi rule làm dấu hiệu tấn công, cả ba lượt bảo trì đều sẽ bị cảnh báo theo tiêu chí đã chốt. 100112 không ngăn hai rule FIM độc lập. Giữ cả hai ở shadow, không dùng riêng việc đổi tệp để đề xuất cô lập. Không áp dụng ngoại lệ cho mọi thay đổi tệp chỉ vì có một cảnh báo 100112 gần thời điểm đó.
+
+Đây là một tình huống lặp lại trên một máy. Chưa đo khả năng phát hiện tấn công, tỷ lệ sai toàn hệ thống hay từng thao tác tạo và xóa riêng lẻ. Ba lượt cũ thiếu thẻ phiên bản vẫn được tách riêng. Báo cáo `shadow-review.json` là ảnh chụp trước phiên đo này.
+
+Kiểm tra tính nhất quán của bản rút gọn bằng `python -m pytest tests/unit/test_validation.py -k benign_fim`. Kiểm thử dùng bản ghi lưu trong Git. Muốn đối chiếu lại dữ liệu AWS, dùng ID từng lượt trong JSON để khớp với lịch sử và chạy lại `python -m evaluation.monitoring.review --out reports/review-new.json` với đường dẫn mới.
