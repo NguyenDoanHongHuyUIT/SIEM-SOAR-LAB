@@ -185,3 +185,47 @@ Từ phiên bản 2, `decision_trace.triage.input_quality` ghi điều kiện đ
 `baseline` lưu tối đa một trang dữ liệu của 7 ngày ngay trước cửa sổ liên kết 60 phút. Thời điểm kết thúc bị loại khỏi lịch sử cũ để không tính trùng với cửa sổ gần. Chỉ tính các lần mở hồ sơ trên cùng tài nguyên có thời gian sự kiện và thời gian ghi nhận phù hợp. Trường `source_counts` đếm theo nguồn, `same_rule` đếm trùng nguồn và rule, `days_observed` đếm các khoảng 24 giờ có hồ sơ tính từ đầu cửa sổ. Mỗi dòng có mã hồ sơ để đối chiếu. Xem `exclusions` để biết các lý do loại.
 
 `partial` chỉ mô tả trang đã đọc. Nếu `not_queried` hoặc `unavailable`, hệ thống không báo số đếm bằng 0. Dữ liệu chỉ phản ánh các hồ sơ đã mở. Không có phép đo độ bao phủ log nên `anomaly` giữ `unassessed`. Hoạt động cũ không tự tạo liên kết gần hoặc cấp quyền phản ứng. Khi duyệt một hồ sơ cũ có phiên bản khác, đối chiếu bằng phiên bản mã đã lưu.
+
+## Đối chiếu danh tính từ bằng chứng gốc
+
+`soarctl investigate` với `--verify-bucket` tạo thêm `identity_context` khi đọc phiên bản S3.
+Lệnh không tra cứu tài khoản ngoài, không gửi log tới nhà cung cấp và không cấp quyền phản ứng.
+Để đối chiếu lần đăng nhập đã có trong hồ sơ khác, chọn hồ sơ liên quan và khoảng thời gian
+dựa trên phạm vi điều tra. Ví dụ trong PowerShell sau khi đặt các biến ở phần 1.
+
+```powershell
+$gap = Read-Host 'Maximum time gap in seconds'
+python -m tools.soarctl investigate $caseId --include-case $other --reason $reason --verify-bucket $env:EVIDENCE_BUCKET --max-gap-seconds $gap --out reports/identity-review.json
+```
+
+- `observations` giữ đường dẫn trường, thời gian, mã băm bản giao nhận và mã băm dữ liệu gốc.
+  Chỉ đọc các hồ sơ đã chọn và các cảnh báo gộp trong đó. Không quét toàn bộ nhật ký đăng nhập.
+- Với Wazuh, `data.dstuser` nằm riêng trong `destination_user_hash`. Không dùng tên đích,
+  UID tiến trình, IP hay nội dung tự do của log để xác định người đăng nhập.
+  Với các [bộ giải mã auditd của Wazuh](https://github.com/wazuh/wazuh/blob/v4.14.8/ruleset/decoders/0040-auditd_decoders.xml),
+  dùng `data.audit.auid` và `data.audit.session`. Giá trị thiếu, sai định dạng hoặc 4294967295
+  không tạo liên kết. Mã băm phiên còn phụ thuộc tài sản và mã agent.
+- `prior_login_candidates` chỉ xuất hiện khi có mã phiên và người điều tra chỉ định khoảng cách.
+  Bản ghi trước đó phải có cùng mã phiên, loại `USER_LOGIN` và nhóm `authentication_success`
+  không kèm nhóm xác thực thất bại. Không khẳng định cùng một người vì mã phiên có thể dùng lại
+  sau khi khởi động và tài khoản có thể dùng chung. Nếu luồng thu thập chưa chuyển các trường
+  này vào SOAR thì không có đủ dữ liệu. Danh sách rỗng không chứng minh chưa từng đăng nhập.
+- Với GuardDuty, chỉ đối chiếu [principalId của IAMUser](https://docs.aws.amazon.com/guardduty/latest/APIReference/API_AccessKeyDetails.html)
+  trên khóa IAM đã xác minh với [userIdentity trong CloudTrail](https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-user-identity.html).
+  Kiểm tra mã băm gồm tài khoản và principal, cửa sổ triage và bản ghi audit của bước Enrich.
+  `recorded_cloudtrail` dùng dữ liệu đã ghi khi xử lý, không đọc lại log CloudTrail độc lập.
+  `partial` có nghĩa là kết quả chưa bao phủ hết các trang. Không ghép IAM với UID Linux.
+- Với Suricata, giữ `actor_state=unavailable` khi chỉ có dữ liệu mạng. Mọi nguồn giữ
+  `authorization=unknown` và `necessity=unassessed`. Mã băm giúp đối chiếu và vẫn là dữ liệu
+  nhạy cảm, đặc biệt khi miền giá trị nhỏ. Bảo quản hồ sơ chi tiết nội bộ.
+
+Khi dùng đánh giá có bằng chứng cho Wazuh hoặc Suricata, CLI đọc lại dữ liệu định danh
+và đối chiếu nhóm hồ sơ trước khi chấp nhận đánh giá. Nếu hồ sơ cũ thiếu phần này hoặc
+dữ liệu thay đổi, chạy lại `investigate` rồi xem xét và lập lại đánh giá cho bản mới.
+Không phát lại truy vấn VirusTotal hoặc AbuseIPDB trong bước kiểm tra.
+
+[Bản tổng hợp của lab](../lab/identity-coverage.json) dùng `identity_coverage` từ
+`python -m evaluation.analysis`. Đơn vị đếm là lần giao nhận, bao gồm cảnh báo gộp.
+Các bộ đếm trường có thể cùng tăng trên một bản ghi. `missing_or_unsupported_identity`
+nói về định danh tài sản trong bước đối chiếu nguồn. `unavailable` trong nhóm nguồn
+cho biết bản ghi hợp lệ nhưng chưa có danh tính người thực hiện theo các trường hỗ trợ.

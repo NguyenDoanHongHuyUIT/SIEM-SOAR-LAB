@@ -58,6 +58,17 @@ def _check_assessment(path, evidence, reference, decision, opening_digest):
     return state
 
 
+def _selected_cases(store, case, selected):
+    rows = []
+    resource = case.get("resource_id")
+    if resource and resource != "unknown":
+        for row in store.cases_for_resource(resource):
+            if row["case_id"] != case["case_id"] and (selected is None or row["case_id"] in selected):
+                row["audit"] = store.list_audit(row["case_id"])
+                rows.append(row)
+    return rows
+
+
 def _context_runs(store, case):
     from evaluation.evidence.provenance import read_history
 
@@ -260,22 +271,18 @@ def main(argv: list[str] | None = None) -> int:
 
             from evaluation.evidence.correlation import correlate, evidence_reader
 
-            candidates = {case["case_id"]: case}
-            resource = case.get("resource_id")
-            if resource and resource != "unknown" and (args.cmd == "related" or args.include_case):
-                for row in store.cases_for_resource(resource):
-                    if args.cmd == "related" or row["case_id"] in args.include_case:
-                        candidates.setdefault(row["case_id"], row)
-            for candidate in candidates.values():
-                candidate["audit"] = store.list_audit(candidate["case_id"])
-            verify = evidence_reader(aws.client("s3"), args.verify_bucket) if args.verify_bucket else None
+            case["audit"] = store.list_audit(case["case_id"])
+            selection = None if args.cmd == "related" else set(args.include_case)
+            candidates = [case] + (_selected_cases(store, case, selection) if selection is None or selection else [])
             if args.cmd == "investigate":
+                from evaluation.intel.identity import IdentityReplay
                 from evaluation.intel.investigation import investigate
 
+                verify = IdentityReplay(aws.client("s3"), args.verify_bucket) if args.verify_bucket else None
                 if args.out and (args.out.exists() or not args.out.parent.is_dir()):
                     ap.error("--out requires a new file in an existing directory")
                 try:
-                    result = investigate(candidates.values(), args.case_id, verify=verify, include=args.include_case,
+                    result = investigate(candidates, args.case_id, verify=verify, include=args.include_case,
                                          reason=args.reason, address=args.lookup_ip, providers=args.provider,
                                          days=args.abuse_days, max_gap_seconds=args.max_gap_seconds,
                                          cache_file=args.cache_file, cache_ttl=args.cache_ttl_seconds,
@@ -294,8 +301,9 @@ def main(argv: list[str] | None = None) -> int:
                     print(payload)
                 reports = (result["intelligence"] or {}).get("reports", [])
                 return 2 if any(r["status"] != "observed" for r in reports) else 0
+            verify = evidence_reader(aws.client("s3"), args.verify_bucket) if args.verify_bucket else None
             try:
-                result = correlate(candidates.values(), verify=verify, focus=case["case_id"], since=args.since,
+                result = correlate(candidates, verify=verify, focus=case["case_id"], since=args.since,
                                    until=args.until, max_gap_seconds=args.max_gap_seconds)
             except (ValueError, OverflowError) as exc:
                 ap.error(str(exc))
@@ -346,7 +354,14 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("assessment applies only to live host or network rule approvals")
                 case["audit"] = store.list_audit(args.case_id)
                 runs = _context_runs(store, case) if needs_assessment else None
-                reference = review_reference(args.investigation, case, runs=runs)
+                replay = None
+                if needs_assessment and args.verify_bucket:
+                    from siemsoar import aws
+
+                    from evaluation.intel.identity import IdentityReplay
+                    replay = IdentityReplay(aws.client("s3"), args.verify_bucket)
+                reference = review_reference(args.investigation, case, runs=runs, identity_replay=replay,
+                                             related=lambda ids: _selected_cases(store, case, ids))
                 if needs_assessment:
                     if not args.assessment or not args.evidence_file or not args.verify_bucket:
                         raise ValueError("live rule approval requires --assessment, --evidence-file and --verify-bucket")

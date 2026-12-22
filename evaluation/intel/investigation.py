@@ -11,6 +11,7 @@ from evaluation.evidence.case_context import timeline as incident_timeline
 from evaluation.evidence.correlation import correlate
 from evaluation.intel import intel_cache, intelligence
 from evaluation.intel.activity_context import activity_context
+from evaluation.intel.identity import identity_context
 
 
 def _intel_links(matches, reports):
@@ -74,6 +75,7 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
         "other_context_alerts": result["alerts_examined"] - len(timeline) - len(result["excluded"]),
         "assets": [asset(case) for case in cases], "incident_timeline": incident_timeline(cases),
         "activity_context": activity_context(next(case for case in cases if case["case_id"] == focus), runs),
+        "identity_context": identity_context(cases, focus, group, verify, max_gap_seconds),
         "intelligence": None,
     }
     if "direct_comparison" in result:
@@ -94,7 +96,7 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
     return dossier
 
 
-def review_reference(path, case, *, runs=None):
+def review_reference(path, case, *, runs=None, identity_replay=None, related=None):
     """An operator-supplied reference, never an authorization or vendor attestation."""
     content = path.read_bytes()
     dossier = json.loads(content)
@@ -112,4 +114,20 @@ def review_reference(path, case, *, runs=None):
         raise ValueError("asset snapshot changed, refresh the investigation")
     if runs is not None and dossier.get("activity_context") != activity_context(case, runs):
         raise ValueError("activity context changed, refresh the investigation")
+    if identity_replay is not None:
+        ids = dossier.get("case_ids")
+        if (not isinstance(ids, list) or not all(isinstance(cid, str) for cid in ids)
+                or ids != sorted(set(ids)) or case["case_id"] not in ids):
+            raise ValueError("invalid investigation case selection")
+        include = set(ids) - {case["case_id"]}
+        candidates = [case] + (related(include) if include else [])
+        direct = dossier.get("direct_comparison") or {}
+        if not isinstance(direct, dict):
+            raise ValueError("invalid direct comparison")
+        refreshed = investigate(candidates, case["case_id"], include=include, reason=dossier.get("inclusion_reason"),
+                                max_gap_seconds=direct.get("max_gap_seconds_inclusive"), verify=identity_replay, runs=runs)
+        if (refreshed["identity_context"] != dossier.get("identity_context")
+                or refreshed["group"] != dossier.get("group")
+                or refreshed.get("direct_comparison") != dossier.get("direct_comparison")):
+            raise ValueError("identity evidence changed, refresh the investigation")
     return {"sha256": hashlib.sha256(content).hexdigest(), "review_key": key}
