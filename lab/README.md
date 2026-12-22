@@ -242,3 +242,35 @@ python -m evaluation.monitoring.fim_read --baseline reports/prior.json --out rep
 ```
 
 Nếu log xoay vòng, phiên bản khác nhau hoặc đầu ra có thể bị cắt thì không sử dụng kết quả để kết luận. Việc lấy mẫu hai đầu có thể bỏ sót thay đổi tạm thời. Cảnh báo đến muộn có thể rơi ngoài khoảng đo. Hai máy lab đã tắt lúc 04:04 UTC.
+
+## Kiểm tra Wazuh và ATT&CK ngày 22/12/2026
+
+[Bản tổng hợp](wazuh-native.json) phân biệt cấu hình máy, tương quan log mẫu và bằng chứng phát hiện trên hệ thống. Các phép đo đều ở chế độ quan sát.
+
+### SCA trên máy cảm biến
+
+Wazuh Agent đã chạy [Security Configuration Assessment](https://documentation.wazuh.com/current/user-manual/capabilities/sec-config-assessment/how-it-works.html) với chính sách CIS Ubuntu Linux 22.04 LTS Benchmark v2.0.0. Lấy đúng máy qua tên Agent đang kết nối, đọc cơ sở dữ liệu của Agent trên Manager ở chế độ chỉ đọc, kiểm tra SHA-256 của chính sách trên máy cảm biến và đối chiếu số dòng theo từng trạng thái. Bộ đọc phụ thuộc lược đồ Wazuh 4.14.9. Nếu lược đồ thay đổi cần kiểm tra lại trước khi sử dụng.
+
+Trong 207 mục có 100 đạt, 101 không đạt và 6 không áp dụng. Điểm 49 là giá trị Wazuh lưu. Đây là đánh giá cấu hình của một máy. Không tự sửa máy và không dùng số mục không đạt để suy ra số cuộc tấn công. Manager lúc đầu còn lưu mốc 03:57:31 UTC trước lần khởi động. Sau đồng bộ, mốc end_scan trên Manager là 04:48:36 UTC, Agent ghi hoàn tất lúc 04:48:49 UTC. Hai đồng hồ báo cáo này không dùng để tính độ trễ. Trường usable chỉ kiểm tra tính nhất quán và thời điểm so với lần khởi động.
+
+### Tương quan SSH
+
+Wazuh đã có quy tắc tương quan cho hai trường hợp. Đọc [điều kiện XML](https://documentation.wazuh.com/current/user-manual/ruleset/ruleset-xml-syntax/rules.html) trực tiếp trên Manager. Rule 5763 theo dõi 5760, rule 5712 theo dõi 5710. Cả hai có frequency 8, timeframe 120 giây và cùng IP nguồn. Rule dự án 100120 và 100121 kế thừa kết quả. Không tạo bộ đếm Python thứ hai. Cả 8 phiên wazuh-logtest độc lập với log mẫu đều đạt, gồm đối chứng dưới ngưỡng, khác nguồn và khác họ rule. Không mở kết nối SSH, không đưa các phiên này vào số liệu phát hiện thực địa.
+
+### Độ bao phủ
+
+Dùng cùng bộ kiểm tra thời gian, ánh xạ và phiên bản SIEM cho báo cáo shadow và ATT&CK. Muốn ghi nhận một lần phát hiện, mã phiên bản đầy đủ trong cảnh báo và hồ sơ phải trùng phiên bản của lượt thử, cùng bằng chứng mở hồ sơ đã xác minh. Chỉ có tiền tố hoặc ID ánh xạ của Suricata chưa đủ. Một lần bỏ sót ở đây là thiếu hồ sơ theo kỳ vọng bắt buộc, kể cả khi SIEM có tín hiệu.
+
+Trong danh mục Enterprise ATT&CK 20.0 được ghim tại dự án, 14 kỹ thuật chỉ có rule shadow, T1136.001 có rule active chưa đủ bằng chứng, 691 mục chưa có ánh xạ trong metadata dự án. Có 4 rule không gán kỹ thuật. Phạm vi này không bao gồm mọi rule mặc định của Wazuh, ET Open hay toàn bộ GuardDuty. Danh mục GuardDuty ghi riêng 70 loại có ánh xạ và 141 chưa xác định. Không cộng hiệu quả cấu hình CIS hoặc log mẫu vào kết quả phát hiện.
+
+### Chạy lại
+
+Khi Manager và máy cảm biến đã bật, Agent kết nối và đã đồng bộ, chọn các đường dẫn mới trong thư mục reports được Git bỏ qua.
+
+```powershell
+$env:AWS_DEFAULT_REGION = "us-east-1"
+python -m evaluation.monitoring.wazuh_review --out reports/native-check.json
+python -m evaluation.readiness --live --verify-bucket $env:EVIDENCE_BUCKET --out reports/coverage-check.json
+```
+
+Mỗi dòng trong sca.checks gồm ID kiểm tra Wazuh, trạng thái gốc và mã mục CIS. Dùng tùy chọn `--summary` để bỏ các dòng này khi chia sẻ. Báo cáo readiness đầy đủ có định danh nội bộ, chỉ chia sẻ số liệu tổng hợp.

@@ -13,6 +13,7 @@ from siemsoar.decision.policy import policy_digest
 from evaluation import analysis
 from evaluation.evidence.correlation import correlate, evidence_reader
 from evaluation.intel import intel_cache, intelligence
+from evaluation.metrics import releases
 from tests.unit.test_correlation import BUCKET, _events, _ingest
 
 
@@ -60,7 +61,7 @@ def test_rule_releases(monkeypatch):
     run = {"run_id": "x", "rules_release": sha, "started_at": stamp, "ended_at": stamp,
            "malicious": True, "settle_seconds": 120, "expect": [{"rule_id": 1, "source": "wazuh"}],
            "siem_alerts": [{"rule_id": "1", "timestamp": stamp}]}
-    monkeypatch.setattr(analysis.releases, "release_metadata", lambda _: {"wazuh-1.yml"})
+    monkeypatch.setattr(releases, "release_metadata", lambda _: {"wazuh-1.yml"})
 
     def rows():
         return analysis.rule_evidence([run], [run], meta)["rules"]["wazuh-1"]["releases"]
@@ -111,7 +112,7 @@ def test_shadow_review_is_release_specific_and_never_promotes(monkeypatch):
 
     sha, stamp = "b" * 40, "2026-12-22T00:00:00Z"
     meta = {"wazuh-1": {"engine": "wazuh", "rule_id": 1, "state": "shadow", "response": "none"}}
-    monkeypatch.setattr(analysis.releases, "release_metadata", lambda _: {k + ".yml" for k in meta})
+    monkeypatch.setattr(releases, "release_metadata", lambda _: {k + ".yml" for k in meta})
 
     def trial(name, malicious, rid, rev):
         return {"run_id": name, "rules_release": sha, "started_at": stamp, "ended_at": stamp,
