@@ -13,6 +13,22 @@ from evaluation.intel import intel_cache, intelligence
 from evaluation.intel.activity_context import activity_context
 
 
+def _intel_links(matches, reports):
+    """Keep retrieval time separate from event time. A late observation is not historical proof."""
+    links = []
+    for match in matches:
+        event = datetime.fromisoformat(match["event_time"])
+        for report in reports:
+            row = {"delivery_hash": match["delivery_hash"], "provider": report["provider"],
+                   "event_time": match["event_time"], "state": "unavailable"}
+            if report["status"] == "observed":
+                received = datetime.fromisoformat(report["received_at"])
+                row.update(received_at=report["received_at"], response_sha256=report["response_sha256"],
+                           state="after_event" if received > event else "at_or_before_event")
+            links.append(row)
+    return links
+
+
 def investigate(candidates, focus, *, verify=None, include=(), reason=None, address=None, providers=(), days=None,
                 max_gap_seconds=None, cache_file=None, cache_ttl=None, runs=None):
     """No IP from a log is forwarded automatically. Match an explicit address to the replayed peer."""
@@ -74,7 +90,7 @@ def investigate(candidates, focus, *, verify=None, include=(), reason=None, addr
                                   days=days if days is not None else intelligence.ABUSE_DEFAULT_DAYS)
                for name in dict.fromkeys(providers)]
     dossier["intelligence"] = {"peer_hash": peer, "delivery_hashes": [r["delivery_hash"] for r in matches],
-                               "reports": reports}
+                               "reports": reports, "links": _intel_links(matches, reports)}
     return dossier
 
 
@@ -91,6 +107,9 @@ def review_reference(path, case, *, runs=None):
         raise ValueError("stale or mismatched investigation, review the current case")
     if rows[0].get("triage") != (case.get("decision_trace") or {}).get("triage"):
         raise ValueError("triage evidence changed, refresh the investigation")
+    assets = [r for r in dossier.get("assets", []) if isinstance(r, dict) and r.get("case_id") == case["case_id"]]
+    if len(assets) != 1 or assets[0].get("asset_snapshot") != (case.get("decision_trace") or {}).get("asset_snapshot"):
+        raise ValueError("asset snapshot changed, refresh the investigation")
     if runs is not None and dossier.get("activity_context") != activity_context(case, runs):
         raise ValueError("activity context changed, refresh the investigation")
     return {"sha256": hashlib.sha256(content).hexdigest(), "review_key": key}

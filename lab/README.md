@@ -305,3 +305,21 @@ python -m evaluation.monitoring.posture --out reports/posture-summary.json
 - Thêm `--include-cases` để lưu tham chiếu hồ sơ nội bộ. Giữ tệp trong reports, không đưa vào Git. Các phép đọc qua SSM đòi hỏi quyền chạy lệnh trên đúng hai máy lab.
 - Nếu không đọc được chỉ mục, dữ liệu thiếu hoặc truy vấn lỗi, số tài liệu là null. Trạng thái scanner_started chỉ cho biết log ghi nhận khởi động. Nếu bộ đếm Suricata không có hoặc có nhiều bộ máy, báo cáo không tự cộng gộp.
 - Các phép đọc diễn ra lần lượt. Báo cáo không phải ảnh chụp đồng thời của mọi nguồn. Bộ đọc phụ thuộc cấu trúc cơ sở dữ liệu Wazuh 4.14.9, đường dẫn chứng thư và múi giờ UTC của lab.
+
+## Ngữ cảnh tài sản trước sự kiện
+
+Khi dùng GitHub Actions lab-session để bật hoặc gia hạn lab, quy trình thử xuất bản một bản tổng hợp cho máy cảm biến. Nếu Agent và Manager chưa đồng bộ, quy trình thử lại có giới hạn rồi cảnh báo. Không chặn phiên lab khi thiếu dữ liệu. Lệnh labctl cục bộ không tự xuất bản. Không có tác vụ làm mới định kỳ trong phiên dài. Để cập nhật thủ công với đường dẫn đầu ra mới, chạy khi hai máy đã đồng bộ.
+
+```powershell
+$env:AWS_DEFAULT_REGION = "us-east-1"
+$env:PYTHONPATH = "src/lambdas;."
+python -m evaluation.monitoring.posture --publish --out reports/publication-summary.json
+```
+
+- Bản tổng hợp trong S3 chỉ chứa định danh băm theo tài khoản, vùng và EC2, mốc quan sát, số lượng, SHA-256 của chính sách CIS và chu kỳ Syscollector. Khi xuất bản mặc định bỏ qua lịch sử hồ sơ và số bản ghi chỉ mục lỗ hổng. Không đưa IP hoặc dữ liệu từng phát hiện vào S3. Dùng bucket bằng chứng có phiên bản và chính sách lưu giữ hiện hữu.
+- Enrich đọc phiên bản mới nhất bên dưới `context/v1/` khi hồ sơ là EC2 hợp lệ, không phải mẫu hoặc lượt thử và bằng chứng mở hồ sơ có phiên bản. Lambda chỉ được đọc tiền tố này. Không gọi SSM hoặc nhà cung cấp bên ngoài. Đường đọc giới hạn 4096 byte, không thử lại. Không thay đổi đề xuất, quyền hay quy trình phê duyệt.
+- Dữ liệu phải được quan sát và ghi lên S3 trước hoặc bằng thời điểm sự kiện. Nếu có bản mới hơn sự kiện, không lùi về bản cũ. Giới hạn sử dụng tính từ lúc Syscollector quét xong cộng chu kỳ cấu hình tại Agent. Đây là quy ước sử dụng của lab. Mốc CIS được ghi riêng. Không khẳng định mọi thuộc tính còn nguyên tại thời điểm cảnh báo.
+- Khi dùng được, decision_trace.asset_snapshot lưu số liệu, thời điểm, tuổi bản tổng hợp khi sự kiện xảy ra, SHA-256 và VersionId. Lệnh soarctl explain với tùy chọn --verify-bucket đối chiếu lại đúng phiên bản. Kết quả asset_snapshot_replay độc lập với kiểm tra điều kiện phản ứng. Báo cáo notification_context phân nhóm trạng thái dữ liệu theo nguồn trên hồ sơ có audit khớp.
+- Điều tra VirusTotal và AbuseIPDB vẫn yêu cầu IP được chọn rõ ràng và khớp bằng chứng đã phát lại. Mỗi phản hồi liên kết đến từng lần giao nhận cùng IP bằng mã băm. Đánh dấu thời điểm nhận phản hồi trước hoặc sau sự kiện, không suy ra danh tiếng lịch sử từ kết quả tra cứu muộn.
+
+[Kiểm tra S3 ngày 22/12/2026](asset-snapshot-check.json) dùng dữ liệu tổng hợp thật và mốc giờ đối chứng. Đã kiểm tra từ chối dữ liệu sau sự kiện và quá hạn, khớp phiên bản và mã băm khi hợp lệ. Kiểm thử Enrich cục bộ so sánh cùng kế hoạch trước và sau khi có dữ liệu, xác nhận ghi thêm bằng chứng và giữ nguyên kết quả phản ứng. Chưa có phép đo thực địa chứng minh giảm cảnh báo sai hoặc thời gian xử lý.
