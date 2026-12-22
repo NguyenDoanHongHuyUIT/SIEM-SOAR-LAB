@@ -242,3 +242,31 @@ Các chỉ số chỉ xét đề xuất đã thông báo. Chúng không đo sự
 Chạy `python -m evaluation.validation --out reports/validation.json` với tên tệp mới. Đọc `notification_context.by_source`. Mỗi nguồn có số hồ sơ, chất lượng đầu vào kiểm tra bằng mã hiện tại, số đã đối chiếu và lý do loại đầu tiên. Dữ liệu điều tra được lấy từ bản ghi lúc xử lý. Không thay bằng kết quả tra cứu hôm nay.
 
 Chỉ đối chiếu khi có thông báo, đầu vào đủ điều kiện, tính lại được khuyến nghị đúng phiên bản, bản ghi Enrich khớp audit và hành động khả dụng khớp hồ sơ. Mỗi hàng trong `observed` gồm yêu cầu ban đầu, hành động khả dụng, khuyến nghị điều tra và số hồ sơ. `linked_sources` đếm mỗi nguồn khác tối đa một lần trên một hồ sơ. Không suy ra tác động nhân quả hay tỷ lệ quyết định đúng từ các số đếm này.
+
+## Kiểm tra rule shadow và liên kết nguồn ngày 22/12/2026
+
+[Báo cáo từng rule](../lab/shadow-review.json) đối chiếu 17 rule Wazuh và 3 rule Suricata với phiên bản công bố trên S3. 12 rule chỉ thông báo, 8 rule có cấu hình phản ứng. Cả 20 giữ nguyên shadow. Rule 100110 vẫn active.
+
+Trong 146 lượt chạy có 3 lượt qua bước kiểm tra kế hoạch và dữ liệu đầu vào. Cả ba lặp lại cùng một tình huống tạo tài khoản dịch vụ hợp lệ. Theo kỳ vọng khai báo trước, 100100 và 100102 đều phát cảnh báo ngoài mong đợi ở 3/3 lượt. 100112 được kỳ vọng phát cảnh báo nên không tính là cảnh báo sai. Log thiếu mã phiên bản đang chạy. Không thể suy rộng 3/3 cho môi trường thực hay bản phát hành hiện tại.
+
+- Mỗi lượt chỉ tính một lần cho mỗi rule. Mẫu số chỉ gồm lượt có kỳ vọng bắt buộc tương ứng. Khi thiếu mẫu, tỷ lệ là `null`.
+- `published_rates` yêu cầu mã phiên bản Wazuh đầy đủ khớp với bản công bố, kể cả khi đánh giá lượt im lặng. Các quan sát thiếu căn cứ nằm trong `unverified`. ID ánh xạ Wazuh chưa xác nhận SID và bộ chữ ký Suricata thực sự nạp.
+- `manual_notification_review` chỉ đưa vào danh sách xem xét khi có phát hiện đúng và đối chứng lành tính cùng bản, chưa thấy kích hoạt sai và không có hành động phản ứng. Đây là điều kiện tối thiểu để xem xét. Người duyệt vẫn cần đánh giá số lượt, tính đa dạng và tác động. Báo cáo không thay đổi lifecycle hoặc chặn lệnh promote thủ công. Gợi ý từ `rulesctl tune` chỉ dựa trên phản hồi, không đủ căn cứ để bật rule.
+- Trong 30 hồ sơ, 24 thiếu định danh tài nguyên, 5 là mẫu. Hồ sơ Wazuh còn lại có bằng chứng S3 và đường đi Enrich → NotifyApproval. Phân tích hồi cứu thấy một StartInstances cùng tài nguyên trong cửa sổ quan sát. Không có cảnh báo liên nguồn đủ điều kiện. Chưa xác định quan hệ nhân quả hay người thao tác trên hệ điều hành.
+
+[Bài thử AWS](../lab/context-aws.json) dùng [kế hoạch đã chốt](../lab/context-trial.json). Phân tích ba nguồn chạy cục bộ với dữ liệu tổng hợp. AWS TestState đọc định nghĩa đang triển khai, nhận kết quả Enrich từ bài thử và phản hồi duyệt mô phỏng. Trường Payload được truyền dạng đối tượng đã giải mã nên tắt kiểm tra kiểu blob của mock Enrich và so sánh toàn bộ kết quả sau ResultSelector. Kiểm tra kết thúc trước các bước ghi trạng thái. Chưa kiểm chứng đồng thời ba cảm biến thật, Lambda thật và thông báo thật.
+
+Chạy lại với quyền đọc AWS và TestState tại us-east-1, dùng đường dẫn đầu ra mới cho mỗi lần đo.
+
+```powershell
+$env:AWS_DEFAULT_REGION = "us-east-1"
+$env:PYTHONPATH = "src/lambdas;."
+$dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+python -m evaluation.monitoring.review --out "$dir/review.json"
+$env:CONTEXT_TRIAL_REPORT = "$dir/trial.json"
+python -m pytest tests/unit/test_context_workflow.py
+if ($LASTEXITCODE -ne 0) { throw "Local trial failed" }
+$env:DEPLOYED_CONTEXT_INPUT = $env:CONTEXT_TRIAL_REPORT
+$env:DEPLOYED_CONTEXT_REPORT = "$dir/aws.json"
+python -m pytest tests/contract/test_deployed_context.py
+```

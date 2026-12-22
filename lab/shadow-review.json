@@ -1,0 +1,536 @@
+{
+  "created_at": "2026-12-22T02:50:49.189144+00:00",
+  "published": "216658ded3f46af96879150521430ec78b18f26c",
+  "runs": 146,
+  "eligible_trials": 3,
+  "excluded": {
+    "sample": 2,
+    "no_snapshot": 128,
+    "invalid_run": 6,
+    "robustness": 4,
+    "pipeline_only": 3
+  },
+  "skipped": {},
+  "shadow": [
+    {
+      "rule": "suricata-2009525",
+      "collector_id": "110102",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "suricata-2009582",
+      "collector_id": "110101",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "suricata-2034567",
+      "collector_id": "110103",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100100",
+      "collector_id": "100100",
+      "response": "ec2_isolate",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {
+        "216658ded3f46af96879150521430ec78b18f26c": {
+          "unavailable": {
+            "detection": {
+              "count": 0,
+              "trials": 0,
+              "rate": null
+            },
+            "benign_trigger": {
+              "count": 3,
+              "trials": 3,
+              "rate": 1.0
+            }
+          }
+        }
+      },
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control",
+        "response_requires_separate_review"
+      ]
+    },
+    {
+      "rule": "wazuh-100101",
+      "collector_id": "100101",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100102",
+      "collector_id": "100102",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {
+        "216658ded3f46af96879150521430ec78b18f26c": {
+          "unavailable": {
+            "detection": {
+              "count": 0,
+              "trials": 0,
+              "rate": null
+            },
+            "benign_trigger": {
+              "count": 3,
+              "trials": 3,
+              "rate": 1.0
+            }
+          }
+        }
+      },
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100103",
+      "collector_id": "100103",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100104",
+      "collector_id": "100104",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100112",
+      "collector_id": "100112",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100120",
+      "collector_id": "100120",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100121",
+      "collector_id": "100121",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100140",
+      "collector_id": "100140",
+      "response": "ec2_isolate",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control",
+        "response_requires_separate_review"
+      ]
+    },
+    {
+      "rule": "wazuh-100141",
+      "collector_id": "100141",
+      "response": "ec2_isolate",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control",
+        "response_requires_separate_review"
+      ]
+    },
+    {
+      "rule": "wazuh-100142",
+      "collector_id": "100142",
+      "response": "ec2_isolate",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control",
+        "response_requires_separate_review"
+      ]
+    },
+    {
+      "rule": "wazuh-100143",
+      "collector_id": "100143",
+      "response": "ec2_isolate",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control",
+        "response_requires_separate_review"
+      ]
+    },
+    {
+      "rule": "wazuh-100144",
+      "collector_id": "100144",
+      "response": "ec2_isolate",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control",
+        "response_requires_separate_review"
+      ]
+    },
+    {
+      "rule": "wazuh-100145",
+      "collector_id": "100145",
+      "response": "ec2_isolate",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control",
+        "response_requires_separate_review"
+      ]
+    },
+    {
+      "rule": "wazuh-100146",
+      "collector_id": "100146",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    },
+    {
+      "rule": "wazuh-100147",
+      "collector_id": "100147",
+      "response": "ec2_isolate",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control",
+        "response_requires_separate_review"
+      ]
+    },
+    {
+      "rule": "wazuh-100148",
+      "collector_id": "100148",
+      "response": "none",
+      "published_rates": {
+        "detection": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        },
+        "benign_trigger": {
+          "count": 0,
+          "trials": 0,
+          "rate": null
+        }
+      },
+      "unverified": {},
+      "review": "hold",
+      "reasons": [
+        "no_verified_hit",
+        "no_verified_negative_control"
+      ]
+    }
+  ],
+  "case_quality": {
+    "missing_entity": 24,
+    "sample": 5,
+    "eligible": 1
+  },
+  "logic_sha256": "754673683a52feb867c635850da47004116fc3c2f1dc4ec3020d8cfae8c1f379",
+  "retrospective_only": [
+    {
+      "source": "wazuh",
+      "rule": "100110",
+      "path": "entered",
+      "evidence_verified": true,
+      "history": "read",
+      "cloudtrail": "read",
+      "events": {
+        "StartInstances": 1
+      },
+      "related": {},
+      "replay": "match",
+      "recommendation": "review_activity"
+    }
+  ]
+}

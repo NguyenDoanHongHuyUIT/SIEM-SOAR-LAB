@@ -37,7 +37,7 @@ def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
     for event, expected in zip([network, host, finding], protocol["expected"], strict=True):
         cid = start(store, event)
         expire = event is finding
-        outcome, _, path = asl_runner.run(cid, CFG, gates("timeout" if expire else "acknowledge"))
+        outcome, state, path = asl_runner.run(cid, CFG, gates("timeout" if expire else "acknowledge"))
         case = store.get_case(cid)
         cases.append({**case, "audit": store.list_audit(cid)})
         assert outcome == "Succeed", (case["source"], case.get("failure_cause"), path)
@@ -52,7 +52,7 @@ def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
                   "recent": len(snapshot["history"]["rows"])}
         assert actual == expected
         assert actual["recommendation"] in approval_email(case, "approval")
-        observed.append({**actual, "available_action": case["response_plan"]["type"],
+        observed.append({**actual, "enrich": state["steps"]["enrich"]["out"], "available_action": case["response_plan"]["type"],
                          "linked_sources": sorted(r["source"] for r in snapshot["history"]["rows"]),
                          "terminal_status": case["status"]})
     assert client.lookup_events.call_count == 3

@@ -66,8 +66,12 @@ def test_rule_releases(monkeypatch):
         return analysis.rule_evidence([run], [run], meta)["rules"]["wazuh-1"]["releases"]
 
     assert not analysis.rule_evidence([run], [], meta)["rules"]["wazuh-1"]["releases"]
+    assert not rows()
+    run["siem_alerts"][0]["rule_revision"] = sha
     assert rows()[sha] == {"hit": ["x"]}
     run["siem_alerts"] = []
+    assert not rows()  # silence cannot attest the running revision
+    run["siem_alerts"] = [{"rule_id": "2", "timestamp": stamp, "rule_revision": sha}]
     assert rows()[sha] == {"miss": ["x"]}
     run["malicious"] = False
     run["expect"][0]["false_positive"] = True
@@ -100,3 +104,39 @@ def test_intel_cache(tmp_path, monkeypatch):
     db.close()
     with pytest.raises(ValueError, match="signature"):
         get()
+
+
+def test_shadow_review_is_release_specific_and_never_promotes(monkeypatch):
+    from evaluation.monitoring.review import shadow_rows
+
+    sha, stamp = "b" * 40, "2026-12-22T00:00:00Z"
+    meta = {"wazuh-1": {"engine": "wazuh", "rule_id": 1, "state": "shadow", "response": "none"}}
+    monkeypatch.setattr(analysis.releases, "release_metadata", lambda _: {k + ".yml" for k in meta})
+
+    def trial(name, malicious, rid, rev):
+        return {"run_id": name, "rules_release": sha, "started_at": stamp, "ended_at": stamp,
+                "settle_seconds": 60, "malicious": malicious,
+                "expect": [{"rule_id": 1, "source": "wazuh", "false_positive": not malicious}],
+                "siem_alerts": [{"rule_id": rid, "timestamp": stamp, "rule_revision": rev}]}
+
+    runs = [trial("hit", True, 1, sha), trial("quiet", False, 2, sha), trial("other", False, 1, "c" * 40)]
+
+    def review(pointer=sha):
+        return next(shadow_rows(analysis.rule_evidence(runs, runs, meta), pointer))
+
+    assert review()["review"] == "manual_notification_review"
+    assert review()["unverified"][sha]["mismatch"]["benign_trigger"]["count"] == 1
+    assert review(None)["published_rates"]["detection"]["rate"] is None
+    assert review("d" * 40)["review"] == "hold"
+    meta["wazuh-1"]["response"] = "ec2_isolate"
+    assert review()["reasons"] == ["response_requires_separate_review"]
+    runs.append(trial("fp", False, 1, sha))
+    assert review()["published_rates"]["benign_trigger"] == {"count": 1, "trials": 2, "rate": 0.5}
+    assert "benign_trigger_observed" in review()["reasons"]
+    meta.clear()
+    meta["suricata-3"] = {"engine": "suricata", "rule_id": 3, "wazuh_rule_id": 1,
+                          "response": "none", "state": "shadow"}
+    for run in runs:
+        run["expect"][0]["source"] = "suricata"
+    assert review()["review"] == "hold"
+    assert "native_signature_unverified" in review()["unverified"][sha]
