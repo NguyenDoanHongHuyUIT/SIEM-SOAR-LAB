@@ -372,3 +372,48 @@ Hệ thống đọc lại từng phiên bản S3, kiểm tra SHA-256 và dùng p
 - `no_eligible_notifications` hoặc `no_comparable_links` không đủ dữ liệu để tính độ chính xác.
 
 Báo cáo chỉ đọc, không thay đổi hồ sơ, đề xuất phản ứng hay gửi dữ liệu cho bên thứ ba.
+
+## Thời gian xử lý và đóng góp của từng nguồn
+
+Trong môi trường Python của lab, chạy lệnh chỉ đọc sau với tên bucket bằng chứng
+và một đường dẫn mới trong thư mục reports. Báo cáo đầy đủ có mã hồ sơ và mã lượt thử, chỉ lưu nội bộ.
+
+```powershell
+python -m evaluation.analysis --verify-bucket $env:EVIDENCE_BUCKET --minutes 1440 --gap-seconds 300 --out reports/pipeline.json
+```
+
+Tham số phút lọc thống kê giao nhận gần đây. Tham số giây giới hạn khoảng cách khi tìm cặp IP.
+Hai phần dưới đây dùng toàn bộ lịch sử đang lưu.
+
+### Các mốc đo trong pipeline_times
+
+Mỗi hồ sơ phải có đúng một bản ghi cho từng bước `case_created`, `enriched`, `notified:approval`
+theo đúng thứ tự và có ít nhất một kênh Slack hoặc SNS báo thành công. Mốc cuối là lúc
+ghi nhật ký sau khi gửi, chưa xác nhận người nhận đã đọc. Thời gian giữa các mốc bao gồm
+cả thời gian chờ và điều phối. Dữ liệu có thể chịu ảnh hưởng của sai lệch đồng hồ nguồn.
+
+- `audit_only` chỉ đo các khoảng nội bộ. Nhật ký cũ có thể thiếu chế độ chạy hoặc bằng chứng gốc.
+- `verified_opening` đo thêm từ thời điểm sự kiện do nguồn ghi nhận khi kiểm tra lại phiên bản S3 thành công,
+  biết rõ chế độ chạy và loại được mẫu thử. Mốc này có thể muộn hơn thời điểm hành vi bắt đầu.
+- `listed_by_runner` có mã hồ sơ trong kết quả chạy thử. `possible_trial` khớp điều kiện liên kết
+  của lab nhưng chưa rõ nguyên nhân. `no_recorded_overlap` chỉ nói rằng không tìm thấy liên kết trong lịch sử hiện có.
+
+[Bản tổng hợp ngày 22/12/2026](pipeline-measurements.json) có 23/30 hồ sơ đo được.
+Loại 5 mẫu, 1 lần dry-run và 1 hồ sơ thiếu bước làm giàu. Trong nhóm không thấy trùng lượt thử,
+11 hồ sơ GuardDuty có trung vị 4,55 giây từ nhật ký tạo hồ sơ đến nhật ký gửi thông báo.
+Chỉ một hồ sơ Wazuh đo được từ sự kiện gốc (10,01 giây) và hồ sơ này có thể liên quan đến lượt thử.
+Không dùng một quan sát làm chuẩn hiệu năng hoặc so sánh tốc độ hai nguồn.
+
+### Đóng góp theo lượt thử trong source_overlap
+
+Chỉ xét lượt thử đã qua cổng kiểm tra kỳ vọng khai báo trước, yêu cầu ít nhất hai nguồn
+mở hồ sơ và xác minh được bằng chứng cho mọi hồ sơ khớp yêu cầu. Tách theo kịch bản,
+mã bản phát hành đã công bố và tập rule bắt buộc. Mã công bố không xác nhận phiên bản đang chạy.
+Mỗi nguồn tính một lần mỗi lượt, dù có nhiều rule cùng khớp.
+
+- `sole` chỉ nguồn này có hồ sơ khớp trong số các nguồn bắt buộc.
+- `shared` có thêm nguồn bắt buộc khác cũng có hồ sơ khớp.
+- `absent` không có hồ sơ khớp từ nguồn này. Chưa xác định lỗi ở khâu phát hiện hay giao nhận.
+
+Cả 6 lượt đủ điều kiện đánh giá ban đầu chỉ theo dõi rule shadow, không có nhóm so sánh chung.
+Chưa có cơ sở loại bỏ công cụ. Nhiều nguồn cùng mở hồ sơ vẫn có thể cung cấp bằng chứng khác nhau.

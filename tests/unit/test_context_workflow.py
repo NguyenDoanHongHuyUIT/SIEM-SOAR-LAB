@@ -13,6 +13,8 @@ from siemsoar.util import iso
 from evaluation import ROOT
 from evaluation.evidence.correlation import evidence_reader
 from evaluation.evidence.link_audit import audit_links
+from evaluation.metrics.pipeline import pipeline_times
+from evaluation.readiness import integrity
 from evaluation.validation import notification_context
 from tests import asl_runner
 from tests.unit.test_correlation import BUCKET, _events
@@ -64,6 +66,11 @@ def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
     assert summary["guardduty"]["linked_sources"] == {"wazuh": 1, "suricata": 1}
     assert summary["guardduty"]["observed"] == [{"requested": "ec2_isolate", "available": "ec2_isolate",
                                                  "advice": "investigate_shared_peer", "cases": 1}]
+    receipts = integrity(cases, aws.client("s3"), BUCKET)
+    timings = pipeline_times(cases, [], receipts, set(), datetime.now(UTC))
+    assert not timings["excluded"], timings
+    assert {r["source"] for r in timings["rows"] if r["scope"] == "verified_opening"} == {
+        "wazuh", "suricata", "guardduty"}
     verify = evidence_reader(aws.client("s3"), BUCKET)
     report = notification_context(cases, verify=verify)["link_audit"]
     assert report["link_states"] == {"match": 3}, report

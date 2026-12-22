@@ -12,6 +12,7 @@ from siemsoar.decision.policy import policy_digest
 from evaluation.evidence.correlation import correlate, evidence_reader
 from evaluation.evidence.provenance import live_history
 from evaluation.metrics.detection import rule_evidence
+from evaluation.metrics.pipeline import pipeline_times, source_overlap
 from evaluation.metrics.trials import canary_ids
 from evaluation.readiness import integrity
 from evaluation.validation import _time, validate
@@ -111,10 +112,13 @@ def main(argv=None):
     openings = {r["case_id"] for r in receipts["rows"] if r["opening"] and r["state"] == "verified"}
     replay = correlate(cases, verify=evidence_reader(s3, args.verify_bucket), include_singletons=True)
     meta = rulesctl.load_metadata()
-    validation = validate(cases, runs, canary_ids(meta))
+    canaries = canary_ids(meta)
+    validation = validate(cases, runs, canaries)
     report = {"created_at": now.isoformat(), "minutes": args.minutes, "gap_seconds": args.gap_seconds,
               "deliveries": deliveries(cases, now, args.minutes), "integrity": receipts,
               "eligible_trials": len(validation["trials"]), "excluded": validation["exclusion_counts"],
+              "pipeline_times": pipeline_times(cases, runs, receipts, canaries, now),
+              "source_overlap": source_overlap(validation["trials"], openings),
               "detection": rule_evidence(runs, validation["trials"], meta),
               "missing_execution_reference": [c["case_id"] for c in cases if not c.get("execution_arn")],
               "peer_pairs": list(hunt(replay, verified, args.gap_seconds)), "policy_sha256": policy_digest()}
