@@ -65,6 +65,19 @@ Bộ đọc chỉ hỗ trợ [một quy tắc SigmaHQ](https://github.com/SigmaH
 đã ghim SHA-256. Kiểm tra chuỗi trong dữ liệu tiến trình không xác nhận tài khoản được tạo thành công.
 Báo cáo chỉ giữ mã băm dòng và trạng thái so khớp. Không gửi lên AWS, không tính vào kết quả phát hiện.
 
+### Rà soát thành phần ngày 22/12/2026
+
+| Thành phần | Quyết định và căn cứ |
+|---|---|
+| Phát hiện và liên kết | Thay bộ so khớp Sysmon tự viết bằng [pySigma và SQLite của SigmaHQ](https://github.com/SigmaHQ/pySigma-backend-sqlite). Bộ chuyển đổi đọc điều kiện từ rule đã ghim. Phần tích hợp chỉ chọn đúng nguồn, gắn trường và giữ trạng thái thiếu dữ liệu. Chưa có quy tắc liên kết đa nguồn tương đương với cách kiểm tra cùng tài nguyên, phiên bản và bằng chứng hiện tại. |
+| Hành vi | Giữ thống kê thực nghiệm ở chế độ quan sát. Kiểm tra AWS tại us-east-1 không thấy domain OpenSearch hay collection Serverless trong tài khoản. Điều này không loại trừ dịch vụ tự quản. Chưa có dữ liệu độc lập đủ để so sánh khả năng phát hiện bất thường. |
+| Chính sách quyết định | Giữ nguồn gốc từng mục trong policy.toml. OPA có thể thực thi chính sách, còn điều kiện cho phép hành động trên tài nguyên lab vẫn phải được kiểm chứng. Không duy trì thêm một bản chính sách song song. |
+| Phản ứng | Đọc cấu trúc [AWS-QuarantineEC2Instance](https://docs.aws.amazon.com/systems-manager-automation-runbooks/latest/userguide/aws-quarantineec2instance.html) phiên bản 1 trong SSM. Nó tạo snapshot và gọi ModifyInstanceAttribute, không có bước hoàn tác theo từng giao diện mạng. Giữ cơ chế lưu và phục hồi nhóm bảo mật từng ENI. Step Functions đã gọi trực tiếp StopInstances và UpdateAccessKey. [Runbook thu hồi thông tin xác thực không dùng](https://docs.aws.amazon.com/systems-manager-automation-runbooks/latest/userguide/automation-aws-revoke-iam-user.html) có phạm vi rộng hơn thao tác vô hiệu hóa một khóa đã duyệt. Không chạy runbook nào. |
+
+Cài `requirements-dev.txt` trong môi trường Python riêng. Sau khi tải rule bằng lệnh trên, chạy `python -m pytest tests/unit/test_shadow_review.py`. Bộ kiểm thử bỏ qua phép so sánh với rule thật nếu thiếu tệp đã ghim. SQLite chạy trong bộ nhớ, chỉ đọc, dùng tham số cho dữ liệu log và NOCASE cho tên gốc. Kết quả SQL NULL giữ trạng thái `insufficient_fields`. Báo cáo có phiên bản thư viện, SQLite và SHA-256 truy vấn.
+
+So sánh từng dòng với commit `6397d34` trên 392 tổ hợp trường tổng hợp, gồm trường thiếu, sai kiểu và khác chữ hoa chữ thường. Cả hai cho 54 match, 112 no_match, 86 insufficient_fields và 140 invalid_fields, không có dòng khác kết quả. So sánh này chỉ kiểm tra tính tương thích trên tập đã chọn. Chưa có log Windows thực địa để đánh giá độ chính xác. Không đưa dữ liệu thử vào chỉ số phát hiện.
+
 ## Kế hoạch thực nghiệm
 
 `experiment.json` khóa trước hai kịch bản và ba lần lặp mỗi kịch bản. Dùng SHA-256
