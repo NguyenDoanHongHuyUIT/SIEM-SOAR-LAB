@@ -1,0 +1,229 @@
+{
+  "plan_sha256": "dbf28017b4a7ddf57af6ecedaee1fcc1e66781004eeef67cfe804dc8166c2264",
+  "before": {
+    "at": "2026-12-22T03:17:04.860398+00:00",
+    "manager": [
+      "active",
+      "wazuh-manager\t4.14.9-1",
+      "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+      "1"
+    ],
+    "sensor": [
+      "active",
+      "suricata\t1:7.0.17-0ubuntu2",
+      "wazuh-agent\t4.14.9-1",
+      "status='connected'",
+      "clean"
+    ],
+    "published": "216658ded3f46af96879150521430ec78b18f26c"
+  },
+  "trials": [
+    {
+      "run_id": "run-202612220317-host-benign-service-account-6886",
+      "started_at": "2026-12-22T03:17:15.435Z",
+      "ended_at": "2026-12-22T03:17:22.344Z",
+      "settle_seconds": 120,
+      "rules_release": "216658ded3f46af96879150521430ec78b18f26c",
+      "revision": {
+        "state": "match",
+        "observed": [
+          "216658ded3f46af96879150521430ec78b18f26c"
+        ],
+        "untagged": 0,
+        "conflicts": 0
+      },
+      "counts": {
+        "100100": 2,
+        "100102": 2,
+        "100112": 1
+      },
+      "cases": 0,
+      "execution_error": false,
+      "observation_error": false,
+      "manager_alerts": [
+        {
+          "timestamp": "2026-12-22T03:17:18.590+00:00",
+          "rule_id": "100100",
+          "lifecycle": "shadow",
+          "path": "/etc/passwd",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:17:18.684+00:00",
+          "rule_id": "100102",
+          "lifecycle": "shadow",
+          "path": "/etc/shadow",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:17:19.968+00:00",
+          "rule_id": "100112",
+          "lifecycle": "shadow"
+        },
+        {
+          "timestamp": "2026-12-22T03:17:21.703+00:00",
+          "rule_id": "100100",
+          "lifecycle": "shadow",
+          "path": "/etc/passwd",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:17:21.810+00:00",
+          "rule_id": "100102",
+          "lifecycle": "shadow",
+          "path": "/etc/shadow",
+          "event": "modified"
+        }
+      ],
+      "recorded_at": "2026-12-22T03:17:14.292Z"
+    },
+    {
+      "run_id": "run-202612220319-host-benign-service-account-c6eb",
+      "started_at": "2026-12-22T03:19:44.474Z",
+      "ended_at": "2026-12-22T03:19:51.444Z",
+      "settle_seconds": 120,
+      "rules_release": "216658ded3f46af96879150521430ec78b18f26c",
+      "revision": {
+        "state": "match",
+        "observed": [
+          "216658ded3f46af96879150521430ec78b18f26c"
+        ],
+        "untagged": 0,
+        "conflicts": 0
+      },
+      "counts": {
+        "100112": 1,
+        "100100": 2,
+        "100102": 2
+      },
+      "cases": 0,
+      "execution_error": false,
+      "observation_error": false,
+      "manager_alerts": [
+        {
+          "timestamp": "2026-12-22T03:19:47.928+00:00",
+          "rule_id": "100112",
+          "lifecycle": "shadow"
+        },
+        {
+          "timestamp": "2026-12-22T03:19:48.220+00:00",
+          "rule_id": "100100",
+          "lifecycle": "shadow",
+          "path": "/etc/passwd",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:19:48.222+00:00",
+          "rule_id": "100102",
+          "lifecycle": "shadow",
+          "path": "/etc/shadow",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:19:50.772+00:00",
+          "rule_id": "100100",
+          "lifecycle": "shadow",
+          "path": "/etc/passwd",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:19:50.882+00:00",
+          "rule_id": "100102",
+          "lifecycle": "shadow",
+          "path": "/etc/shadow",
+          "event": "modified"
+        }
+      ],
+      "recorded_at": "2026-12-22T03:19:44.224Z"
+    },
+    {
+      "run_id": "run-202612220322-host-benign-service-account-0c50",
+      "started_at": "2026-12-22T03:22:14.159Z",
+      "ended_at": "2026-12-22T03:22:21.087Z",
+      "settle_seconds": 120,
+      "rules_release": "216658ded3f46af96879150521430ec78b18f26c",
+      "revision": {
+        "state": "match",
+        "observed": [
+          "216658ded3f46af96879150521430ec78b18f26c"
+        ],
+        "untagged": 0,
+        "conflicts": 0
+      },
+      "counts": {
+        "100100": 2,
+        "100102": 2,
+        "100112": 1
+      },
+      "cases": 0,
+      "execution_error": false,
+      "observation_error": false,
+      "manager_alerts": [
+        {
+          "timestamp": "2026-12-22T03:22:17.230+00:00",
+          "rule_id": "100100",
+          "lifecycle": "shadow",
+          "path": "/etc/passwd",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:22:17.322+00:00",
+          "rule_id": "100102",
+          "lifecycle": "shadow",
+          "path": "/etc/shadow",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:22:18.018+00:00",
+          "rule_id": "100112",
+          "lifecycle": "shadow"
+        },
+        {
+          "timestamp": "2026-12-22T03:22:20.414+00:00",
+          "rule_id": "100100",
+          "lifecycle": "shadow",
+          "path": "/etc/passwd",
+          "event": "modified"
+        },
+        {
+          "timestamp": "2026-12-22T03:22:20.524+00:00",
+          "rule_id": "100102",
+          "lifecycle": "shadow",
+          "path": "/etc/shadow",
+          "event": "modified"
+        }
+      ],
+      "recorded_at": "2026-12-22T03:22:13.911Z"
+    }
+  ],
+  "after": {
+    "at": "2026-12-22T03:24:28.392811+00:00",
+    "manager": [
+      "active",
+      "wazuh-manager\t4.14.9-1",
+      "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+      "1"
+    ],
+    "sensor": [
+      "active",
+      "suricata\t1:7.0.17-0ubuntu2",
+      "wazuh-agent\t4.14.9-1",
+      "status='connected'",
+      "clean"
+    ],
+    "published": "216658ded3f46af96879150521430ec78b18f26c"
+  },
+  "benign_trigger": {
+    "100100": {
+      "count": 3,
+      "trials": 3,
+      "rate": 1.0
+    },
+    "100102": {
+      "count": 3,
+      "trials": 3,
+      "rate": 1.0
+    }
+  },
+  "stopped_at": "2026-12-22T03:25:29.957096+00:00"
+}

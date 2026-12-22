@@ -1,0 +1,22 @@
+{
+  "scope": "benign_service_account_only",
+  "scenario": "host-benign-service-account",
+  "scenario_sha256": "898db0a4659a7a555daa9aac8e37c60a57b2f946c6990e86d4484b9adbdf78ea",
+  "repetitions": 3,
+  "settle_seconds": 120,
+  "gap_between_starts_min_seconds": 120,
+  "revision": "216658ded3f46af96879150521430ec78b18f26c",
+  "manager_xml_sha256": "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+  "expected_shadow_exception": "100112",
+  "unexpected_benign_triggers": [
+    "100100",
+    "100102"
+  ],
+  "unexpected_active": "100110",
+  "expected_cases": 0,
+  "criteria": [
+    "Check manager XML, agent connection and package versions before and after. Require complete matching Wazuh alert tags for release attribution.",
+    "Count each rule at most once per validated observation window. Include failures. Stop on active signal, case, failed cleanup or revision drift.",
+    "No inference about attack detection, general error rates or intent."
+  ]
+}
