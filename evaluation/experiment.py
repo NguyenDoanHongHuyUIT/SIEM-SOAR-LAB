@@ -9,6 +9,7 @@ from pathlib import Path
 from siemsoar.decision.playbooks import revision
 
 from evaluation.evidence.provenance import live_history
+from evaluation.metrics.controlled import controlled_detection, validate_endpoint
 from evaluation.metrics.trials import canary_ids
 from evaluation.validation import validate
 from simulation.catalog import load_scenarios
@@ -119,6 +120,7 @@ def main(argv=None):
     pin = actions.add_parser("freeze")
     pin.add_argument("--scenario", action="append", required=True)
     pin.add_argument("--hypothesis", required=True)
+    pin.add_argument("--wazuh-rule", help="require this rule on positives and silence on all benign controls")
     pin.add_argument("--repetitions", type=int, required=True)
     pin.add_argument("--gap-seconds", type=int, required=True)
     pin.add_argument("--rationale", required=True)
@@ -132,6 +134,9 @@ def main(argv=None):
         result = options
     elif args.command == "freeze":
         result = freeze(options, args.scenario, args.hypothesis, args.repetitions, args.gap_seconds, args.rationale)
+        if args.wazuh_rule:
+            validate_endpoint(result["scenarios"], args.wazuh_rule, rulesctl.load_metadata())
+            result["wazuh_rule"] = args.wazuh_rule
     else:
         content = args.plan.read_bytes()
         if hashlib.sha256(content).hexdigest() != args.sha256.lower():
@@ -143,9 +148,19 @@ def main(argv=None):
 
         from evaluation.evidence.correlation import evidence_reader
         cases, runs = live_history()
-        canaries = canary_ids(rulesctl.load_metadata())
+        meta = rulesctl.load_metadata()
+        canaries = canary_ids(meta)
         verify = evidence_reader(aws.client("s3"), args.bucket) if args.bucket else None
         result = assess(plan, cases, runs, canaries, verify)
+        result["controlled_detection"] = controlled_detection(plan, result, runs, meta)
+        if args.bucket:
+            from evaluation.metrics.pipeline import source_overlap
+            from evaluation.readiness import integrity
+
+            ids = {cid for trial in result["trials"] for row in trial["rows"] for cid in row["case_ids"]}
+            receipts = integrity(cases, aws.client("s3"), args.bucket) if ids else {"rows": []}
+            openings = {r["case_id"] for r in receipts["rows"] if r["opening"] and r["state"] == "verified"}
+            result["source_overlap"] = source_overlap(result["trials"], openings)
         result["plan_sha256"] = args.sha256.lower()
     content = json.dumps(result, ensure_ascii=False, indent=2).encode()
     with args.out.open("xb") as stream:

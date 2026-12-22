@@ -417,3 +417,56 @@ Mỗi nguồn tính một lần mỗi lượt, dù có nhiều rule cùng khớp
 
 Cả 6 lượt đủ điều kiện đánh giá ban đầu chỉ theo dõi rule shadow, không có nhóm so sánh chung.
 Chưa có cơ sở loại bỏ công cụ. Nhiều nguồn cùng mở hồ sơ vẫn có thể cung cấp bằng chứng khác nhau.
+
+## Đánh giá có đối chứng
+
+### Tín hiệu Wazuh
+
+[Kế hoạch mới](wazuh-endpoint.json) giữ giả thuyết, hai nhóm và số lần lặp của kế hoạch cũ.
+Trường `wazuh_rule` chốt rule 100110 trước khi nhận lượt thử mới. Khi tạo kế hoạch,
+dùng `freeze --wazuh-rule` với mã rule có ánh xạ duy nhất. Rule phải bắt buộc ở mọi
+kịch bản dương tính. Ở nhóm đối chứng, giả thuyết yêu cầu rule này im lặng.
+Không tự lấy mã rule từ câu mô tả hay kết quả đã quan sát.
+
+```powershell
+python -m evaluation.experiment --out reports/controlled.json assess --plan lab/wazuh-endpoint.json --sha256 d796eebf8d419c79afd49ead47a8c43a13fe3d4eb6871a4f0ae69dbea11c87e0 --bucket $env:EVIDENCE_BUCKET
+```
+
+Lệnh chỉ đọc. Lưu kết quả chi tiết nội bộ, chọn đường dẫn mới cho mỗi lần chạy.
+`controlled_detection` đếm mỗi lượt một lần dù rule lặp nhiều dòng. Tỷ lệ phát hiện và bỏ sót
+dùng mẫu số là số lượt dương tính. Tỷ lệ kích hoạt trên hoạt động hợp lệ dùng số lượt đối chứng.
+Khoảng tin cậy Clopper–Pearson 95% dựa trên giả định các lượt độc lập. Lặp lại trên cùng máy
+có thể vi phạm giả định này. Đây là phép đo tín hiệu cụ thể trong lab.
+
+Không tính tỷ lệ nếu thiếu hoặc dư lượt, có lượt bị loại sau khi chốt, workflow cục bộ thay đổi,
+lẫn phiên bản hay thiếu bằng chứng. Danh sách trống không chứng minh bộ thu hoạt động.
+Cần log có thẻ phiên bản đầy đủ khớp bản phát hành và có metadata rule trong lịch sử Git.
+Mã băm kế hoạch giúp kiểm tra nội dung, không tự xác thực đồng hồ hoặc nhãn của người thiết kế.
+
+`source_overlap` dùng hồ sơ có bằng chứng S3 và chỉ so sánh các nguồn cùng được yêu cầu
+trong một lượt dương tính. Không dùng thẻ Wazuh để chứng minh phiên bản Suricata hay GuardDuty.
+Khi kiểm tra ngày 22/12/2026, kế hoạch cũ có 0/3 lượt dương tính và 6/3 lượt đối chứng.
+Không chọn lại ba lượt sau khi xem kết quả. Kế hoạch mới có 0/3 lượt mỗi nhóm khi chốt.
+
+### Ảnh hưởng của dữ liệu điều tra
+
+[Thiết kế](context-pairs-plan.json) được chốt trước khi chạy bốn điều kiện trên từng hồ sơ mô phỏng.
+Dùng cùng bản sao đầu vào trước Enrich. Chỉ tạo lỗi đọc ở nguồn đang kiểm tra, giữ nguyên kiểm tra
+phạm vi tài nguyên và chính sách. Lỗi đọc khác với đọc thành công nhưng không có dòng nào.
+Bộ thử đối chiếu cả tham số mục tiêu với kết quả luồng xử lý thông thường.
+
+```powershell
+$env:CONTEXT_PAIRS_REPORT = "reports/context-pairs.json"
+python -m pytest tests/unit/test_context_workflow.py
+Remove-Item Env:CONTEXT_PAIRS_REPORT
+```
+
+[Kết quả mô phỏng](context-pairs-result.json) gồm 3 hồ sơ, mỗi hồ sơ có 4 điều kiện.
+Mất lịch sử làm cả 3 chuyển sang `verify_sources`. Khi chỉ CloudTrail lỗi, Wazuh và
+GuardDuty vẫn có bằng chứng về IP chung. Mọi điều kiện giữ nguyên hành động và mục tiêu.
+Bộ thử kiểm tra sự phụ thuộc vào dữ liệu. Chưa có đánh giá độc lập của chuyên gia về sự cần thiết
+của từng hành động. Không cộng các hồ sơ mô phỏng vào số đo thực địa.
+
+Để kiểm chứng độc lập việc phát hiện thay đổi tệp, chạy
+`python -m pytest tests/unit/test_fim_behavior.py`. Bộ thử kiểm tra mã băm bằng chứng đã lưu
+và tính lại kết quả từ cảnh báo Wazuh cùng số đo metadata Linux. Phép đo chỉ xét thay đổi tệp.
