@@ -46,11 +46,15 @@ def test_feedback_requires_explicit_human_verdict_and_matching_audit():
     assert [r["reason"] for r in rows] == ["maintenance", None, None, None]
 
 
-def test_coverage_is_exact_not_credit_for_other_techniques():
+def test_coverage_is_exact_not_credit_for_other_techniques(monkeypatch):
+    from evaluation.metrics import releases
+
+    monkeypatch.setattr(releases, "release_metadata", lambda _: {"test.yml"})
     ref = {"attack_version": "test", "techniques": {t: {"name": t} for t in ("T1", "T2", "T3")}}
     meta = {"test": {"engine": "wazuh", "rule_id": "0", "state": "active", "mitre": ["T1", "T2", "T4"]}}
     run = {**trial(), "kind": "atomic", "techniques": ["T1"], "rules_release": "a" * 40}
-    case = {**opening(), "origin": {"rule_revision": "a" * 7}, "dry_run": False}
+    run.update(settle_seconds=60, siem_alerts=[{"timestamp": run["started_at"], "rule_id": "0", "rule_revision": "a" * 40}])
+    case = {**opening(), "origin": {"rule_revision": "a" * 40}, "dry_run": False}
     scenarios = {"s": {"techniques": ["T1"], "expect": run["expect"], "kind": "atomic", "evidence": True}}
     row = {"label": "tp", "siem_rule_seen": True, "source": "wazuh", "rule_id": "0", "case_ids": ["c"]}
     trials = {"trials": [{"run_id": "r", "malicious": True, "rows": [row]}]}
@@ -61,6 +65,13 @@ def test_coverage_is_exact_not_credit_for_other_techniques():
 
     assert check()["counts"] == {"verified": 1, "configured": 1, "unsupported": 1}
     assert check()["unknown_mappings"][0]["technique"] == "T4"
+    assert check()["gaps"] == {"verified": 1, "active_unverified": 1, "no_project_mapping": 1}
+    case["origin"]["rule_revision"] = "a" * 7
+    assert check()["counts"]["verified"] == 0
+    case["origin"]["rule_revision"] = "a" * 40
+    run["siem_alerts"][0]["rule_revision"] = "b" * 40
+    assert check()["excluded_observations"]["unverified_siem_observation"] == 1
+    run["siem_alerts"][0]["rule_revision"] = "a" * 40
     receipts["rows"][0]["state"] = "unconfirmed"
     assert check()["counts"]["verified"] == 0
     row["label"] = "fn"

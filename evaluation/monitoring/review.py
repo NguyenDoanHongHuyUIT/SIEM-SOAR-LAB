@@ -9,8 +9,8 @@ from siemsoar import aws
 from siemsoar.analysis import triage
 from siemsoar.storage.store import CaseStore
 
-from evaluation.analysis import rule_evidence, trial_rates
 from evaluation.evidence.provenance import live_history
+from evaluation.metrics.detection import rule_evidence, trial_rates
 from evaluation.metrics.trials import canary_ids
 from evaluation.monitoring.receipts import receipt
 from evaluation.validation import validate

@@ -1,0 +1,335 @@
+{
+  "sca": {
+    "policy": "cis_ubuntu22-04",
+    "name": "CIS Ubuntu Linux 22.04 LTS Benchmark v2.0.0.",
+    "sha256": "dfe69a9765bc5a5f9a8e50e82736665c93dd82321e26c9392a5004d941f8cfe5",
+    "end_epoch": 1797914916,
+    "passed": 100,
+    "failed": 101,
+    "invalid": 6,
+    "total": 207,
+    "score": 49,
+    "consistent": true,
+    "manager_end": "2026-12-22T04:48:36+00:00",
+    "predates_boot": false,
+    "usable": true
+  },
+  "ssh": {
+    "100120": {
+      "parent": {
+        "id": "5763",
+        "level": "10",
+        "frequency": "8",
+        "timeframe": "120",
+        "ignore": "60"
+      },
+      "if_matched_sid": "5760",
+      "same_source_ip": true,
+      "samples": [
+        {
+          "ids": [
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "100120"
+          ],
+          "revision": [
+            "216658ded3f46af96879150521430ec78b18f26c"
+          ],
+          "shadow": true,
+          "expected": "match",
+          "complete": true,
+          "passed": true
+        },
+        {
+          "ids": [
+            "5760",
+            "5760",
+            "5760"
+          ],
+          "revision": [],
+          "shadow": false,
+          "expected": "no_match",
+          "complete": true,
+          "passed": true
+        },
+        {
+          "ids": [
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760"
+          ],
+          "revision": [],
+          "shadow": false,
+          "expected": "no_match",
+          "complete": true,
+          "passed": true
+        },
+        {
+          "ids": [
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "100121"
+          ],
+          "revision": [
+            "216658ded3f46af96879150521430ec78b18f26c"
+          ],
+          "shadow": true,
+          "expected": "no_match",
+          "complete": true,
+          "passed": true
+        }
+      ],
+      "native": true
+    },
+    "100121": {
+      "parent": {
+        "id": "5712",
+        "level": "10",
+        "frequency": "8",
+        "timeframe": "120",
+        "ignore": "60"
+      },
+      "if_matched_sid": "5710",
+      "same_source_ip": true,
+      "samples": [
+        {
+          "ids": [
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "100121"
+          ],
+          "revision": [
+            "216658ded3f46af96879150521430ec78b18f26c"
+          ],
+          "shadow": true,
+          "expected": "match",
+          "complete": true,
+          "passed": true
+        },
+        {
+          "ids": [
+            "5710",
+            "5710",
+            "5710"
+          ],
+          "revision": [],
+          "shadow": false,
+          "expected": "no_match",
+          "complete": true,
+          "passed": true
+        },
+        {
+          "ids": [
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710",
+            "5710"
+          ],
+          "revision": [],
+          "shadow": false,
+          "expected": "no_match",
+          "complete": true,
+          "passed": true
+        },
+        {
+          "ids": [
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "5760",
+            "100120"
+          ],
+          "revision": [
+            "216658ded3f46af96879150521430ec78b18f26c"
+          ],
+          "shadow": true,
+          "expected": "no_match",
+          "complete": true,
+          "passed": true
+        }
+      ],
+      "native": true
+    }
+  },
+  "xml_sha256": "65a804d8c00076f92e557e5ac86554a5ea3eb4c501328ef52a9ec2b27a9308a7",
+  "manager_version": "v4.14.9",
+  "boot_epoch": 1797914900,
+  "agent_version": "4.14.9-1",
+  "agent_policy_sha256": "dfe69a9765bc5a5f9a8e50e82736665c93dd82321e26c9392a5004d941f8cfe5",
+  "published": "216658ded3f46af96879150521430ec78b18f26c",
+  "collected_at": "2026-12-22T04:52:26.030536+00:00",
+  "coverage": {
+    "scope": "project_rule_metadata",
+    "attack_version": "20.0",
+    "gaps": {
+      "no_project_mapping": 691,
+      "shadow_only": 14,
+      "active_unverified": 1
+    },
+    "excluded_observations": {},
+    "unknown_mappings": [
+      {
+        "rule": "suricata-2034567",
+        "reason": "no_mapping"
+      },
+      {
+        "rule": "wazuh-100112",
+        "reason": "no_mapping"
+      },
+      {
+        "rule": "wazuh-100146",
+        "reason": "no_mapping"
+      },
+      {
+        "rule": "wazuh-100148",
+        "reason": "no_mapping"
+      }
+    ],
+    "reference_sha256": "06981bb269c6f4bd03369f034bfea30246b74c6b8beb45709e87771e8886fd40",
+    "cases": 30,
+    "runs": 149,
+    "eligible": 6,
+    "evaluated_at": "2026-12-22T04:53:59.250865+00:00",
+    "guardduty_catalog": {
+      "unknown": 141,
+      "exact": 70
+    },
+    "mapped": [
+      {
+        "id": "T1003.008",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100145"
+        ]
+      },
+      {
+        "id": "T1046",
+        "gap": "shadow_only",
+        "rules": [
+          "suricata-2009582"
+        ]
+      },
+      {
+        "id": "T1053.003",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100140"
+        ]
+      },
+      {
+        "id": "T1070.003",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100143"
+        ]
+      },
+      {
+        "id": "T1071.001",
+        "gap": "shadow_only",
+        "rules": [
+          "suricata-2009525"
+        ]
+      },
+      {
+        "id": "T1078.003",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100102"
+        ]
+      },
+      {
+        "id": "T1098.004",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100104"
+        ]
+      },
+      {
+        "id": "T1110",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100120",
+          "wazuh-100121"
+        ]
+      },
+      {
+        "id": "T1136.001",
+        "gap": "active_unverified",
+        "rules": [
+          "wazuh-100100",
+          "wazuh-100102",
+          "wazuh-100110"
+        ]
+      },
+      {
+        "id": "T1543.002",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100141"
+        ]
+      },
+      {
+        "id": "T1546.004",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100142"
+        ]
+      },
+      {
+        "id": "T1548.001",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100144"
+        ]
+      },
+      {
+        "id": "T1548.003",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100103"
+        ]
+      },
+      {
+        "id": "T1565.001",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100101"
+        ]
+      },
+      {
+        "id": "T1685.004",
+        "gap": "shadow_only",
+        "rules": [
+          "wazuh-100147"
+        ]
+      }
+    ]
+  }
+}

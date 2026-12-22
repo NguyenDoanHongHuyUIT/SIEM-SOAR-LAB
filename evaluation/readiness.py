@@ -2,7 +2,6 @@
 import argparse
 import hashlib
 import json
-import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,6 +15,7 @@ from evaluation.evidence.case_context import asset, feedback, timeline
 from evaluation.evidence.correlation import evidence_reader
 from evaluation.evidence.provenance import lineage, live_history
 from evaluation.evidence.source_check import reader
+from evaluation.metrics.detection import rule_evidence
 from evaluation.metrics.trials import canary_ids, collector_id
 from evaluation.validation import validate
 from simulation.catalog import EVIDENCE_KINDS, GD_MAPPING, load_scenarios
@@ -98,6 +98,8 @@ def coverage(meta, reference, scenarios, runs, validation, cases, receipts):
     run_index = {r["run_id"]: r for r in runs if r.get("run_id")}
     case_index = {c["case_id"]: c for c in cases}
     hits, misses = defaultdict(list), defaultdict(list)
+    evidence = rule_evidence(runs, validation["trials"], meta)["rules"]
+    excluded = Counter()
     for trial in validation["trials"]:
         run = run_index[trial["run_id"]]
         scenario = scenarios.get(run.get("scenario"), {})
@@ -114,19 +116,24 @@ def coverage(meta, reference, scenarios, runs, validation, cases, receipts):
             specs = [r for r in by_rule.get(key, []) if r["technique"] == t and r["state"] in {"active", "enforce"}]
             if len(specs) != 1:
                 continue
+            release = run.get("rules_release") or ""
+            observations = evidence[specs[0]["rule"]]["releases"].get(release, {})
+            seen = "hit" if row.get("siem_rule_seen") else "miss"
+            if trial["run_id"] not in observations.get(seen, []):
+                excluded["unverified_siem_observation"] += 1
+                continue
             if row["label"] == "fn":
                 misses[t].append(trial["run_id"])
                 continue
-            release = run.get("rules_release") or ""
             for cid in row["case_ids"]:
                 case = case_index[cid]
                 revision = (case.get("origin") or {}).get("rule_revision")
                 if (cid in verified and case.get("dry_run") is False and row.get("siem_rule_seen") is True
-                        and isinstance(revision, str)
-                        and re.fullmatch("[0-9a-f]{7,40}", revision) and re.fullmatch("[0-9a-f]{40}", release)
-                        and release.startswith(revision)):
+                        and revision == release):
                     hits[t].append({"run_id": trial["run_id"], "case_id": cid, "release": release,
                                     "rule": specs[0]["rule"]})
+                else:
+                    excluded["unverified_case_or_version"] += 1
     mapped = defaultdict(list)
     for (source, rid), specs in by_rule.items():
         for spec in specs:
@@ -138,10 +145,15 @@ def coverage(meta, reference, scenarios, runs, validation, cases, receipts):
         active = any(r["state"] in {"active", "enforce"} for r in mapped[t])
         state = ("verified" if hits[t] and not misses[t] else "partial" if misses[t] else
                  "configured" if active else "partial" if mapped[t] else "unsupported")
-        rows.append({"technique": t, "name": ref["name"], "state": state,
+        gap = ("observed_miss" if misses[t] else "verified" if hits[t] else
+               "active_unverified" if active else
+               "shadow_only" if any(r["state"] == "shadow" for r in mapped[t]) else
+               "inactive_only" if mapped[t] else "no_project_mapping")
+        rows.append({"technique": t, "name": ref["name"], "state": state, "gap": gap,
                      "rules": mapped[t], "hits": hits[t], "missed_trials": misses[t]})
     return {"scope": "project_rule_metadata", "attack_version": reference["attack_version"],
-            "counts": Counter(row["state"] for row in rows), "unknown_mappings": unknown, "rows": rows}
+            "counts": Counter(row["state"] for row in rows), "unknown_mappings": unknown, "rows": rows,
+            "gaps": Counter(row["gap"] for row in rows), "excluded_observations": excluded}
 
 
 def native_coverage(reference, runs, trials, cases, receipts):
