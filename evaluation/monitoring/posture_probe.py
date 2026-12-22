@@ -1,0 +1,126 @@
+"""SSM payload for the lab hosts. Project counts only, never raw inventory or index documents."""
+import hashlib
+import http.client
+import json
+import re
+import sqlite3
+import ssl
+import subprocess
+from collections import Counter
+from contextlib import closing
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def index_result(body):
+    shards = body.get("_shards", {})
+    if not (shards.get("failed") == 0 and shards.get("total") == shards.get("successful")
+            and shards.get("total", 0) > 0 and type(body.get("count")) is int and body["count"] >= 0):
+        return {"state": "incomplete", "documents": None}
+    return {"state": "read", "documents": body["count"]}
+
+
+def vulnerability_count(agent):
+    """Fixed local count request, verified TLS. Never retrieve findings or credentials over SSM."""
+    certs = Path("/etc/wazuh-indexer/certs")
+    try:
+        ctx = ssl.create_default_context(cafile=certs / "root-ca.pem")
+        ctx.load_cert_chain(certs / "admin.pem", certs / "admin-key.pem")
+        with closing(http.client.HTTPSConnection("127.0.0.1", 9200, context=ctx, timeout=8)) as conn:
+            conn.request("POST", "/wazuh-states-vulnerabilities-*/_count?allow_no_indices=false",
+                         json.dumps({"query": {"term": {"agent.id": agent}}}), {"Content-Type": "application/json"})
+            response = conn.getresponse()
+            if response.status != 200:
+                return {"state": f"http_{response.status}", "documents": None}
+            return index_result(json.load(response))
+    except (OSError, http.client.HTTPException, ValueError, TypeError, AttributeError) as error:
+        return {"state": type(error).__name__, "documents": None}
+
+
+def inventory(db):
+    output = {}
+    for category, table in (("packages", "sys_programs"), ("services", "sys_services"),
+                            ("processes", "sys_processes"), ("operating_system", "sys_osinfo")):
+        try:
+            count, first, last = db.execute(
+                f"SELECT count(*),min(scan_time),max(scan_time) FROM {table}"  # noqa: S608 - fixed tables above
+            ).fetchone()
+            output[category] = {"rows": count, "oldest_row": first, "newest_row": last}
+        except sqlite3.OperationalError:
+            output[category] = {"rows": None, "state": "unavailable"}
+    return output
+
+
+def boot():
+    return int(next(line.split()[1] for line in Path("/proc/stat").read_text(encoding="ascii").splitlines()
+                    if line.startswith("btime ")))
+
+
+def markers(lines, since):
+    result = {}
+    for line in lines:
+        if line[:19] < since:
+            continue
+        match = re.search(r"wazuh-analysisd: INFO: Total rules enabled: '(\d+)'", line)
+        if match:
+            result["rules_enabled"] = int(match[1])
+            result["rules_at"] = line[:19]
+        if "vulnerability-scanner: INFO: Vulnerability scanner module started." in line:
+            result["scanner_started"] = line[:19]
+        if "vulnerability-scanner: INFO: Stopping vulnerability_scanner module." in line:
+            result.pop("scanner_started", None)
+        if "syscollector: INFO: Evaluation finished." in line:
+            result["syscollector_finished"] = line[:19]
+    return result
+
+
+def recent():
+    if datetime.now().astimezone().utcoffset().total_seconds() != 0:
+        raise ValueError("lab log timestamps must be UTC")
+    start = datetime.fromtimestamp(boot(), timezone.utc).strftime("%Y/%m/%d %H:%M:%S")  # noqa: UP017 - Ubuntu 22.04
+    with Path("/var/ossec/logs/ossec.log").open(encoding="utf8", errors="replace") as stream:
+        return markers(stream, start)
+
+
+def manager(agent, sca_reader, index_count):
+    subprocess.run(["systemctl", "is-active", "--quiet", "wazuh-manager"], check=True)
+    path = Path("/var/ossec/queue/db") / (agent + ".db")
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        sca = sca_reader(db)
+        assets = inventory(db)
+    xml = Path("/var/ossec/etc/rules/siemsoar_rules.xml")
+    return {"sca": sca, "inventory": assets, "manager": recent(), "xml_sha256": hashlib.sha256(xml.read_bytes()).hexdigest(),
+            "vulnerabilities": vulnerability_count(agent) if index_count else {"state": "not_requested", "documents": None}}
+
+
+def file_counts(path):
+    """Disk only. Count action prefixes independently of the runtime engine."""
+    if not path.is_file():
+        return None
+    actions = Counter()
+    with path.open(encoding="utf8", errors="replace") as stream:
+        for line in stream:
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            word = line.split(maxsplit=1)[0]
+            actions[word if word in ("alert", "pass", "drop", "reject", "rejectboth", "rejectsrc", "rejectdst")
+                    else "unclassified"] += 1
+    return dict(actions)
+
+
+def sensor(policy):
+    subprocess.run(["systemctl", "is-active", "--quiet", "wazuh-agent"], check=True)
+    policy_file = Path("/var/ossec/ruleset/sca") / (policy + ".yml")
+    try:
+        raw = json.loads(subprocess.check_output(["suricatasc", "-c", "ruleset-stats"], timeout=10))
+        if raw["return"] != "OK" or not raw["message"]:
+            raise ValueError("no stats")
+        engines = [{key: entry[key] for key in ("id", "rules_loaded", "rules_failed", "rules_skipped")}
+                   for entry in raw["message"]]
+    except (KeyError, OSError, ValueError, TypeError, subprocess.SubprocessError):
+        engines = None
+    rules = Path("/var/lib/suricata/rules/siemsoar.rules")
+    return {"agent_policy_sha256": hashlib.sha256(policy_file.read_bytes()).hexdigest(), "boot_epoch": boot(),
+            "sensor": recent(), "suricata_engines": engines,
+            "suricata_files": {name: file_counts(rules.with_name(name)) for name in ("siemsoar.rules", "suricata.rules")},
+            "managed_sha256": hashlib.sha256(rules.read_bytes()).hexdigest() if rules.is_file() else None}

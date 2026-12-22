@@ -26,10 +26,14 @@ def groups(xml):
     return ET.fromstring("<root>" + xml + "</root>").findall(".//rule")  # noqa: S314
 
 
-def probe(sensor, tests):
+def agent_id(sensor):
     agents = subprocess.check_output([ROOT / "bin/agent_control", "-lc"], text=True)
     agent, = re.findall(r"ID: (\d+), Name: " + re.escape(sensor) + r",.*?, Active\s*$", agents, re.M)
-    path = ROOT / "queue/db" / (agent + ".db")
+    return agent
+
+
+def probe(sensor, tests):
+    path = ROOT / "queue/db" / (agent_id(sensor) + ".db")
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
         posture = sca(db)
     xml = (ROOT / "etc/rules/siemsoar_rules.xml").read_bytes()

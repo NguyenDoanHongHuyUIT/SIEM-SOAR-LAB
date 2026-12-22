@@ -274,3 +274,34 @@ python -m evaluation.readiness --live --verify-bucket $env:EVIDENCE_BUCKET --out
 ```
 
 Mỗi dòng trong sca.checks gồm ID kiểm tra Wazuh, trạng thái gốc và mã mục CIS. Dùng tùy chọn `--summary` để bỏ các dòng này khi chia sẻ. Báo cáo readiness đầy đủ có định danh nội bộ, chỉ chia sẻ số liệu tổng hợp.
+
+## Tài sản và trạng thái bảo mật của máy cảm biến ngày 22/12/2026
+
+[Bản tổng hợp](posture.json) ghi trạng thái quan sát ở us-east-1 lúc 05:22 UTC. Đây là báo cáo đọc theo yêu cầu, không chạy trong Lambda, không thay đổi mức nghiêm trọng, quyền phản ứng hoặc cấu hình máy.
+
+| Nguồn | Kết quả | Giới hạn |
+|---|---|---|
+| Wazuh Syscollector | 747 dòng gói phần mềm, 143 dịch vụ, 128 tiến trình, 1 bản ghi hệ điều hành | Dữ liệu từ các bảng trên Manager. Thời gian từng dòng có thể cũ hơn lần chạy Syscollector gần nhất. Số dịch vụ trong kho không phải số dịch vụ đang chạy. |
+| [Vulnerability Detection](https://documentation.wazuh.com/current/user-manual/capabilities/vulnerability-detection/how-it-works.html) | 3.934 tài liệu trong chỉ mục trạng thái theo ID Agent | Chỉ đếm bản ghi có sẵn, không đếm CVE duy nhất, không kiểm chứng từng phát hiện hoặc độ mới của nguồn CTI. |
+| Wazuh SCA | 100 đạt, 101 không đạt, 6 không áp dụng | Dùng cùng phép kiểm tra mã băm chính sách, số dòng và mốc khởi động với báo cáo SCA. |
+| Wazuh analysisd | 8.500 rule đang bật theo log khởi động | Số rule toàn Manager. Mốc log nằm trong lần khởi động hiện tại. |
+| Suricata | 53.199 rule đã nạp, 0 lỗi và 0 bỏ qua theo ruleset-stats | Trên đĩa có 3 dòng alert trong siemsoar.rules, 53.195 alert và 1 drop trong suricata.rules. Đối chiếu số lượng không chứng minh từng SID đã được nạp hay có gói tin bị chặn. |
+
+SHA-256 XML Wazuh và siemsoar.rules của dự án trùng bản công bố trên S3. Không cộng các tổng số rule thành số kỹ thuật ATT&CK. Dữ liệu thống kê không tương đương với danh sách định danh rule trong bộ nhớ.
+
+Trong 30 hồ sơ, 24 thiếu định danh và 5 là mẫu. Một hồ sơ Wazuh có cùng tài sản được xác minh qua tài khoản, vùng, ID EC2 và bằng chứng mở hồ sơ trên S3. Đối chiếu này cung cấp trạng thái hiện tại khi điều tra lại. Không suy ngược trạng thái lịch sử hay coi cảnh báo có liên quan nhân quả đến một lỗ hổng.
+
+### Đọc lại trong phiên lab
+
+Dùng môi trường đã cài requirements-dev.txt. Manager và Agent cần hoạt động, kết nối và đã đồng bộ. Lệnh không tự bật EC2. Dùng đường dẫn đầu ra mới.
+
+```powershell
+$env:AWS_DEFAULT_REGION = "us-east-1"
+$env:PYTHONPATH = "src/lambdas;."
+python -m evaluation.monitoring.posture --out reports/posture-summary.json
+```
+
+- Mặc định bỏ qua chỉ mục lỗ hổng và loại định danh hồ sơ. Thêm `--index-count` để gửi một yêu cầu đếm cố định trên Manager bằng chứng thư quản trị cục bộ của Wazuh Indexer. Xác minh TLS với CA tại máy. Không xuất khóa, chứng thư hoặc nội dung từng phát hiện qua SSM. Quyền chứng thư rộng hơn nhu cầu đếm. Khi triển khai lâu dài cần cấp quyền đọc giới hạn cho chỉ mục này.
+- Thêm `--include-cases` để lưu tham chiếu hồ sơ nội bộ. Giữ tệp trong reports, không đưa vào Git. Các phép đọc qua SSM đòi hỏi quyền chạy lệnh trên đúng hai máy lab.
+- Nếu không đọc được chỉ mục, dữ liệu thiếu hoặc truy vấn lỗi, số tài liệu là null. Trạng thái scanner_started chỉ cho biết log ghi nhận khởi động. Nếu bộ đếm Suricata không có hoặc có nhiều bộ máy, báo cáo không tự cộng gộp.
+- Các phép đọc diễn ra lần lượt. Báo cáo không phải ảnh chụp đồng thời của mọi nguồn. Bộ đọc phụ thuộc cấu trúc cơ sở dữ liệu Wazuh 4.14.9, đường dẫn chứng thư và múi giờ UTC của lab.
