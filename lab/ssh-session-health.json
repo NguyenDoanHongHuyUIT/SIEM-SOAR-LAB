@@ -1,0 +1,122 @@
+{
+  "start": "2026-12-22T10:14:53+00:00",
+  "end_exclusive": "2026-12-22T10:17:38.963184+00:00",
+  "partial": true,
+  "sensor": {
+    "clock": {
+      "ntp": "yes",
+      "offset_bounds_seconds": [
+        -2.708,
+        1.728
+      ]
+    },
+    "files": {
+      "/var/log/audit/audit.log": "current_file",
+      "/var/log/auth.log": "current_file",
+      "journald": "current_boot"
+    },
+    "collector": {
+      "/var/log/auth.log": {
+        "entries": 0,
+        "events": null,
+        "drops": null
+      },
+      "/var/log/audit/audit.log": {
+        "entries": 1,
+        "events": 1291,
+        "drops": 0
+      },
+      "journald": {
+        "entries": 1,
+        "events": 4518,
+        "drops": 0
+      }
+    },
+    "kernel": {
+      "enabled": 1,
+      "lost": 0,
+      "backlog": 7
+    },
+    "session_counts": {
+      "SYSCALL": 3,
+      "missing_login_uid_or_session": 1,
+      "USER_START": 1,
+      "USER_CMD": 1,
+      "USER_END": 1,
+      "sshd_pam_open_with_session": 1,
+      "sudo_with_session": 2,
+      "sudo_after_one_matching_login": 0,
+      "sudo_after_one_sshd_pam_open": 2,
+      "sudo_user_cmd_with_session": 1,
+      "sudo_user_cmd_after_one_matching_login": 0,
+      "sudo_user_cmd_after_one_sshd_pam_open": 1
+    },
+    "journal_issues": {
+      "missing_login_uid_or_session": 34
+    },
+    "observed": {
+      "journal_sshd": 38,
+      "journal_sudo": 8,
+      "audit": 6,
+      "sshd": 9,
+      "sudo": 5
+    },
+    "truncated": false
+  },
+  "manager": {
+    "clock": {
+      "ntp": "yes",
+      "offset_bounds_seconds": [
+        -2.341,
+        0.912
+      ]
+    },
+    "files": {
+      "/var/ossec/logs/alerts/alerts.json": "tail_only"
+    },
+    "counts": {
+      "auid_field": 3,
+      "session_field": 3,
+      "session_decode_matches_raw": 2,
+      "auid_usable": 2,
+      "session_usable": 2
+    },
+    "observed": 8,
+    "truncated": false
+  },
+  "links": {
+    "sensor_to_manager": {
+      "journal_sshd": {
+        "no_matching_alert": 37,
+        "matched": 1
+      },
+      "journal_sudo": {
+        "no_matching_alert": 4,
+        "matched": 4
+      },
+      "audit": {
+        "matched": 3,
+        "no_matching_alert": 3
+      },
+      "sshd": {
+        "no_matching_alert": 9
+      },
+      "sudo": {
+        "no_matching_alert": 5
+      }
+    },
+    "manager_to_case": {
+      "outside_forwarding_groups": 8
+    },
+    "nonnegative_timestamp_delta_seconds": {
+      "n": 8,
+      "mean": 3.7,
+      "p50": 2.3,
+      "p95": 10.62,
+      "max": 15.09
+    }
+  },
+  "loss_attribution": "unassessed",
+  "authorization": "unknown",
+  "test_scope": "controlled_loopback_sshd_private_network_namespace_pam_sudo_id_as_nobody"
+}

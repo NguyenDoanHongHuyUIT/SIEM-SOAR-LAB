@@ -430,6 +430,10 @@ def test_wazuh_fim_alert_end_to_end(store, sfn):
     outcome, _, _ = asl_runner.run(cid, CFG, gates("acknowledge"))
     case = store.get_case(cid)
     assert case["decision_trace"]["reason"] == "rule_review_unavailable"
+    review = case["decision_trace"]["rule_review"]
+    assert review["state"] == "blocked" and not all(review["checks"].values())
+    enriched = [e["detail"]["trace"] for e in store.list_audit(cid) if e["action"] == "enriched"]
+    assert enriched == [case["decision_trace"]]
     assert outcome == "Succeed" and case["source"] == "wazuh" and case["run_id"] == "run-20261006-01"
     assert lab.sgs() == [lab.sg]
 

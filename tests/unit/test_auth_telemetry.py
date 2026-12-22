@@ -99,3 +99,33 @@ def test_enriched_login_uses_raw_fields():
     lines = [audit("USER_LOGIN", 1) + "\x1dAUID=fixture", audit("SYSCALL", 2)]
     _, counts = probe.audit_rows(lines, START, START + 3, SALT)
     assert counts["sudo_after_one_matching_login"] == 1
+
+
+def test_pam_open_is_distinct_from_login_and_never_links_closed_or_ambiguous_sessions():
+    opened = audit("USER_LOGIN", 1).replace("USER_LOGIN", "USER_START").replace("op=login", "op=PAM:session_open")
+    closed = opened.replace("USER_START", "USER_END").replace("session_open", "session_close")
+    command = audit("USER_LOGIN", 2).replace("USER_LOGIN", "USER_CMD").replace("/usr/sbin/sshd", "/usr/bin/sudo")
+
+    def counts(*events):
+        return probe.audit_rows(events, START, START + 5, SALT)[1]
+
+    linked = counts(command, opened, audit("SYSCALL", 3))
+    assert linked["sudo_user_cmd_after_one_sshd_pam_open"] == 1
+    assert linked["sudo_after_one_sshd_pam_open"] == 1
+    assert linked["sudo_user_cmd_after_one_matching_login"] == 0
+    for events in ((opened, closed), (opened, opened), (opened.replace("success", "failed"),),
+                   (opened.replace("ses=7", "ses=8"),), (opened.replace("sshd", "other"),),
+                   (opened.replace(str(int(START+1)), str(int(START+2))),)):
+        assert counts(command, *events)["sudo_user_cmd_after_one_sshd_pam_open"] == 0
+
+
+def test_decoded_values_must_agree_with_audit_header(monkeypatch):
+    def alert(session):
+        return {"agent": {"name": "sensor"}, "location": probe.AUDIT, "timestamp": "2026-12-22T00:00:02+0000",
+                "rule": {"groups": ["audit"]}, "id": "1", "full_log": audit("SYSCALL", 1),
+                "data": {"audit": {"auid": 1002, "session": session}}}
+
+    monkeypatch.setattr(probe, "_tail", lambda *_: map(json.dumps, [alert(7), alert(8), alert(None)]))
+    monkeypatch.setattr(probe, "_clock", lambda: {})
+    counts = probe.manager("sensor", START, START + 5, SALT)["counts"]
+    assert counts["session_decode_matches_raw"] == counts["session_decode_mismatch"] == counts["session_decode_unavailable"] == 1

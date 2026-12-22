@@ -163,3 +163,18 @@ def test_reviewed_decision(store, sfn, tmp_path, monkeypatch, concurrent_alert):
     audit = [r for r in store.list_audit(cid) if r["action"] == "decision:approval:dismiss"]
     assert audit[0]["detail"]["investigation"] == ref
     assert ref["sha256"] not in json.dumps(sfn.success)
+
+
+def test_rule_review_needs_explicit_evidence_and_conflict_flags():
+    from siemsoar.decision import review
+
+    evidence = {"version_id": "v1", "sha256": "a" * 64, "truncated": False}
+    origin = {"source": "wazuh", "rule_id": "100110", "rule_revision": "b" * 40, "run_id_conflict": False,
+              "evidence": evidence, "selection": {"lifecycle": ["siemsoar_active"], "response_groups": ["resp_ec2_isolate"]}}
+    case = {"origin": origin, "source": "wazuh", "rule_id": "100110", "response_plan": {"type": "ec2_isolate"}}
+    assert review.eligible(case)
+    del evidence["truncated"]
+    del origin["run_id_conflict"]
+    assert not review.eligible(case)
+    failures = {k for k, v in review.eligibility_checks(case).items() if not v}
+    assert failures == {"evidence.not_truncated", "no_run_id_conflict"}

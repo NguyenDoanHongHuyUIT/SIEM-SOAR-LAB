@@ -127,6 +127,10 @@ def decision_context(case: dict, gate: str = "approval") -> str:
         for item in trace["checks"]:
             obs = item.get("observation") or {}
             lines.append(f"{item['field']} = {item['state']} | {obs.get('source', 'unknown')} {obs.get('path', '')}")
+    if review := trace.get("rule_review"):
+        failed = sorted(field for field, passed in review.get("checks", {}).items() if passed is False)
+        detail = ", ".join(failed) or review.get("reason")
+        lines.append("Rule review eligibility | " + review["state"] + (f" | {detail}" if detail else ""))
     if trace.get("playbook"):
         book = trace["playbook"]
         lines.append(f"Playbook {book['action']} | Workflow SHA-256 prefix: {book['workflow_sha256'][:12]}")
