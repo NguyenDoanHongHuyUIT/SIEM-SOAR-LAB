@@ -9,8 +9,9 @@ from siemsoar.analysis import scope
 from siemsoar.decision import playbooks
 from siemsoar.decision.policy import policy_digest
 
-from evaluation.evidence.correlation import correlate, evidence_reader
+from evaluation.evidence.correlation import correlate
 from evaluation.evidence.provenance import live_history
+from evaluation.intel.identity import IdentityReplay, coverage
 from evaluation.metrics.detection import rule_evidence
 from evaluation.metrics.pipeline import pipeline_times, source_overlap
 from evaluation.metrics.trials import canary_ids
@@ -110,13 +111,15 @@ def main(argv=None):
     receipts = integrity(cases, s3, args.verify_bucket)
     verified = {r["delivery_hash"] for r in receipts["rows"] if r["state"] == "verified"}
     openings = {r["case_id"] for r in receipts["rows"] if r["opening"] and r["state"] == "verified"}
-    replay = correlate(cases, verify=evidence_reader(s3, args.verify_bucket), include_singletons=True)
+    reader = IdentityReplay(s3, args.verify_bucket)
+    replay = correlate(cases, verify=reader, include_singletons=True)
     meta = rulesctl.load_metadata()
     canaries = canary_ids(meta)
     validation = validate(cases, runs, canaries)
     report = {"created_at": now.isoformat(), "minutes": args.minutes, "gap_seconds": args.gap_seconds,
               "deliveries": deliveries(cases, now, args.minutes), "integrity": receipts,
               "eligible_trials": len(validation["trials"]), "excluded": validation["exclusion_counts"],
+              "identity_coverage": coverage(cases, replay, verified, reader),
               "pipeline_times": pipeline_times(cases, runs, receipts, canaries, now),
               "source_overlap": source_overlap(validation["trials"], openings),
               "detection": rule_evidence(runs, validation["trials"], meta),

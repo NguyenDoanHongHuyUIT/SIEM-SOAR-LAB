@@ -1,0 +1,22 @@
+{
+  "at": "2026-12-22T09:15:36.100070+00:00",
+  "scope": "retained_deliveries",
+  "identity_coverage": {
+    "examined": 39,
+    "excluded": {
+      "missing_or_unsupported_identity": 16,
+      "sample": 5,
+      "conflict": 8,
+      "invalid_event_time": 5
+    },
+    "by_source": {
+      "wazuh": {
+        "deliveries": 5,
+        "unavailable": 5,
+        "destination_user": 5,
+        "audit_session": 0,
+        "authentication_group": 0
+      }
+    }
+  }
+}
