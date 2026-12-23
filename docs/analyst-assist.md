@@ -1,5 +1,7 @@
 # Điều tra có dẫn nguồn
 
+[Field observations and citation comparison](field-brief.md)
+
 Lab triển khai `RESPONSE_MODE=assist_only`. Thiếu cấu hình hoặc giá trị lạ cũng dẫn tới chế độ hỗ trợ.
 Đây là cấu hình xử lý cảnh báo thật, riêng biệt với `DRY_RUN`. Phần phát hiện vẫn giữ yêu cầu gốc
 trong `origin.requested_plan` và `analysis_candidate` để kiểm toán. Kế hoạch thực tế là `none`

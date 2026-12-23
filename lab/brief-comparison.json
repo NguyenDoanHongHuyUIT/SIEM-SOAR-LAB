@@ -1,0 +1,102 @@
+{
+  "scope": "synthetic_order_test",
+  "protocol_sha256": "a5c2956be7c33afe7f3b395c197c18169b9a3ec18d4d99f857a80952cf636bff",
+  "totals": {
+    "expected": 12,
+    "chronological": 6,
+    "additional_evidence": 12,
+    "model": 12
+  },
+  "trials": [
+    {
+      "layout": "APPrrr",
+      "expected": 3,
+      "chronological": 3,
+      "additional_evidence": 3,
+      "response": {
+        "model": "amazon.nova-micro-v1:0",
+        "input_sha256": "86ecb52838a3a4d0c39bfa93dff4c44f730a3e02b406843ed3c9f8397f00c139",
+        "citations": [
+          "/analyst/links/0",
+          "/analyst/links/1",
+          "/analyst/links/2"
+        ],
+        "usage": {
+          "inputTokens": 203,
+          "outputTokens": 12,
+          "totalTokens": 215
+        },
+        "state": "selected"
+      },
+      "model": 3
+    },
+    {
+      "layout": "rrrAPP",
+      "expected": 3,
+      "chronological": 0,
+      "additional_evidence": 3,
+      "response": {
+        "model": "amazon.nova-micro-v1:0",
+        "input_sha256": "ea41d3579c70a6049b9cf4a5f136951cbfccce3ed9ee02384b65b8f2e517f883",
+        "citations": [
+          "/analyst/links/4",
+          "/analyst/links/5",
+          "/analyst/links/3"
+        ],
+        "usage": {
+          "inputTokens": 203,
+          "outputTokens": 12,
+          "totalTokens": 215
+        },
+        "state": "selected"
+      },
+      "model": 3
+    },
+    {
+      "layout": "rPrArP",
+      "expected": 3,
+      "chronological": 1,
+      "additional_evidence": 3,
+      "response": {
+        "model": "amazon.nova-micro-v1:0",
+        "input_sha256": "2ee014ce970d09390b8dbb6447bf034fbba7cbe75196428ccae2c109e797b566",
+        "citations": [
+          "/analyst/links/1",
+          "/analyst/links/3",
+          "/analyst/links/5"
+        ],
+        "usage": {
+          "inputTokens": 203,
+          "outputTokens": 12,
+          "totalTokens": 215
+        },
+        "state": "selected"
+      },
+      "model": 3
+    },
+    {
+      "layout": "PrPrAr",
+      "expected": 3,
+      "chronological": 2,
+      "additional_evidence": 3,
+      "response": {
+        "model": "amazon.nova-micro-v1:0",
+        "input_sha256": "0b3b6823b148591127c8241c9c39f7b8e321b6abf48bce8d94035a01eda767a7",
+        "citations": [
+          "/analyst/links/0",
+          "/analyst/links/2",
+          "/analyst/links/4"
+        ],
+        "usage": {
+          "inputTokens": 203,
+          "outputTokens": 12,
+          "totalTokens": 215
+        },
+        "state": "selected"
+      },
+      "model": 3
+    }
+  ],
+  "investigation_time_saved": null,
+  "field_accuracy": null
+}

@@ -73,8 +73,10 @@ def build(dossier, cases, bucket, gap):
     base = anchors[0]
     result.update(state="verified", anchor=base)
     for i, item in enumerate(entries):
-        result["timeline"].append({k: item[k] for k in ("event_time", "source", "rule_id", "delivery_hash", "evidence_sha256")}
-                                  | {"citation": f"/group/timeline/{i}", "identity": f"/identity_context/observations/{i}"})
+        fields = ("event_time", "source", "rule_id", "delivery_hash", "evidence_sha256",
+                  "resource", "verified", "peer_hash", "session_hash")
+        result["timeline"].append({k: item.get(k) for k in fields} | {
+            "citation": f"/group/timeline/{i}", "identity": f"/identity_context/observations/{i}"})
         basis = compare(entries[base], item, gap)
         if basis:
             result["links"].append({"from": base, "to": i, "basis": basis})

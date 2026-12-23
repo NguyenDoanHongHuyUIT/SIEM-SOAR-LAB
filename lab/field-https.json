@@ -1,0 +1,32 @@
+{
+  "start": "2026-12-23T02:52:28.693887+00:00",
+  "http_status": 200,
+  "local_port": 49387,
+  "ssl_verify_result": 0,
+  "end_exclusive": "2026-12-23T02:52:45.748750+00:00",
+  "suricata": {
+    "coverage": "tail_only",
+    "counts": {
+      "tls": 1,
+      "matching_tls": 0,
+      "control_tls": 0
+    }
+  },
+  "wazuh": {
+    "coverage": "current_file",
+    "counts": {
+      "sensor_alerts": 111,
+      "matching_sudo": 1,
+      "in_forwarding_group": 0
+    }
+  },
+  "new_cases_in_window_by_source": {},
+  "scope": "controlled_https_head_only",
+  "protocol": "09f2600",
+  "attribution": "unassessed",
+  "guardduty": {
+    "detectors": 1,
+    "status": "ENABLED",
+    "sensor_findings_updated_in_window": 0
+  }
+}
