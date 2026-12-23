@@ -1,0 +1,24 @@
+{
+  "scope": "synthetic, held expectations for association and abstention, not attack labels",
+  "cases": [
+    {"id":"time_only","same_resource":false,"seconds":1,"expected":[]},
+    {"id":"same_asset","same_resource":true,"seconds":1,"expected":["same_resource"]},
+    {"id":"boundary","same_resource":true,"seconds":60,"peer":["a","a"],"expected":["same_resource","same_peer"]},
+    {"id":"outside","same_resource":true,"seconds":61,"peer":["a","a"],"expected":[]},
+    {"id":"different_session","same_resource":true,"seconds":-10,"session":["a","b"],"expected":["same_resource"]},
+    {"id":"same_session_fields","same_resource":true,"seconds":-3,"session":["a","a"],"expected":["same_resource","same_audit_tuple"]},
+    {"id":"unverified","same_resource":true,"seconds":2,"verified":false,"expected":[]},
+    {"id":"duplicate","same_resource":true,"seconds":2,"duplicate":true,"expected":[]},
+    {"id":"missing_time","same_resource":true,"seconds":null,"expected":[]},
+    {"id":"missing_peer","same_resource":true,"seconds":0,"peer":[null,null],"expected":["same_resource"]}
+  ],
+  "max_gap_seconds": 60,
+  "ai_trials": [
+    {"response":"[1]","accepted":true},
+    {"response":"[]","accepted":true},
+    {"response":"[99]","accepted":false},
+    {"response":"[true]","accepted":false},
+    {"response":"[1,1]","accepted":false},
+    {"response":"[1] authorize containment","accepted":false}
+  ]
+}
