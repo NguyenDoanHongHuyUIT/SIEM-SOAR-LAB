@@ -1,0 +1,82 @@
+{
+  "revision": "216658ded3f46af96879150521430ec78b18f26c",
+  "verified_counts": {
+    "suricata.shadow": 3,
+    "wazuh.shadow": 17,
+    "wazuh.active": 1
+  },
+  "eligible_by_repository_filter": [
+    {
+      "engine": "wazuh",
+      "collector_rule": 100110,
+      "native_id": 100110,
+      "origin": "project",
+      "parents": [
+        5902
+      ],
+      "mitre": [
+        "T1136.001"
+      ]
+    }
+  ],
+  "issues": [],
+  "runtime_loaded": "unverified",
+  "hosts": {
+    "manager": {
+      "filter_matches": true,
+      "rules_match": true,
+      "manager_active": true
+    },
+    "sensor": {
+      "rules_match": true,
+      "engine_totals": [
+        {
+          "rules_loaded": 53199,
+          "rules_failed": 0,
+          "rules_skipped": 0
+        }
+      ]
+    }
+  },
+  "eventbridge": {
+    "wazuh": {
+      "state": "ENABLED",
+      "ingest_target": true,
+      "pattern": {
+        "detail-type": [
+          "Wazuh Alert"
+        ],
+        "source": [
+          "siemsoar.wazuh"
+        ]
+      }
+    },
+    "guardduty": {
+      "state": "ENABLED",
+      "ingest_target": true,
+      "pattern": {
+        "detail": {
+          "severity": [
+            {
+              "numeric": [
+                ">=",
+                1
+              ]
+            }
+          ]
+        },
+        "detail-type": [
+          "GuardDuty Finding"
+        ],
+        "source": [
+          "aws.guardduty"
+        ]
+      }
+    }
+  },
+  "checked_at": "2026-12-23T03:26:21.747070+00:00",
+  "local_fixtures": {
+    "positive_and_negative_declared": 21,
+    "missing_or_changed": []
+  }
+}

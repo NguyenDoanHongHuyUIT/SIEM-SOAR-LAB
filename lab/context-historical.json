@@ -1,0 +1,48 @@
+{
+  "scope": "historical_case_only",
+  "checked_at": "2026-12-23T03:28:17.048942+00:00",
+  "source": "wazuh",
+  "rule_id": "100110",
+  "observed_release": "919e22ee1a16975f4b67b591da5bc56a09ca4155",
+  "detector": {
+    "kind": "unknown",
+    "basis": "no_unique_mapping"
+  },
+  "receipt": {
+    "created_at": "2026-12-18T10:03:15.454Z",
+    "status": "EXPIRED",
+    "active_group": true,
+    "rule_revision": "919e22ee1a16975f4b67b591da5bc56a09ca4155",
+    "alerts": 5,
+    "alert_digest_checks": {
+      "match": 5
+    },
+    "selection_replay": "match",
+    "evidence_verified": true,
+    "workflow": "entered",
+    "channel_accepted": {
+      "slack": true,
+      "sns": true
+    },
+    "linked_to_notification": true
+  },
+  "context_search": {
+    "window_seconds": 3600,
+    "max_rows": 20,
+    "triage_policy_sha256": "86e20cf8b76d7d5fb20b84255e1512423ecd9a6f84c63bd028440e265850f6d2",
+    "state": "read",
+    "excluded": {},
+    "included": 0,
+    "focus": "verified",
+    "start": "2026-12-18T09:03:12.210000+00:00",
+    "end": "2026-12-18T10:03:12.210000+00:00",
+    "created_through": "2026-12-18T10:03:15.454Z"
+  },
+  "opening_and_merged": 5,
+  "prior_or_simultaneous_links": 0,
+  "later_links": 4,
+  "brief_state": "verified",
+  "summary_state": "no_direct_links",
+  "authorization": "unknown",
+  "necessity": "unassessed"
+}
