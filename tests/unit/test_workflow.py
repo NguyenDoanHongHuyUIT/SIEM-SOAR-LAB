@@ -434,6 +434,10 @@ def test_wazuh_fim_alert_end_to_end(store, sfn):
     assert review["state"] == "blocked" and not all(review["checks"].values())
     enriched = [e["detail"]["trace"] for e in store.list_audit(cid) if e["action"] == "enriched"]
     assert enriched == [case["decision_trace"]]
+    from siemsoar.analysis.explanation import decision_record
+
+    from tools.review_replay import replay
+    assert replay(decision_record(case, store.list_audit(cid))) == "match"
     assert outcome == "Succeed" and case["source"] == "wazuh" and case["run_id"] == "run-20261006-01"
     assert lab.sgs() == [lab.sg]
 

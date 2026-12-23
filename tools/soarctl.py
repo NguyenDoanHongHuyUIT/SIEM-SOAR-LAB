@@ -178,6 +178,7 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("case_id")
     explain = sub.add_parser("explain", help="recorded rationale, evidence references and decision history")
     explain.add_argument("case_id")
+    explain.add_argument("--opa", type=Path, help="cross-check the review allowlist using a trusted local OPA executable")
     explain.add_argument("--evidence-file", type=Path, help="recheck the independent file against the assessment audit")
     explain.add_argument("--verify-bucket", help="verify digests and replay the opening selection with the matching policy")
     related = sub.add_parser("related", help="review shared resource timelines without changing any case")
@@ -313,8 +314,14 @@ def main(argv: list[str] | None = None) -> int:
         audit = store.list_audit(args.case_id)
         if args.cmd == "explain":
             from siemsoar.analysis.explanation import decision_record, verify_evidence
+
+            from tools.review_replay import opa_binding, replay
             result = decision_record(case, audit)
-            failed = False
+            result["rule_review_replay"] = replay(result)
+            failed = result["rule_review_replay"] not in {"match", "unavailable", "not_evaluated"}
+            if args.opa:
+                result["opa_binding"] = opa_binding(result, args.opa)
+                failed |= result["opa_binding"] != "match"
             if args.evidence_file:
                 try:
                     digest = _evidence_digest(args.evidence_file)
@@ -323,7 +330,7 @@ def main(argv: list[str] | None = None) -> int:
                     result["external_file"] = "digest_match" if matched else "unverified"
                 except (OSError, ValueError):
                     result["external_file"] = "unavailable"
-                failed = result["external_file"] != "digest_match"
+                failed |= result["external_file"] != "digest_match"
             if (args.verify_bucket and not verify_evidence(result, args.verify_bucket)) or failed:
                 print(json.dumps(result, indent=2, default=str))
                 return 2

@@ -1,0 +1,5 @@
+[
+  ["Bằng chứng có phiên bản S3 không?", "evidence.version_id"],
+  ["Quy tắc này được phép xét duyệt không?", "wazuh.response.reviewable"],
+  ["Dữ liệu bị cắt chưa?", "evidence.not_truncated"]
+]

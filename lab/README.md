@@ -23,6 +23,8 @@ bản triển khai trên máy chủ. Khi thiếu phiên bản quy tắc, phiên 
 SOAR hạ đề xuất xuống chỉ xem xét. Việc tạo tài khoản có thể hợp lệ. Không đủ chứng cứ thì chọn
 Acknowledge without containment, không gán nhãn báo nhầm nếu chưa kết luận.
 
+[Decision replay, OPA, local semantic search](../docs/review-replay.md)
+
 Trong hồ sơ và nhật ký `enriched`, `decision_trace.rule_review` ghi từng phép kiểm tra,
 trạng thái `eligible`, `blocked` hoặc lý do `not_evaluated`. Đối chiếu `logic_sha256` với
 `review_logic_sha256` của [policy-contract.json](policy-contract.json) và `policy_sha256`
