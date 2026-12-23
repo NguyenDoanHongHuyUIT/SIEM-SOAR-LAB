@@ -1,0 +1,8 @@
+{
+  "scope": "one separate diagnostic repetition, not a replacement for 09f2600",
+  "setup": "same endpoint, sensor, port, TLS and sudo criteria as brief-protocol.json",
+  "readiness": "before the request require active services and two consecutive increasing kernel packet totals in the current Suricata run",
+  "diagnostic": "compare the prior request time against recorded Suricata engine startup when available. Compare curl local IPv4 with primary ENI address without publishing either.",
+  "collection": "freeze end of UTC observation after at least 60 seconds, then read EVE and manager logs once",
+  "interpretation": "report each observation independently. No inferred causation, detection accuracy or loss classification."
+}
