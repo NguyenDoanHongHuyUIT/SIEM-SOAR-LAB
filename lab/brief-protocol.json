@@ -1,0 +1,24 @@
+{
+  "field": {
+    "scope": "controlled benign observation only",
+    "request": "one HTTPS HEAD to https://aws.amazon.com/ as nobody from the lab sensor with curl --local-port 49387",
+    "window": "UTC start before request, end after collection delay. Only the first trial counts.",
+    "criteria": ["successful certificate-verified request on the specified port", "one Wazuh sudo alert on this sensor mentioning the URL and port", "one Suricata TLS flow matching SNI, port and the sensor address"],
+    "negative_control": "same TLS criteria on port 49388 without an intentional request",
+    "limitations": "No assumption of a GuardDuty finding, SOAR case or causation. Count these stages independently."
+  },
+  "ranking": {
+    "scope": "synthetic citation selection only",
+    "task": "Select the three links with an additional matching audit tuple or peer. All remaining links have only resource overlap.",
+    "baselines": ["chronological first three", "first three links having additional evidence"],
+    "measure": "number of expected citations recovered out of 12, with invalid and abstained responses counted as zero",
+    "orders": [
+      {"layout": "APPrrr", "expected": [1,2,3]},
+      {"layout": "rrrAPP", "expected": [4,5,6]},
+      {"layout": "rPrArP", "expected": [2,4,6]},
+      {"layout": "PrPrAr", "expected": [1,3,5]}
+    ],
+    "legend": "A = same audit tuple, P = same peer, r = same resource alone. All observations have the same resource.",
+    "negative_controls": ["unverified evidence", "no links", "greater than 24 links", "unsupported source", "forged link basis"]
+  }
+}
