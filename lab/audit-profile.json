@@ -1,0 +1,35 @@
+{
+  "rule_id": "80792",
+  "files": {
+    "2026-12-17": "missing",
+    "2026-12-18": "read",
+    "2026-12-19": "missing",
+    "2026-12-20": "missing",
+    "2026-12-21": "missing",
+    "2026-12-22": "read",
+    "2026-12-23": "read"
+  },
+  "distinct_ids": 15898,
+  "repeated_ids": 0,
+  "last_line_sha256": "df29f6503264041f1a692db6f987b6aaefe8923c2ba73f5326411ed32504870a",
+  "malformed": 0,
+  "missing_command": 0,
+  "distinct_commands": 112,
+  "top_counts": [
+    6067,
+    3045,
+    2742,
+    662,
+    614,
+    450,
+    305,
+    297,
+    172,
+    147
+  ],
+  "rows_with_repeated_command": 15863,
+  "start": "2026-12-17T00:00:00+00:00",
+  "end_exclusive": "2026-12-23T03:45:22.616764+00:00",
+  "scope": "retained sensor rows only",
+  "legitimacy": "unassessed"
+}

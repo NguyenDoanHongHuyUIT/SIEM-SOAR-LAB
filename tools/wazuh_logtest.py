@@ -228,6 +228,49 @@ def run_all(client, meta: dict[str, dict], fim: FimQueue | None = None) -> list[
     return results
 
 
+def stock_parent_checks(client, meta, rules, fim):
+    """Check local refinements against their stock ancestors, before local XML is installed."""
+    def ancestors(rid, seen):
+        if rid in seen:
+            raise ValueError("parent cycle")
+        if rid not in rules:
+            return {rid}
+        return {root for parent in rules[rid].parents for root in ancestors(parent, seen | {rid})}
+
+    checked = failed = 0
+    for mid, m in sorted(meta.items()):
+        if m["engine"] != "wazuh":
+            continue
+        rid = m["rule_id"]
+        if direct_wrapper(rules[rid], m):
+            continue
+        parents = ancestors(rid, set())
+        if not parents:
+            raise ValueError(f"{mid} has no stock ancestor")
+        for index, test in enumerate(m["tests"], 1):
+            if "fim" in test:
+                spec = test["fim"]
+                fired = fim.rule_for(spec["path"], spec.get("type", "modified"), spec.get("audit"))
+                hit = fired in {str(parent) for parent in parents}
+            else:
+                hit = any(run_sample(client, parent, dict(test, expect="match"))[0] for parent in sorted(parents))
+            checked += 1
+            if test["expect"] == "match":
+                status = "PARENT" if hit else "FAIL"
+            else:
+                status = "PARENT_ONLY" if hit else "NO_PARENT_MATCH"
+            failed += status == "FAIL"
+            print(f"{status} stock ancestors {sorted(parents)} -> {mid} sample {index}")
+    print(f"Stock refinements: {checked} samples, {failed} failures")
+    return int(failed > 0)
+
+
+def direct_wrapper(rule, metadata):
+    return (len(rule.parents) == 1 and rule.parents == metadata.get("wraps")
+            and set(rule.element.attrib) == {"id", "level"}
+            and all(child.tag in {"if_sid", "description", "mitre", "group"} for child in rule.element))
+
+
 def stock_checks(client, meta, rules):
     """Replay direct routing wrappers against a clean manager before installing local XML."""
     def sample(test):
@@ -242,9 +285,7 @@ def stock_checks(client, meta, rules):
         if m.get("engine") != "wazuh":
             continue
         rule = rules[m["rule_id"]]
-        if (len(rule.parents) != 1 or rule.parents != m.get("wraps")
-                or set(rule.element.attrib) != {"id", "level"}
-                or any(child.tag not in {"if_sid", "description", "mitre", "group"} for child in rule.element)):
+        if not direct_wrapper(rule, m):
             continue
         parent, = rule.parents
         for test in m["tests"]:
@@ -279,7 +320,11 @@ def main(argv: list[str] | None = None) -> int:
         client.wait_ready(args.wait)
     meta = rulesctl.load_metadata()
     if args.stock:
-        return stock_checks(client, meta, rulesctl.load_wazuh())
+        rules = rulesctl.load_wazuh()
+        status = stock_checks(client, meta, rules)
+        if args.container:
+            status |= stock_parent_checks(client, meta, rules, FimQueue(args.container))
+        return status
     results = run_all(client, meta, FimQueue(args.container) if args.container else None)
     for r in results:
         print(f"{r.status} {r.rule}: {r.test}" + (f"  ({r.detail})" if r.detail else ""))

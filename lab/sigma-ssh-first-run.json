@@ -1,0 +1,59 @@
+{
+  "scope": "offline password failure subsets only",
+  "dataset_sha256": "c0996a11545f4b94b435993760afa441a9e373f7bfc9e787afdb8e62f65acb4f",
+  "sqlite": "3.45.1",
+  "pysigma": "2.5.0",
+  "backend": "2.3.0",
+  "rows": 2000,
+  "projected": 648,
+  "excluded": {
+    "E27": 85,
+    "E12": 113,
+    "E21": 135,
+    "E19": 110,
+    "E2": 34,
+    "E24": 413,
+    "E20": 384,
+    "E5": 2,
+    "E17": 2,
+    "E18": 7,
+    "E6": 2,
+    "E25": 7,
+    "E16": 6,
+    "E15": 2,
+    "E7": 45,
+    "E23": 1,
+    "E26": 1,
+    "E22": 1,
+    "E4": 1,
+    "E11": 1
+  },
+  "accepted_password_rows": 1,
+  "results": {
+    "5763": {
+      "frequency": 8,
+      "seconds": 120,
+      "label_rows": 383,
+      "reference_windows": 327,
+      "sigma_windows": 327,
+      "missing": 327,
+      "unexpected": 327,
+      "distinct_lines_in_windows": 349,
+      "accepted_password_lines": 0,
+      "query_sha256": "4eac58d315ed6490d44553dabba5a3a9a90bb46b48bf2980182670f2cb8e4d20"
+    },
+    "5712": {
+      "frequency": 8,
+      "seconds": 120,
+      "label_rows": 135,
+      "reference_windows": 61,
+      "sigma_windows": 61,
+      "missing": 61,
+      "unexpected": 61,
+      "distinct_lines_in_windows": 106,
+      "accepted_password_lines": 0,
+      "query_sha256": "5ef9970b51af05c931bb0875deb34f96bf26d0a13ee876f308126b588da7efc5"
+    }
+  },
+  "attack_accuracy": "unassessed"
+}
