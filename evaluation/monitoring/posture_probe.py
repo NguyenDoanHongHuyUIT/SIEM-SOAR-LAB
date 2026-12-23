@@ -2,6 +2,7 @@
 import hashlib
 import http.client
 import json
+import os
 import re
 import sqlite3
 import ssl
@@ -120,6 +121,55 @@ def inventory_interval(xml):
     return int(value) * {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}[unit]
 
 
+def capture_state(engine_log, stats, pid, process_start, now):
+    """Require the current process and fresh samples. An idle interface is inconclusive."""
+    dates = re.findall(r"(?m)^\[" + str(pid) + r" - Suricata-Main\] ([0-9: -]{19}) .*Engine started\.", engine_log)
+    if not dates:
+        return {"state": "engine_start_unobserved"}
+    started = datetime.strptime(dates[-1], "%Y-%m-%d %H:%M:%S")
+    if not process_start <= started <= now:
+        return {"state": "engine_start_unobserved"}
+    samples = []
+    for part in re.split(r"(?m)^Date: ", stats)[1:]:
+        packet = re.search(r"(?m)^capture\.kernel_packets\s+\|\s+Total\s+\|\s+(\d+)", part)
+        if packet:
+            at = datetime.strptime(part[:22], "%m/%d/%Y -- %H:%M:%S")
+            if started <= at <= now:
+                samples.append((at, int(packet[1])))
+    state = {"state": "awaiting_samples", "engine_started_utc": started.isoformat(),
+             "samples": [{"utc": t.isoformat(), "kernel_packets": n} for t, n in samples[-2:]]}
+    if len(samples) >= 2:
+        (a, previous), (b, current) = samples[-2:]
+        # Only extrapolate for one measured sampling interval.
+        if b <= a or now - b > b - a:
+            state["state"] = "stale_or_unordered"
+        elif current > previous:
+            state["state"] = "packets_observed"
+        else:
+            state["state"] = "no_increase"
+    return state
+
+
+def capture_health():
+    def tail(name):
+        with (Path("/var/log/suricata") / name).open("rb") as stream:
+            stream.seek(max(0, stream.seek(0, 2) - 512 * 1024))
+            return stream.read().decode("utf8", "replace")
+
+    try:
+        if datetime.now().astimezone().utcoffset().total_seconds() != 0:
+            return {"state": "non_utc_clock"}
+        # On the lab Ubuntu service MainPID is zero even while the engine is running.
+        pid = int(Path("/run/suricata.pid").read_text(encoding="ascii"))
+        if Path(f"/proc/{pid}/exe").resolve(strict=True).name != "suricata":
+            return {"state": "unavailable"}
+        fields = Path(f"/proc/{pid}/stat").read_text(encoding="ascii").rsplit(")", 1)[1].split()
+        start = datetime.fromtimestamp(boot() + int(fields[19]) / os.sysconf("SC_CLK_TCK"))
+        return capture_state(tail("suricata.log"), tail("stats.log"), pid, start, datetime.now())
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return {"state": "unavailable"}
+
+
 def sensor(policy):
     subprocess.run(["systemctl", "is-active", "--quiet", "wazuh-agent"], check=True)
     policy_file = Path("/var/ossec/ruleset/sca") / (policy + ".yml")
@@ -133,7 +183,7 @@ def sensor(policy):
         engines = None
     rules = Path("/var/lib/suricata/rules/siemsoar.rules")
     return {"agent_policy_sha256": hashlib.sha256(policy_file.read_bytes()).hexdigest(), "boot_epoch": boot(),
-            "sensor": recent(), "suricata_engines": engines,
+            "sensor": recent(), "suricata_engines": engines, "capture_health": capture_health(),
             "interval_seconds": inventory_interval(Path("/var/ossec/etc/ossec.conf").read_text(encoding="utf8")),
             "suricata_files": {name: file_counts(rules.with_name(name)) for name in ("siemsoar.rules", "suricata.rules")},
             "managed_sha256": hashlib.sha256(rules.read_bytes()).hexdigest() if rules.is_file() else None}

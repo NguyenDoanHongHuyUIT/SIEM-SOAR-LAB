@@ -66,3 +66,21 @@ def test_only_exact_flow_and_command_count():
              "rule": {"groups": ["sudo"]}, "full_log": "COMMAND=/usr/bin/curl --local-port 49387 https://aws.amazon.com/"}
     result = count_rows(map(json.dumps, [alert, dict(alert, agent={"name": "other"})]), 0, 2, sensor="sensor")
     assert result == {"sensor_alerts": 1, "matching_sudo": 1, "in_forwarding_group": 0}
+
+
+def test_capture_health_requires_current_engine_and_fresh_increasing_samples():
+    from datetime import datetime, timedelta
+
+    from evaluation.monitoring.posture_probe import capture_state
+
+    started = datetime(2026, 12, 23, 2, 58, 30)
+    log = "[596 - Suricata-Main] 2026-12-23 02:58:30 Notice: threads: Engine started."
+    first = "Date: 12/23/2026 -- 02:58:38 (uptime: 0d)\ncapture.kernel_packets | Total | 955\n"
+    second = "Date: 12/23/2026 -- 02:58:46 (uptime: 0d)\ncapture.kernel_packets | Total | 1349\n"
+    now = started + timedelta(seconds=18)
+    assert capture_state(log, first + second, 596, started, now)["state"] == "packets_observed"
+    assert capture_state(log, first + second, 596, now, now)["state"] == "engine_start_unobserved"
+    assert capture_state(log, first + second, 597, started, now)["state"] == "engine_start_unobserved"
+    assert capture_state(log, first, 596, started, now)["state"] == "awaiting_samples"
+    assert capture_state(log, first + second.replace("1349", "955"), 596, started, now)["state"] == "no_increase"
+    assert capture_state(log, first + second, 596, started, now + timedelta(seconds=9))["state"] == "stale_or_unordered"

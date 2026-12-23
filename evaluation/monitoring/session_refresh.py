@@ -73,6 +73,8 @@ def watch():
             if due is None or datetime.now(UTC) >= due:
                 try:
                     report = posture.collect(publish_snapshot=True, include_history=False, refresh_guard=guard)
+                    if "capture_health" in report:
+                        emit("suricata_capture", observation=report["capture_health"])
                     receipt = report["publication"]
                     due = datetime.fromisoformat(receipt["expires_at"])
                     emit(receipt["state"], due=due.isoformat(), sha256=receipt["sha256"])

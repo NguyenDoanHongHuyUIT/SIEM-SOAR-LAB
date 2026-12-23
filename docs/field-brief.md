@@ -38,4 +38,21 @@ Không thấy luồng đối chứng trên cổng 49388. Không xác lập đư�
 Kết quả có thể chịu ảnh hưởng của giới hạn tệp, thời gian ghi log và đồng hồ giữa các máy.
 Số finding GuardDuty theo ID máy và thời điểm cập nhật, cùng số hồ sơ SOAR mới, đều bằng 0
 trong cửa sổ tại thời điểm truy vấn. Đây không phải phép đo mất log, cũng không phải kiểm thử
-phát hiện tấn công. Chưa xác định nguyên nhân thiếu luồng khớp. Không gửi dữ liệu lab cho AI.
+phát hiện tấn công. Không gửi dữ liệu lab cho AI.
+
+## Chẩn đoán khởi động
+
+Đối chiếu nhật ký trên cùng sensor cho thấy sudo chạy lúc 02:52:31 UTC, còn Suricata báo
+`Engine started` lúc 02:52:40. Dịch vụ đã báo active trước khi engine sẵn sàng.
+[Lượt chẩn đoán](../lab/field-readiness.json) theo [kế hoạch riêng](../lab/field-readiness-plan.json)
+chờ hai lần đọc bộ đếm tăng, xác nhận địa chỉ nguồn và kéo dài thời gian quan sát.
+Wazuh ghi một cảnh báo sudo, Suricata ghi một luồng TLS khớp và không thấy luồng khớp
+trên cổng đối chứng. Cảnh báo nằm ngoài nhóm chuyển tiếp. Không ghi nhận hồ sơ SOAR mới
+hoặc finding GuardDuty cập nhật cho sensor trong cửa sổ. Hai lần có thời gian chờ khác nhau
+nên không thể quy toàn bộ chênh lệch cho một nguyên nhân.
+
+Khi đồng bộ thành công, `python -m tools.soarctl lab watch` báo `suricata_capture`.
+`packets_observed` yêu cầu đúng tiến trình, mốc engine của lần chạy hiện tại và hai mẫu
+liên tiếp tăng trong stats.log. Mẫu cuối phải mới trong phạm vi một chu kỳ vừa đo.
+Khi chưa đủ dữ liệu, đồng hồ máy ngoài UTC, bộ đếm đứng yên hoặc log cũ, cần kiểm tra
+trước khi đo. Đây là thông tin quan sát, không tự chạy thử nghiệm hay xác nhận mọi gói đã được ghi.
