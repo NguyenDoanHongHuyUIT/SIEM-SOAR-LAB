@@ -24,13 +24,13 @@ So [XML dự án](../rules/wazuh/siemsoar_host.xml) với [danh mục Wazuh 4.14
 | 100143–100145, 100147–100148 | Đặt điều kiện riêng trên bản ghi audit 80792, 80784, 80705 hoặc 80711. Chưa chứng minh không chồng lấn với mọi quy tắc khác |
 | Suricata | Ba chữ ký ET Open được quản lý, không có chữ ký mạng tự viết. XML nhận EVE là lớp ánh xạ |
 
-CI chạy `python -m tools.wazuh_logtest --stock --wait 240` trên Manager sạch, sau đó cài XML và chạy toàn bộ bộ thử. Cùng 13 mẫu log được dùng cho ba lớp trực tiếp. `OVERLAP` chỉ được chấp nhận khi chính mẫu âm của quy tắc dự án là mẫu dương của quy tắc con với cùng log, định dạng và vị trí. Tệp FIM và điều kiện audit bổ sung không nằm trong phép so sánh trực tiếp này.
+CI chạy `python -m tools.wazuh_logtest --stock --wait 240` trên Manager sạch, sau đó cài XML và chạy toàn bộ bộ thử. Cùng 13 mẫu log được dùng cho ba lớp trực tiếp. `OVERLAP` chỉ được chấp nhận khi chính mẫu âm của quy tắc dự án là mẫu dương của quy tắc con với cùng log, định dạng và vị trí. CI cũng dùng `--container wazuh` để đối chiếu 53 mẫu của 15 quy tắc còn lại, gồm FIM và audit, với các quy tắc cha chính thức.
 
 ## Lựa chọn cơ chế liên kết
 
 [Quy tắc SSH của Wazuh](https://github.com/wazuh/wazuh/blob/v4.14.8/ruleset/rules/0095-sshd_rules.xml) đã xử lý chuỗi sự kiện tại Manager. Không lặp lại phép đếm đó bằng Python. Trong kiến trúc hiện tại GuardDuty đi qua EventBridge và CloudTrail được tra cứu theo yêu cầu. Manager không có đủ đầu vào để thay thế truy vấn xuyên nguồn này.
 
-[Đặc tả Sigma Correlation](https://sigmahq.io/sigma-specification/specification/sigma-correlation-rules-specification.html) hỗ trợ nhóm theo trường và bí danh. Cần kiểm tra backend thực thi, ánh xạ thực thể, thứ tự thời gian, dữ liệu thiếu và khả năng truy ngược từng dòng trước khi dùng thay phần truy vấn. Chưa chạy thử Sigma trên backend của lab. Không thêm engine chỉ để xử lý số đếm mô tả.
+[Đặc tả Sigma Correlation](https://sigmahq.io/sigma-specification/specification/sigma-correlation-rules-specification.html) hỗ trợ nhóm theo trường và bí danh. Cần kiểm tra backend thực thi, ánh xạ thực thể, thứ tự thời gian, dữ liệu thiếu và khả năng truy ngược từng dòng trước khi dùng thay phần truy vấn. Đã [chạy thử Sigma Correlation trên SQLite ngoại tuyến](sigma-ssh.md). Chưa đánh giá trên backend trực tuyến của lab. Không thêm engine chỉ để xử lý số đếm mô tả.
 
 ## Kiểm chứng thay đổi
 

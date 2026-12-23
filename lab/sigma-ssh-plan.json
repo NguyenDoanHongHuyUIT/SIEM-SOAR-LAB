@@ -1,0 +1,10 @@
+{
+  "dataset": "https://raw.githubusercontent.com/logpai/loghub/dd61d0952749ee7963bde24220d1be5ede023033/OpenSSH/OpenSSH_2k.log_structured.csv",
+  "sha256": "c0996a11545f4b94b435993760afa441a9e373f7bfc9e787afdb8e62f65acb4f",
+  "scope": "External template labels only. Header, template dictionary and first row inspected before this protocol. No intent labels or attack accuracy.",
+  "labels": {"E9": "5763", "E10": "5712"},
+  "control": "E1",
+  "method": "Sigma event_count over password failures only. Separate invalid-user and other password failures by message, group by host and parsed peer. Use pinned Wazuh frequency and timeframe. Never pass EventId to Sigma. No arrival-time or ignore emulation.",
+  "compare": "Compare every emitted set of LineIds against independent template-label sets at each eligible event time, inclusive trailing window. Include ties. Report missing, unexpected and successful-login inclusions. Report invalid inputs separately. No promotion.",
+  "audit": "Re-read only retained 80792 rows within the published intake interval. Count commands, missing fields and repeated names without exposing names, arguments or IDs. Compare count and latest line hash. No automatic suppression."
+}
