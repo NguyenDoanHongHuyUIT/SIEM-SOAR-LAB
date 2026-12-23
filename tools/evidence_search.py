@@ -7,9 +7,10 @@ from pathlib import Path
 MODEL = "intfloat/multilingual-e5-small"
 REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
 WEIGHTS = "model_qint8_avx512_vnni.onnx"
+VOCABULARY = "tokenizer.json"
 DIGESTS = {
     WEIGHTS: "dd476dd0c2514e9b9be83aeb3853fac0763e0bdf4a71645407587d77c48a2d88",
-    "tokenizer.json": "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
+    VOCABULARY: "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39",
 }
 
 # Definitions for retrieval only. Values come exclusively from the operator's report.
@@ -36,7 +37,7 @@ def rank(query, folder):
         with (folder / name).open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                 raise ValueError(f"unexpected model file: {name}")
-    tokenizer = Tokenizer.from_file(str(folder / "tokenizer.json"))
+    tokenizer = Tokenizer.from_file(str(folder / VOCABULARY))
     tokenizer.enable_padding(pad_id=tokenizer.token_to_id("<pad>"))
     batch = tokenizer.encode_batch(["query: " + query] + ["passage: " + value for value in FIELDS.values()])
     if len(batch[0].ids) > 512:
