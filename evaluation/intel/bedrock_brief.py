@@ -5,6 +5,8 @@ import json
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from evaluation.evidence.analyst import compare
+
 MODEL = "amazon.nova-micro-v1:0"
 PROMPT = ("Select up to three distinct observation numbers most useful for reviewing related activity. "
           "Prefer shared audit tuples or peers over resource-only matches. No causal inference. "
@@ -26,15 +28,36 @@ def validate(text, size):
 
 
 def project(brief):
-    links = brief["links"]
-    if brief["state"] != "verified" or not 1 <= len(links) <= 24:
+    links = brief.get("links")
+    if brief.get("state") != "verified" or not isinstance(links, list) or not 1 <= len(links) <= 24:
+        return []
+    timeline = brief.get("timeline")
+    if not isinstance(timeline, list) or not all(isinstance(r, dict) for r in timeline):
+        return []
+    gap = brief.get("gap_seconds")
+    if type(gap) is not int or gap <= 0 or type(brief.get("anchor")) is not int:
         return []
     rows = []
+    seen = set()
     for n, link in enumerate(links, 1):
-        first, second = (brief["timeline"][link[key]]["source"] for key in ("from", "to"))
-        if first not in SOURCES or second not in SOURCES or not set(link["basis"]) <= BASIS:
+        if not isinstance(link, dict):
             return []
-        a, b = (brief["timeline"][link[key]]["event_time"] for key in ("from", "to"))
+        a, b = link.get("from"), link.get("to")
+        basis = link.get("basis")
+        if (any(type(i) is not int or not 0 <= i < len(timeline) for i in (a, b))
+                or a == b or a != brief["anchor"] or b in seen
+                or not isinstance(basis, list) or "same_resource" not in basis
+                or not all(type(v) is str and v in BASIS for v in basis) or len(set(basis)) != len(basis)):
+            return []
+        if basis != compare(timeline[a], timeline[b], gap):
+            return []
+        seen.add(b)
+        first, second = (timeline[link[key]].get("source") for key in ("from", "to"))
+        if any(type(v) is not str or v not in SOURCES for v in (first, second)):
+            return []
+        a, b = (timeline[link[key]].get("event_time") for key in ("from", "to"))
+        if not isinstance(a, str) or not isinstance(b, str):
+            return []
         rows.append({"observation": n, "sources": [first, second], "basis": link["basis"],
                      "order": "earlier" if b < a else "later" if b > a else "same_time"})
     return rows

@@ -1,0 +1,44 @@
+{
+  "start": "2026-12-23T02:59:04.386496+00:00",
+  "source_matches_eni": true,
+  "http_status": 200,
+  "local_port": 49387,
+  "ssl_verify_result": 0,
+  "end_exclusive": "2026-12-23T03:00:05.387208+00:00",
+  "suricata": {
+    "coverage": "tail_only",
+    "counts": {
+      "tls": 1,
+      "matching_tls": 1,
+      "control_tls": 0
+    }
+  },
+  "wazuh": {
+    "coverage": "current_file",
+    "counts": {
+      "sensor_alerts": 10,
+      "matching_sudo": 1,
+      "in_forwarding_group": 0
+    }
+  },
+  "new_cases_in_window_by_source": {},
+  "scope": "controlled_https_head_only",
+  "protocol": "a7fa76b",
+  "attribution": "unassessed",
+  "guardduty": {
+    "detectors": 1,
+    "status": "ENABLED",
+    "sensor_findings_updated_in_window": 0
+  },
+  "previous_trial_utc": {
+    "sudo": "02:52:31",
+    "engine_started": "02:52:40"
+  },
+  "readiness_utc": {
+    "engine_started": "02:58:30",
+    "capture_kernel_packets": {
+      "02:58:38": 955,
+      "02:58:46": 1349
+    }
+  }
+}

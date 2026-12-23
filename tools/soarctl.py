@@ -298,10 +298,14 @@ def main(argv: list[str] | None = None) -> int:
                     ap.error(str(exc))
                 if args.brief:
                     from evaluation.evidence.analyst import build
+                    from evaluation.evidence.brief_summary import summarize
+
                     result["analyst"] = build(result, candidates, args.verify_bucket, args.max_gap_seconds)
+                    result["evidence_summary"] = summarize(result["analyst"])
                     if args.bedrock:
                         from evaluation.intel.bedrock_brief import select
                         result["model_selection"] = select(result["analyst"])
+                        result["model_summary"] = summarize(result["analyst"], result["model_selection"])
                 payload = json.dumps(result, indent=2, ensure_ascii=False)
                 if args.out:
                     try:

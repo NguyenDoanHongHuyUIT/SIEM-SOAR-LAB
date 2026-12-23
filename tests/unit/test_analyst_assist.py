@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 from handlers import enrich
 
+from evaluation.brief_comparison import scenario
 from evaluation.evidence import analyst
 from evaluation.intel import bedrock_brief
 from tests.unit.test_correlation import BUCKET, _events, _ingest
@@ -19,7 +20,12 @@ def test_replayed_brief_and_independent_drift(store, versioned_evidence, monkeyp
     args = ["investigate", host["case_id"], "--include-case", network["case_id"], "--reason", "test",
             "--verify-bucket", BUCKET, "--max-gap-seconds", "3600", "--brief", "--out"]
     code = soarctl.main([*args, str(path)])
-    brief = json.loads(path.read_bytes())["analyst"]
+    dossier = json.loads(path.read_bytes())
+    brief = dossier["analyst"]
+    summary = dossier["evidence_summary"]["observations"]
+    assert summary[0]["citation"] == "/analyst/links/0"
+    assert summary[0]["events"][0]["rule_id"] == host["rule_id"]
+    assert bedrock_brief.project(brief)[0]["basis"] == ["same_resource", "same_peer"]
     assert code == 0, brief
     assert brief["state"] == "verified" and len(brief["timeline"]) == 2
     assert brief["links"][0]["basis"] == ["same_resource", "same_peer"]
@@ -32,10 +38,8 @@ def test_replayed_brief_and_independent_drift(store, versioned_evidence, monkeyp
 
 def test_api_is_extractive_and_limited_to_projected_fields():
     client = Mock()
-    brief = {"state": "verified", "timeline": [
-        {"source": "wazuh", "rule_id": "private", "event_time": "private-a"},
-        {"source": "suricata", "event_time": "private-b"}],
-        "links": [{"from": 0, "to": 1, "basis": ["same_resource"]}]}
+    brief = scenario("r")
+    brief["timeline"][0]["rule_id"] = "private"
     assert bedrock_brief.select(dict(brief, state="unverified"), client)["state"] == "not_sent"
     client.converse.assert_not_called()
     client.converse.return_value = {"stopReason": "end_turn", "output": {"message": {"content": [{"text": "[1]"}]}}}

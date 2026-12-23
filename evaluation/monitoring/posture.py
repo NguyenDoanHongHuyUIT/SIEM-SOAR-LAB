@@ -143,6 +143,7 @@ def collect(index_count=False, *, publish_snapshot=False, include_history=True, 
     data.update(collected_at=now.isoformat(), published=revision)
     assess_sca(data)
     report = summary(data)
+    report["capture_health"] = data.get("capture_health", {"state": "unavailable"})
     report["suricata_totals_agree"] = totals_agree(data["suricata_engines"], data["suricata_files"])
     s3 = aws.client("s3")
     for key, path in (("xml_sha256", "wazuh/siemsoar_rules.xml"), ("managed_sha256", "suricata/siemsoar.rules")):
