@@ -78,6 +78,9 @@ Ngoại lệ **100146** (con của 100140, level 3) dựa trên FIM *who-data*: 
 4. Chạy lại kịch bản: lần này có case + Slack.
 5. `git revert` commit promote → CI/deploy → rule về shadow, case ngừng sinh ra.
 
-## Vòng phản hồi FP
-Dismiss trên Slack hoặc restore `restore_fp` ⇒ trạng thái/`verdict` của case chính là phản hồi; `python -m tools.soarctl feedback > fb.json && python -m tools.rulesctl tune fb.json`
-đề xuất: demote rule có FP ≥ 50% hoặc promote rule shadow sạch.
+## Phản hồi người duyệt
+
+`python -m tools.soarctl feedback > fb.json` tổng hợp các nhãn hợp lệ do người duyệt ghi nhận. Chỉ đóng cảnh báo chưa đủ để coi đó là báo nhầm.
+`python -m tools.rulesctl tune fb.json` hiển thị số lượt đã duyệt và số nhãn false_positive. `--min-cases` mặc định là 1 và chỉ lọc hiển thị. Công cụ không đề xuất thay đổi trạng thái quy tắc.
+
+Xem [cách quan sát cảnh báo đã lưu](intake.md) để đối chiếu số lượng theo phiên bản và nguồn.

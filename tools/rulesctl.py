@@ -19,7 +19,7 @@ the metadata field `wazuh_rule_id`.
   python -m tools.rulesctl build --out dist [--sha <git sha>] [--allow-drop]
   python -m tools.rulesctl promote wazuh-100101 active
   python -m tools.rulesctl coverage
-  python -m tools.rulesctl tune feedback.json [--min-cases 3]
+  python -m tools.rulesctl tune feedback.json [--min-cases 1]
 """
 
 from __future__ import annotations
@@ -605,30 +605,20 @@ def coverage(states=("active", "enforce")) -> dict:
     return {"states_counted": list(states), "techniques": by_tech, "technique_count": len(by_tech)}
 
 
-def tune(feedback: dict, min_cases: int = 3) -> list[str]:
-    """feedback: {"<rule_id>": {"cases": N, "false_positive": M}} (from `soarctl feedback`)."""
-    meta = load_metadata()
-    suggestions = []
-    for rid, stats in feedback.items():
-        n, fp = stats.get("cases", 0), stats.get("false_positive", 0)
-        if n < min_cases:
-            continue
-        rate = fp / n
-        candidates = [f"wazuh-{rid}"]
-        mapped = suricata_meta_by_wazuh_rule(meta).get(int(rid)) if str(rid).isdigit() else None
-        if mapped:  # generated Suricata mapping rule -> its metadata
-            candidates.append(mapped["id"])
-        key = next((c for c in candidates if c in meta), None)
-        state = meta.get(key, {}).get("state", "?")
-        if rate >= 0.5 and state in ("active", "enforce"):
-            suggestions.append(f"{key or rid}: FP rate {rate:.0%} over {n} cases -> demote to shadow "
-                               f"(`rulesctl promote {key} shadow`) or tighten the rule")
-        elif rate == 0 and state == "shadow":
-            suggestions.append(f"{key or rid}: no FP in {n} cases -> candidate for promotion to active")
-    return suggestions
+def tune(feedback: dict, min_cases: int = 1) -> list[str]:
+    """Describe operator verdict counts. These do not measure recall or justify lifecycle changes."""
+    if type(min_cases) is not int or min_cases < 1:
+        raise ValueError("min_cases must be positive")
+    rows = []
+    for rid, stats in sorted(feedback.items()):
+        n, fp = stats.get("cases"), stats.get("false_positive")
+        if type(n) is not int or type(fp) is not int or not 0 <= fp <= n:
+            raise ValueError("invalid feedback counts")
+        if n >= min_cases:
+            rows.append(f"{rid} | reviewed={n} | labeled_false_positive={fp} | quality=unassessed")
+    return rows
 
 
-# --------------------------------------------------------------------------- CLI
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="rulesctl")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -646,7 +636,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("coverage")
     t = sub.add_parser("tune")
     t.add_argument("feedback")
-    t.add_argument("--min-cases", type=int, default=3)
+    t.add_argument("--min-cases", type=int, default=1)
     args = p.parse_args(argv)
 
     if args.cmd == "lint":
@@ -674,7 +664,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "tune":
         out = tune(json.loads(Path(args.feedback).read_text(encoding="utf-8")), args.min_cases)
-        print("\n".join(out) if out else "no tuning suggestions")
+        print("\n".join(out) if out else "no matching reviewer verdicts")
         return 0
     return 2
 

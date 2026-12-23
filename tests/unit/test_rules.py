@@ -380,14 +380,17 @@ def test_coverage_counts_only_active_and_enforce(scratch, monkeypatch):
     assert rulesctl.coverage()["techniques"]["T1110"] == ["wazuh-100121"]
 
 
-def test_tune_suggestions(scratch, monkeypatch):
-    monkeypatch.setattr(rulesctl, "RULES", scratch)
-    rulesctl.promote("wazuh-100100", "active")
-    out = rulesctl.tune({"100100": {"cases": 4, "false_positive": 3}, "100101": {"cases": 5, "false_positive": 0},
-                         "9999999": {"cases": 1, "false_positive": 1}})
-    assert any("demote" in s and "100100" in s for s in out)
-    assert any("promotion" in s and "100101" in s for s in out)
-    assert not any("9999999" in s for s in out)
+def test_tune_counts_are_never_a_promotion_or_demotion():
+    data = {"100100": {"cases": 4, "false_positive": 3}, "100101": {"cases": 5, "false_positive": 0},
+            "9999999": {"cases": 1, "false_positive": 1}}
+    assert rulesctl.tune(data, min_cases=3) == [
+        "100100 | reviewed=4 | labeled_false_positive=3 | quality=unassessed",
+        "100101 | reviewed=5 | labeled_false_positive=0 | quality=unassessed",
+    ]
+    assert len(rulesctl.tune(data)) == 3
+    for invalid in ({"cases": 3}, {"cases": 0, "false_positive": 1}, {"cases": True, "false_positive": 0}):
+        with pytest.raises(ValueError):
+            rulesctl.tune({"100100": invalid})
 
 
 def test_fim_watches_directories_not_files():
