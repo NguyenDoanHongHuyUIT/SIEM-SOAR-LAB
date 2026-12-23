@@ -153,10 +153,16 @@ def handler(event, context=None):
     decision["policy_sha256"] = policy_digest()
     decision["opening_sha256"] = ref.get("sha256")
     decision["target_sha256"] = scope.target_hash(plan)
-    if (not block and not dry_run_of(event) and review.required({**case, "dry_run": False})
-            and decision["effective"] != PLAN_NONE
-            and not review.eligible({**case, "response_plan": plan})):
-        block = "rule_review_unavailable"
+    if review.required({**case, "dry_run": False}):
+        if block or dry_run_of(event) or decision["effective"] == PLAN_NONE:
+            decision["rule_review"] = {"state": "not_evaluated", "reason": block or (
+                "dry_run" if dry_run_of(event) else decision["reason"])}
+        else:
+            checks = review.eligibility_checks({**case, "response_plan": plan})
+            decision["rule_review"] = {"state": "eligible" if all(checks.values()) else "blocked", "checks": checks}
+            if not all(checks.values()):
+                block = "rule_review_unavailable"
+        decision["rule_review"]["logic_sha256"] = review.LOGIC
     if block and not case.get("sample") and (plan["type"] != PLAN_NONE or plan.get("requested")):
         decision.update(effective=PLAN_NONE, complete=False, reason=block)
     if decision["effective"] != PLAN_NONE:

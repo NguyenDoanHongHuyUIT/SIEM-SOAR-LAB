@@ -23,6 +23,13 @@ bản triển khai trên máy chủ. Khi thiếu phiên bản quy tắc, phiên 
 SOAR hạ đề xuất xuống chỉ xem xét. Việc tạo tài khoản có thể hợp lệ. Không đủ chứng cứ thì chọn
 Acknowledge without containment, không gán nhãn báo nhầm nếu chưa kết luận.
 
+Trong hồ sơ và nhật ký `enriched`, `decision_trace.rule_review` ghi từng phép kiểm tra,
+trạng thái `eligible`, `blocked` hoặc lý do `not_evaluated`. Đối chiếu `logic_sha256` với
+`review_logic_sha256` của [policy-contract.json](policy-contract.json) và `policy_sha256`
+với policy.toml cùng phiên bản. Thiếu cờ `truncated` hoặc `run_id_conflict` thì không đủ
+điều kiện. Các phép kiểm tra này chỉ xét metadata. Chúng không xác minh nội dung bằng
+chứng ngoài hoặc xác định hoạt động có trái phép hay không. Hồ sơ cũ giữ nguyên.
+
 Để duyệt cô lập, người trực xem hồ sơ tạo bởi `soarctl investigate`. Lệnh `soarctl decide` cần thêm
 `--investigation`, `--verify-bucket`, `--reason`, `--evidence-file` và [`--assessment`](../docs/investigation.md). CLI kiểm tra lại dữ liệu nguồn, quyết định và nhật ký
 trước khi người trực xác nhận. Không ghi bí mật vào lý do. Phần preflight đối chiếu dấu vết duyệt trước
@@ -492,9 +499,14 @@ gần nhất của sensor. Báo cáo tổng hợp không chứa tên người d�
   của Linux Audit. Các bộ đếm này có thể bao trùm thời gian dài hơn cửa sổ truy vấn.
 - `sensor.observed` đếm bản ghi sshd và sudo theo từng nguồn. Không cộng journald với auth.log
   vì có thể là cùng sự kiện. Số bản ghi sshd không phải số lần đăng nhập thành công.
-  `session_counts` chỉ tìm USER_LOGIN thành công từ sshd xảy ra trước SYSCALL thực thi
-  sudo có cùng auid và ses hợp lệ trong cùng lần khởi động. Không xác nhận người thực hiện
-  hoặc mục đích. Thiếu trường hoặc nhiều lần đăng nhập trùng thì không kết luận.
+  `session_counts` tách USER_LOGIN khỏi USER_START do sshd mở phiên PAM.
+  Chỉ ghép sự kiện sudo xảy ra sau một lần mở tương ứng, cùng auid và ses hợp lệ,
+  cùng lần khởi động, chưa thấy USER_END đóng phiên. Đếm USER_CMD riêng với SYSCALL.
+  Một lệnh có thể sinh nhiều bản ghi. Không cộng hai cách liên kết hoặc suy ra quyền thực hiện.
+  [Lần thử SSH nội bộ](ssh-session-health.json) dùng sshd tạm trong network namespace
+  chỉ có loopback, PAM và một lệnh sudo chạy id dưới tài khoản nobody. Không thử đường
+  truy cập bên ngoài. `session_decode_matches_raw` đếm cặp auid và ses Wazuh giải mã
+  khớp với full_log trong cùng cảnh báo. Không có cảnh báo chuyển tiếp trong lần thử này.
 - `sensor_to_manager` ghép bản ghi journald theo chương trình và nội dung sau khi bỏ khoảng
   trắng đầu cuối, auth.log theo nguyên dòng, Audit theo cặp thời điểm và số thứ tự sự kiện.
   Chỉ dùng mã băm có giá trị ngẫu nhiên riêng từng lượt khi chuyển kết quả qua SSM.

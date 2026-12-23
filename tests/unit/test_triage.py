@@ -94,6 +94,7 @@ def test_advisory_outcomes(source, peer, expected):
 
 
 def test_reviewed_policy_bundle():
+    from siemsoar.decision import review
     from siemsoar.decision.policy import policy_digest
 
     from evaluation import ROOT
@@ -102,6 +103,7 @@ def test_reviewed_policy_bundle():
     assert contract["revision"] >= 1 and contract["purpose"] and contract["validation"]
     assert contract["policy_sha256"] == policy_digest()
     assert contract["triage_sha256"] == triage.DIGEST
+    assert contract["review_logic_sha256"] == review.LOGIC
     assert contract["logic_sha256"] == triage.LOGIC
     assert contract["workflow_sha256"] == playbooks.revision()
 

@@ -69,7 +69,7 @@ def audit_rows(lines, start, end, salt):
     rows = []
     for line in lines:
         line = line.partition("\x1d")[0]
-        match = re.match(r"^type=(USER_LOGIN|USER_CMD|SYSCALL) msg=audit\((\d+\.\d+):(\d+)\): ", line)
+        match = re.match(r"^type=(USER_LOGIN|USER_START|USER_END|USER_CMD|SYSCALL) msg=audit\((\d+\.\d+):(\d+)\): ", line)
         if not match:
             continue
         kind, epoch, serial = match.groups()
@@ -78,23 +78,44 @@ def audit_rows(lines, start, end, salt):
             continue
         if kind == "SYSCALL" and ' exe="/usr/bin/sudo" ' not in line:
             continue
+        sshd = ' exe="/usr/sbin/sshd" ' in line
+        if kind in ("USER_START", "USER_END") and not sshd:
+            continue
         counts[kind] += 1
         key = _session(line)
         if not key:
             counts["missing_login_uid_or_session"] += 1
-        elif kind == "USER_LOGIN" and ' exe="/usr/sbin/sshd" ' in line and line.endswith(" res=success'"):
-            sessions.append((stamp, key, "login"))
+        elif sshd and line.endswith(" res=success'"):
+            if kind == "USER_LOGIN":
+                sessions.append((stamp, key, "login"))
+            elif kind == "USER_START" and "msg='op=PAM:session_open " in line:
+                sessions.append((stamp, key, "open"))
+            elif kind == "USER_END" and "msg='op=PAM:session_close " in line:
+                sessions.append((stamp, key, "close"))
+        elif kind == "USER_CMD" and ' exe="/usr/bin/sudo" ' in line and line.endswith(" res=success'"):
+            sessions.append((stamp, key, "command"))
         elif kind == "SYSCALL" and " success=yes " in line:
             sessions.append((stamp, key, "sudo"))
         rows.append(["audit", _tag(salt, "audit:" + epoch + ":" + serial), stamp])
-    logins = Counter()
-    for _, key, event in sorted(sessions, key=lambda x: (x[0], x[2] == "login")):
-        if event == "login":
+    logins, opened = Counter(), Counter()
+    closed = set()
+    # Equal timestamps cannot establish order. A close wins any tie.
+    order = {"close": 0, "command": 1, "sudo": 1, "login": 2, "open": 2}
+    for _, key, event in sorted(sessions, key=lambda x: (x[0], order[x[2]])):
+        if event == "close":
+            closed.add(key)
+        elif event == "open":
+            opened[key] += 1
+            counts["sshd_pam_open_with_session"] += 1
+        elif event == "login":
             logins[key] += 1
             counts["ssh_login_with_session"] += 1
         else:
-            counts["sudo_with_session"] += 1
-            counts["sudo_after_one_matching_login"] += int(logins[key] == 1)
+            label = "sudo" if event == "sudo" else "sudo_user_cmd"
+            counts[label + "_with_session"] += 1
+            unique = key not in closed and logins[key] <= 1 and opened[key] <= 1
+            counts[label + "_after_one_matching_login"] += int(unique and logins[key] == 1)
+            counts[label + "_after_one_sshd_pam_open"] += int(unique and opened[key] == 1)
     return rows, dict(counts)
 
 
@@ -207,10 +228,19 @@ def manager(sensor_name, start, end, salt):
                     tag = _journal_tag(salt, program, header[2])
             elif alert.get("location") == AUDIT:
                 m = re.search(r"\bmsg=audit\((\d+\.\d+):(\d+)\)", raw)
-                if not m or not re.search(r"\btype=(USER_LOGIN|USER_CMD) | exe=\"/usr/bin/sudo\" ", raw):
+                if not m or not re.search(r"\btype=(USER_LOGIN|USER_START|USER_END|USER_CMD) | exe=\"/usr/bin/sudo\" ", raw):
                     continue
                 tag = _tag(salt, "audit:" + m[1] + ":" + m[2])
                 fields = (alert.get("data") or {}).get("audit") or {}
+                original = _session(raw.partition("\x1d")[0])
+                if original:
+                    decoded = tuple(str(fields.get(k, "")) for k in ("auid", "session"))
+                    if not all(re.fullmatch("[0-9]{1,10}", v) and int(v) < 4294967295 for v in decoded):
+                        counts["session_decode_unavailable"] += 1
+                    elif original == decoded:
+                        counts["session_decode_matches_raw"] += 1
+                    else:
+                        counts["session_decode_mismatch"] += 1
                 for name in ("auid", "session"):
                     if name in fields:
                         counts[name + "_field"] += 1
