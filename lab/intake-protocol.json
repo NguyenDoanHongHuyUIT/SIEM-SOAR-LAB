@@ -1,0 +1,7 @@
+{
+  "scope": "One named lab sensor, UTC today and the previous six days, retained Wazuh alerts only. No new alerts requested.",
+  "comparison": "same delivery ID and identical raw JSON line excluding its line ending counts once. Different content under one ID excludes all copies. Different IDs remain separate.",
+  "sources": "only managed rules matching the published revision and groups, or unique IDs found in installed vendor files without a local override. Unresolved provenance is counted separately.",
+  "decision": "read-only grouped intake for investigation only. No case creation, external notifications, reputation lookups, automatic promotion, demotion or response.",
+  "negative_tests": ["missing delivery ID", "changed content under one ID", "version mismatch", "unexpected lifecycle", "different sensor", "wrong Suricata SID", "duplicate native rule definition", "unknown origin", "empty observation"]
+}
