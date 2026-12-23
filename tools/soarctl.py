@@ -193,6 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     for command in (related, investigation):
         command.add_argument("--max-gap-seconds", type=int,
                              help="compare other sources directly to the opening alert within this gap (requires S3 replay)")
+    investigation.add_argument("--auto-context", action="store_true", help="find and verify prior cases for --brief")
     investigation.add_argument("--brief", action="store_true", help="verify and cite direct associations")
     investigation.add_argument("--bedrock", action="store_true", help="opt in to paid, metadata-only Bedrock selection")
     investigation.add_argument("--include-case", action="append", default=[], help="explicitly select a related case")
@@ -281,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
                 from evaluation.intel.identity import IdentityReplay
                 from evaluation.intel.investigation import investigate
 
+                if args.auto_context and (not args.brief or args.include_case or args.reason or args.lookup_ip):
+                    ap.error("--auto-context requires --brief and cannot combine with manual selection or IP lookup")
                 if args.bedrock and not args.brief:
                     ap.error("--bedrock requires --brief")
                 if args.brief and (not args.verify_bucket or not args.max_gap_seconds or args.max_gap_seconds < 1):
@@ -289,22 +292,37 @@ def main(argv: list[str] | None = None) -> int:
                 if args.out and (args.out.exists() or not args.out.parent.is_dir()):
                     ap.error("--out requires a new file in an existing directory")
                 try:
-                    result = investigate(candidates, args.case_id, verify=verify, include=args.include_case,
-                                         reason=args.reason, address=args.lookup_ip, providers=args.provider,
+                    include, reason = args.include_case, args.reason
+                    if args.auto_context:
+                        from evaluation.evidence.auto_context import discover, separate_later
+
+                        prior, search = discover(store, case, args.verify_bucket, args.max_gap_seconds)
+                        candidates = [case, *prior]
+                        include = [r["case_id"] for r in prior]
+                        reason = "automatic_verified_resource_window" if prior else None
+                    result = investigate(candidates, args.case_id, verify=verify, include=include,
+                                         reason=reason, address=args.lookup_ip, providers=args.provider,
                                          days=args.abuse_days, max_gap_seconds=args.max_gap_seconds,
                                          cache_file=args.cache_file, cache_ttl=args.cache_ttl_seconds,
                                          runs=_context_runs(store, case))
                 except (ValueError, OverflowError) as exc:
                     ap.error(str(exc))
+                if args.auto_context:
+                    result["context_search"] = search
                 if args.brief:
                     from evaluation.evidence.analyst import build
                     from evaluation.evidence.brief_summary import summarize
 
                     result["analyst"] = build(result, candidates, args.verify_bucket, args.max_gap_seconds)
+                    if args.auto_context:
+                        separate_later(result["analyst"])
                     result["evidence_summary"] = summarize(result["analyst"])
                     if args.bedrock:
                         from evaluation.intel.bedrock_brief import select
-                        result["model_selection"] = select(result["analyst"])
+                        if args.auto_context and search["state"] != "read":
+                            result["model_selection"] = {"state": "not_sent", "citations": []}
+                        else:
+                            result["model_selection"] = select(result["analyst"])
                         result["model_summary"] = summarize(result["analyst"], result["model_selection"])
                 payload = json.dumps(result, indent=2, ensure_ascii=False)
                 if args.out:
@@ -316,6 +334,8 @@ def main(argv: list[str] | None = None) -> int:
                         return 1
                 else:
                     print(payload)
+                if args.auto_context and search["state"] != "read":
+                    return 2
                 if args.brief and result["analyst"]["state"] != "verified":
                     return 2
                 if args.bedrock and result["model_selection"]["state"] not in {"selected", "abstained"}:

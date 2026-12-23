@@ -1,0 +1,12 @@
+{
+  "scope": "synthetic workflow and operator CLI checks only",
+  "tests": [
+    "Earlier eligible Suricata case and focal Wazuh case on the same sensor with the same peer give a cited relation after S3 replay.",
+    "Later merged deliveries remain visible separately and are excluded from automatic prioritization.",
+    "A changed evidence digest blocks automatic inclusion. A truncated index is never described as complete.",
+    "An analyst dismissal is recorded as a human decision, not an independently confirmed false positive.",
+    "Failure to find an eligible context does not authorize containment.",
+    "Mismatched release files, changed lifecycle, and a different wrapped SID must not be counted as verified routing."
+  ],
+  "historical": "Report the observed revision separately from the current release. No detection accuracy estimate."
+}

@@ -1,5 +1,7 @@
 # Điều tra có dẫn nguồn
 
+[Verified context and detection routing](verified-context.md)
+
 [Field observations and citation comparison](field-brief.md)
 
 Lab triển khai `RESPONSE_MODE=assist_only`. Thiếu cấu hình hoặc giá trị lạ cũng dẫn tới chế độ hỗ trợ.
