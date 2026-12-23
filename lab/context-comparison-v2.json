@@ -1,0 +1,89 @@
+{
+  "scope": "paired_synthetic_enrichment_only",
+  "started": "2026-12-23T04:24:38.284413+00:00",
+  "plan_sha256": "7571216159ea940041ea235e11bbc2ed75f0112eb5ae749acdd61b428053b89d",
+  "logic_sha256": "fee4dad2fa174b734a51ba1b6c2a8afd078190b7117d8391e978f44fc77f8aa7",
+  "pairs": [
+    {
+      "source": "suricata",
+      "conditions": {
+        "recorded_history": {
+          "baseline_advice": "review_only",
+          "advice": "review_only",
+          "plan": "none"
+        },
+        "history_unavailable": {
+          "baseline_advice": "verify_sources",
+          "advice": "verify_sources",
+          "plan": "none"
+        },
+        "cloudtrail_unavailable": {
+          "baseline_advice": "verify_sources",
+          "advice": "verify_sources",
+          "plan": "none"
+        },
+        "both_unavailable": {
+          "baseline_advice": "verify_sources",
+          "advice": "verify_sources",
+          "plan": "none"
+        }
+      },
+      "targets_equal": true
+    },
+    {
+      "source": "wazuh",
+      "conditions": {
+        "recorded_history": {
+          "baseline_advice": "investigate_shared_peer",
+          "advice": "review_only",
+          "plan": "none"
+        },
+        "history_unavailable": {
+          "baseline_advice": "verify_sources",
+          "advice": "verify_sources",
+          "plan": "none"
+        },
+        "cloudtrail_unavailable": {
+          "baseline_advice": "investigate_shared_peer",
+          "advice": "verify_sources",
+          "plan": "none"
+        },
+        "both_unavailable": {
+          "baseline_advice": "verify_sources",
+          "advice": "verify_sources",
+          "plan": "none"
+        }
+      },
+      "targets_equal": true
+    },
+    {
+      "source": "guardduty",
+      "conditions": {
+        "recorded_history": {
+          "baseline_advice": "investigate_shared_peer",
+          "advice": "review_only",
+          "plan": "ec2_isolate"
+        },
+        "history_unavailable": {
+          "baseline_advice": "verify_sources",
+          "advice": "verify_sources",
+          "plan": "ec2_isolate"
+        },
+        "cloudtrail_unavailable": {
+          "baseline_advice": "investigate_shared_peer",
+          "advice": "verify_sources",
+          "plan": "ec2_isolate"
+        },
+        "both_unavailable": {
+          "baseline_advice": "verify_sources",
+          "advice": "verify_sources",
+          "plan": "ec2_isolate"
+        }
+      },
+      "targets_equal": true
+    }
+  ],
+  "baseline_commit": "637a25e",
+  "baseline_logic": "754673683a52feb867c635850da47004116fc3c2f1dc4ec3020d8cfae8c1f379",
+  "method": "Local paired test. Load triage.py from git show 637a25e. Run Enrich twice per arm on deep copies of one opening with the same mocked history and CloudTrail providers. Assert identical history, trail, window, baseline and Enrich output including target. Synthetic inputs only."
+}

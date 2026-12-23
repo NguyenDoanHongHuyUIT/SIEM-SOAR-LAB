@@ -182,17 +182,18 @@ def _read(fn, *args):
         return {"state": "unavailable", "error": type(exc).__name__, "rows": []}
 
 
-def recommendation(history, cloudtrail, source):
+def _observations(history, trail, source):
+    """Count only visible rows. Shared peers establish neither causation nor intent."""
     other = [r for r in history["rows"] if r["source"] != source]
-    if any(r["same_peer"] for r in other):
-        return "investigate_shared_peer"
-    if other:
-        return "investigate_related_sources"
-    if history["rows"] or cloudtrail["rows"]:
-        return "review_activity"
-    if any(part["state"] != "read" for part in (history, cloudtrail)):
-        return "verify_sources"
-    return "review_only"
+    return {"other_source_rows": len(other), "shared_peer_rows": sum(r["same_peer"] is True for r in other),
+            "incomplete_sources": [name for name, part in (("history", history), ("cloudtrail", trail))
+                                   if part["state"] != "read"]}
+
+
+def _context(history, trail, source):
+    observations = _observations(history, trail, source)
+    return {"observations": observations,
+            "recommendation": "verify_sources" if observations["incomplete_sources"] else "review_only"}
 
 
 def analyze(table, case):
@@ -219,7 +220,7 @@ def analyze(table, case):
         result["cloudtrail"]["state"] = "outside_retention"
     else:
         result["cloudtrail"] = _read(_trail, *subject, start, end)
-    result["recommendation"] = recommendation(result["history"], result["cloudtrail"], case["source"])
+    result.update(_context(result["history"], result["cloudtrail"], case["source"]))
     return result
 
 
@@ -244,7 +245,28 @@ def replay(snapshot, source):
         skipped = all(p["state"] == "not_queried" and p["rows"] == [] for p in (history, trail))
         if skipped != (snapshot["input_quality"] != "eligible"):
             return "mismatch"
-        expected = "review_only" if skipped else recommendation(history, trail, source)
+        if skipped:
+            if "observations" in snapshot or baseline["state"] != "not_queried":
+                return "mismatch"
+            expected = "review_only"
+        else:
+            start, end = (_time(snapshot["window"][key]) for key in ("start", "end"))
+            if end - start != timedelta(minutes=RULE["lookback_minutes"]) or baseline["state"] == "not_queried":
+                return "mismatch"
+            for part, key in ((history, "case_id"), (trail, "event_id")):
+                states = {"read", "partial", "unavailable"}
+                if key == "event_id":
+                    states.add("outside_retention")
+                rows = part["rows"]
+                if (part["state"] not in states or not isinstance(rows, list) or len(rows) > RULE["max_rows"]
+                        or (rows and part["state"] not in ("read", "partial"))
+                        or len({r[key] for r in rows}) != len(rows)
+                        or any(not start <= _time(r["event_time"]) <= end for r in rows)):
+                    return "mismatch"
+            context = _context(history, trail, source)
+            if snapshot.get("observations") != context["observations"]:
+                return "mismatch"
+            expected = context["recommendation"]
         if (snapshot["version"] == RULE["version"] and snapshot["lookback_minutes"] == RULE["lookback_minutes"]
                 and snapshot["max_rows"] == RULE["max_rows"] and snapshot["necessity"] == "unassessed"
                 and snapshot["recommendation"] == expected):

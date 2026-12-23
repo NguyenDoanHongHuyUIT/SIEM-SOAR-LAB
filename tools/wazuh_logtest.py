@@ -228,6 +228,39 @@ def run_all(client, meta: dict[str, dict], fim: FimQueue | None = None) -> list[
     return results
 
 
+def stock_checks(client, meta, rules):
+    """Replay direct routing wrappers against a clean manager before installing local XML."""
+    def sample(test):
+        return (tuple(lines_of(test)), test.get("location", DEFAULT_LOCATION), test.get("log_format", "syslog"))
+
+    child_hits = {(parent, sample(test)) for item in meta.values() if item["engine"] == "wazuh"
+                  for parent in rules[item["rule_id"]].parents
+                  for test in item["tests"] if test["expect"] == "match" and lines_of(test)}
+    checked = 0
+    failed = 0
+    for mid, m in sorted(meta.items()):
+        if m.get("engine") != "wazuh":
+            continue
+        rule = rules[m["rule_id"]]
+        if (len(rule.parents) != 1 or rule.parents != m.get("wraps")
+                or set(rule.element.attrib) != {"id", "level"}
+                or any(child.tag not in {"if_sid", "description", "mitre", "group"} for child in rule.element)):
+            continue
+        parent, = rule.parents
+        for test in m["tests"]:
+            if not lines_of(test):
+                continue
+            checked += 1
+            overlap = test["expect"] == "no_match" and (rule.id, sample(test)) in child_hits
+            expected = dict(test, expect="match") if overlap else test
+            ok, detail = run_sample(client, parent, expected)
+            status = "FAIL" if not ok else "OVERLAP" if overlap else "PASS"
+            failed += status == "FAIL"
+            print(f"{status} stock {parent} -> {mid} | {test['name']} | {detail}")
+    print(f"Stock Wazuh comparison: {checked} samples, {failed} failures")
+    return int(not checked or failed > 0)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="tools.wazuh_logtest")
     ap.add_argument("--url", default=os.environ.get("WAZUH_API_URL", "https://localhost:55000"))
@@ -236,6 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--container", help="manager container name: enables the FIM tests (docker exec)")
     ap.add_argument("--strict", action="store_true",
                     help="fail when a test of an active/enforce rule was skipped (it never ran on the engine)")
+    ap.add_argument("--stock", action="store_true", help="compare direct wrappers on a clean manager")
     args = ap.parse_args(argv)
 
     from tools import rulesctl  # local import: keeps this module importable without PyYAML in unit tests
@@ -244,6 +278,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.wait:
         client.wait_ready(args.wait)
     meta = rulesctl.load_metadata()
+    if args.stock:
+        return stock_checks(client, meta, rulesctl.load_wazuh())
     results = run_all(client, meta, FimQueue(args.container) if args.container else None)
     for r in results:
         print(f"{r.status} {r.rule}: {r.test}" + (f"  ({r.detail})" if r.detail else ""))

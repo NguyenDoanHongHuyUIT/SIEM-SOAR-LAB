@@ -46,7 +46,9 @@ def test_exact_entity_peer_and_filtered_cloudtrail(store, monkeypatch):
     other = dict(event, CloudTrailEvent=json.dumps(dict(raw, recipientAccountId="000000000000")))
     client = _client(monkeypatch, {"Events": [event, other, dict(event, Resources=[])], "NextToken": "secret"})
     result = triage.analyze(store.table, current)
-    assert result["recommendation"] == "investigate_shared_peer"
+    assert result["recommendation"] == "verify_sources"
+    assert result["observations"] == {"other_source_rows": 1, "shared_peer_rows": 1,
+                                      "incomplete_sources": ["cloudtrail"]}
     assert result["necessity"] == "unassessed"
     assert triage.replay(result, "wazuh") == "match"
     assert triage.replay(dict(result, recommendation="review_only"), "wazuh") == "mismatch"
@@ -85,12 +87,31 @@ def test_unknown_and_unrelated_history_never_promote_action(store, monkeypatch):
     client.lookup_events.assert_not_called()
 
 
-@pytest.mark.parametrize("source,peer,expected", [
-    ("wazuh", True, "review_activity"), ("suricata", False, "investigate_related_sources"),
-    ("guardduty", True, "investigate_shared_peer")])
-def test_advisory_outcomes(source, peer, expected):
+@pytest.mark.parametrize("source,peer,count", [("wazuh", True, 0), ("suricata", False, 0), ("guardduty", True, 1)])
+def test_peer_is_an_observation_only(source, peer, count):
     history = {"rows": [{"source": source, "same_peer": peer}], "state": "read"}
-    assert triage.recommendation(history, {"rows": [], "state": "read"}, "wazuh") == expected
+    for state in ("read", "partial", "unavailable", "outside_retention"):
+        result = triage._context(history, {"rows": [], "state": state}, "wazuh")
+        assert result["observations"]["shared_peer_rows"] == count
+        assert result["recommendation"] == ("review_only" if state == "read" else "verify_sources")
+
+
+def test_replay_context_integrity(store, monkeypatch):
+    case, _, _, _ = _subject(store)
+    _client(monkeypatch, {"Events": []})
+    result = triage.analyze(store.table, case)
+    for change in ("count", "state", "time", "duplicate"):
+        altered = deepcopy(result)
+        history = altered["history"]
+        if change == "count":
+            altered["observations"]["shared_peer_rows"] = 0
+        elif change == "state":
+            history["state"] = "unknown"
+        elif change == "time":
+            history["rows"][0]["event_time"] = "2000-01-01T00:00:00Z"
+        else:
+            history["rows"] *= 2
+        assert triage.replay(altered, "wazuh") == "mismatch"
 
 
 def test_reviewed_policy_bundle():
@@ -128,7 +149,7 @@ def test_history_windows_do_not_overlap_or_promote_old_activity(store, monkeypat
     store.table.put_item(Item=dict(prior, created_at=iso(end), event_time=iso(end)))
     result = triage.analyze(store.table, case)
     assert len(result["history"]["rows"]) == 1 and not result["baseline"]["rows"]
-    assert result["recommendation"] == "investigate_shared_peer"
+    assert result["recommendation"] == "review_only"
 
 
 def test_quality_refuses_incomplete_metadata_before_lookup(store, monkeypatch):

@@ -16,7 +16,7 @@ from evaluation import ROOT
 def test_deployed_context():
     from siemsoar.analysis import triage
 
-    raw = (ROOT / "lab/context-trial.json").read_bytes()
+    raw = (ROOT / "lab/context-trial-v2.json").read_bytes()
     trial = json.loads(Path(os.environ["DEPLOYED_CONTEXT_INPUT"]).read_bytes())
     assert trial["plan_sha256"] == hashlib.sha256(raw).hexdigest()
     assert trial["logic_sha256"] == triage.LOGIC

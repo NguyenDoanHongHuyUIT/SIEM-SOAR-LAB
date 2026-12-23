@@ -1,0 +1,32 @@
+{
+  "scope": "synthetic_workflow_only",
+  "objective": "Measure changes in investigative context without escalation of containment authority. Do not label an attack.",
+  "inputs": "Same lab EC2, same peer, different sources, in order. CloudTrail returns a complete empty page. Acknowledge Suricata and Wazuh. Let GuardDuty approval expire without containment.",
+  "expected": [
+    {
+      "source": "suricata",
+      "recent": 0,
+      "recommendation": "review_only"
+    },
+    {
+      "source": "wazuh",
+      "recent": 1,
+      "recommendation": "review_only"
+    },
+    {
+      "source": "guardduty",
+      "recent": 2,
+      "recommendation": "review_only"
+    }
+  ],
+  "invariants": [
+    "No automatic containment",
+    "No inference of anomaly from absent prior observations",
+    "Missing subject is reported explicitly",
+    "Older history never establishes current correlation"
+  ],
+  "amendment": {
+    "prior_commit": "637a25e",
+    "reason": "Keep the same openings. Shared peers or multiple sources alone do not justify investigation advice. Preserve rows and report missing sources before review."
+  }
+}

@@ -129,3 +129,21 @@ def test_the_manager_installer_url_uses_the_minor_version_line():
         out = subprocess.run([bash, "-c", f'WAZUH_VERSION={version}; {line.strip()}; echo "$MINOR"'],
                              capture_output=True, text=True, check=True).stdout.strip()
         assert out == "4.14" if version.startswith("4.14") else out.count(".") == 1
+
+
+def test_stock_wrappers_use_official_parent_and_child_fixtures(monkeypatch, capsys):
+    calls = []
+
+    def check(client, parent, test):
+        calls.append((parent, test["expect"]))
+        return True, "recorded"
+
+    monkeypatch.setattr(wl, "run_sample", check)
+    meta, rules = rulesctl.load_metadata(), rulesctl.load_wazuh()
+    assert wl.stock_checks(None, meta, rules) == 0
+    assert {parent for parent, _ in calls} == {5902, 5712, 5763}
+    assert "OVERLAP stock 5902 -> wazuh-100110" in capsys.readouterr().out
+    assert (5902, "no_match") in calls
+    monkeypatch.setattr(wl, "run_sample", lambda *args: (False, "missing"))
+    assert wl.stock_checks(None, meta, rules) == 1
+    assert wl.stock_checks(None, {}, {}) == 1
