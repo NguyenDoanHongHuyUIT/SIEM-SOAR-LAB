@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from siemsoar import faults
+from siemsoar.decision import playbooks
 from siemsoar.detection.schema import PLAN_EC2
 from siemsoar.errors import VerificationFailed
 from siemsoar.response import actions as response
@@ -112,6 +113,9 @@ OPS = {"snapshot": _snapshot, "isolate_network": _isolate, "revoke_sessions": _r
 def handler(event, context=None):
     store, case = load(event)
     op = event["op"]
+    if op != "verify" and (playbooks.assist_only()
+                           or (case.get("decision_trace") or {}).get("response_mode") == "assist_only"):
+        raise VerificationFailed("investigation only, containment disabled")
     out = OPS[op](case, event, store)
     if op != "verify":
         store.audit(case["case_id"], f"contain:{op}", "system", {k: v for k, v in out.items() if k != "secret"})

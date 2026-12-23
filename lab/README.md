@@ -1,5 +1,7 @@
 # Kiểm chứng quyết định ứng phó
 
+[Analyst assist, evidence checks and Bedrock](../docs/analyst-assist.md)
+
 ```mermaid
 flowchart LR
     GD[GuardDuty] --> E[EventBridge]

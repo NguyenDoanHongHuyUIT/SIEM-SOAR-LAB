@@ -21,6 +21,8 @@ def _tags_iam(user: str) -> dict:
 
 def handler(event, context=None):
     store, case = load(event)
+    if playbooks.assist_only() or (case.get("decision_trace") or {}).get("response_mode") == "assist_only":
+        raise PreflightFailed("investigation only, containment disabled")
     if case.get("sample"):
         raise PreflightFailed("sample findings cannot trigger containment")
     cfg, plan = settings(), case["response_plan"]

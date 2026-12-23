@@ -103,6 +103,8 @@ def review_reference(path, case, *, runs=None, identity_replay=None, related=Non
     if (not isinstance(dossier, dict) or dossier.get("version") != 1 or dossier.get("focus") != case["case_id"]
             or not isinstance(dossier.get("cases"), list)):
         raise ValueError("invalid investigation or wrong focus case")
+    if "analyst" in dossier or "model_selection" in dossier:
+        raise ValueError("analyst briefs are for investigation only, not approval evidence")
     rows = [r for r in dossier["cases"] if isinstance(r, dict) and r.get("case_id") == case["case_id"]]
     key = playbooks.review_key(case)
     if len(rows) != 1 or rows[0].get("review_key") != key or rows[0].get("playbook_preview") != playbooks.preview(case):
