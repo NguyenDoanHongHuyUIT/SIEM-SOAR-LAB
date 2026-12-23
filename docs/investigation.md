@@ -160,13 +160,11 @@ Chạy `python -m tools.gen_asl` rồi `python -m tools.gen_asl --check` để �
 
 Các giới hạn 60 phút và 20 dòng là ngân sách truy vấn của lab. Mỗi cửa sổ dùng một truy vấn chỉ mục với thời gian chờ ngắn. CloudTrail chỉ được tra cứu cho cửa sổ gần. `read` ghi kết quả trang đã đọc, `partial` còn trang tiếp theo, `unavailable` không đọc được và `not_queried` chưa truy vấn. Chỉ mục DynamoDB có thể trễ. Không thấy bản ghi không chứng minh an toàn.
 
-| Khuyến nghị | Điều kiện theo thứ tự |
-| --- | --- |
-| `investigate_shared_peer` | Nguồn khác cùng tài nguyên và trùng mã băm IP đối tác |
-| `investigate_related_sources` | Nguồn khác cùng tài nguyên |
-| `review_activity` | Có lịch sử cùng nguồn hoặc thao tác CloudTrail |
-| `verify_sources` | Đã thử truy vấn nhưng chưa đủ dữ liệu và chưa có liên kết |
-| `review_only` | Không có liên kết trong dữ liệu đã đọc hoặc không đủ điều kiện truy vấn |
+Xem [đối chiếu kiến trúc và quy tắc](architecture-review.md).
+
+Từ phiên bản 4 của chính sách kiểm tra, `verify_sources` cho biết ít nhất một truy vấn gần chưa đọc đủ, kể cả khi nguồn khác có kết quả. `review_only` áp dụng khi hai trang đã đọc xong hoặc truy vấn bị bỏ qua. Xem `input_quality` và trạng thái từng nguồn để phân biệt hai trường hợp.
+
+`other_source_rows` đếm số dòng từ nguồn khác cho cùng tài nguyên đã đối chiếu. `shared_peer_rows` đếm số dòng trong nhóm đó có cùng mã băm IP đối tác. Những con số này chỉ mô tả phần lịch sử đã đọc. Không suy ra quan hệ nhân quả, ý đồ hoặc nhu cầu cô lập từ việc trùng IP. Lịch sử cũ giữ nguyên mã khuyến nghị ban đầu và khi phát lại bằng logic mới sẽ hiện `different_revision`.
 
 Sổ thay đổi thủ công đã ngừng sử dụng. Không cần tạo phiếu hoặc đối chiếu mã phiếu bằng CLI. Khi duyệt hành động thật từ Wazuh hay Suricata, vẫn phải xác nhận bằng chứng độc lập, lý do và tính cần thiết. Không tự động gửi IP ra dịch vụ ngoài.
 

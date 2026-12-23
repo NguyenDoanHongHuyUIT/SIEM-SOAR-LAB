@@ -107,7 +107,9 @@ def decision_context(case: dict, gate: str = "approval") -> str:
         for name in ("history", "cloudtrail"):
             part = snapshot[name]
             count = str(len(part["rows"])) if part["state"] in ("read", "partial") else "unknown"
-            lines.append(f"{name}: {part['state']} | linked records: {count}")
+            lines.append(f"{name}: {part['state']} | observed rows: {count}")
+        if (facts := snapshot.get("observations")) and snapshot["history"]["state"] in ("read", "partial"):
+            lines.append(f"Other-source rows: {facts['other_source_rows']} | Shared peer: {facts['shared_peer_rows']}")
         baseline = snapshot.get("baseline") or {}
         if "days_observed" in baseline:
             lines.append(f"Earlier cases: {len(baseline['rows'])} | Same rule: {baseline['same_rule']} "

@@ -97,6 +97,8 @@ jobs:
           docker run -d --name wazuh -p 55000:55000 \
             -e API_USERNAME="$WAZUH_API_USER" -e API_PASSWORD="$WAZUH_API_PASSWORD" \
             "wazuh/wazuh-manager:${WAZUH_VERSION}"
+      - name: Replay direct wrappers on stock Wazuh before installing local XML
+        run: python -m tools.wazuh_logtest --stock --wait 240
       - name: Install the generated rules into the manager
         run: |
           docker cp "dist/${GITHUB_SHA}/wazuh/siemsoar_rules.xml" wazuh:/var/ossec/etc/rules/siemsoar_rules.xml

@@ -1,0 +1,61 @@
+{
+  "scope": "synthetic_workflow_only",
+  "started": "2026-12-23T04:22:35.365830+00:00",
+  "plan_sha256": "5e86940104320fc5fcd231f29a996596b4de5858f1be75baff2d5cb07f45429b",
+  "logic_sha256": "fee4dad2fa174b734a51ba1b6c2a8afd078190b7117d8391e978f44fc77f8aa7",
+  "results": [
+    {
+      "source": "suricata",
+      "recommendation": "review_only",
+      "recent": 0,
+      "enrich": {
+        "plan_type": "none",
+        "plan_params": {},
+        "resource_exists": null,
+        "playbook": null
+      },
+      "available_action": "none",
+      "linked_sources": [],
+      "terminal_status": "ACKNOWLEDGED"
+    },
+    {
+      "source": "wazuh",
+      "recommendation": "review_only",
+      "recent": 1,
+      "enrich": {
+        "plan_type": "none",
+        "plan_params": {},
+        "resource_exists": true,
+        "playbook": null
+      },
+      "available_action": "none",
+      "linked_sources": [
+        "suricata"
+      ],
+      "terminal_status": "ACKNOWLEDGED"
+    },
+    {
+      "source": "guardduty",
+      "recommendation": "review_only",
+      "recent": 2,
+      "enrich": {
+        "plan_type": "ec2_isolate",
+        "plan_params": {
+          "instance_id": "i-6338fb2cf83610892"
+        },
+        "resource_exists": true,
+        "playbook": {
+          "action": "ec2_isolate",
+          "entry": "SnapshotEvidence",
+          "workflow_sha256": "e40bd6cf35fc4b81ca76e56588b610b761da0dc92186e2da2aa7dee832193c6a"
+        }
+      },
+      "available_action": "ec2_isolate",
+      "linked_sources": [
+        "suricata",
+        "wazuh"
+      ],
+      "terminal_status": "EXPIRED"
+    }
+  ]
+}

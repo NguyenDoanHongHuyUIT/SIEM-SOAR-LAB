@@ -25,10 +25,10 @@ from tests.unit.test_correlation import BUCKET, _events
 from tests.unit.test_triage import _client
 from tests.unit.test_workflow import CFG, Lab, gates, start
 
-PIN = "08e12417ad7e94bdcf90ecb47c023a49ab0c9868a2376d30af8bebfcd76697d3"
+PIN = "5e86940104320fc5fcd231f29a996596b4de5858f1be75baff2d5cb07f45429b"
 
 
-PAIR_PIN = "7df9ef2bc1705e34b02a77031a35834db36ca878e1fce21ceedededc746005f9"
+PAIR_PIN = "7571216159ea940041ea235e11bbc2ed75f0112eb5ae749acdd61b428053b89d"
 
 
 def _paired(store, cid, conditions, monkeypatch):
@@ -51,15 +51,16 @@ def _paired(store, cid, conditions, monkeypatch):
         assert snapshot["cloudtrail"]["state"] == ("unavailable" if name in ("cloudtrail_unavailable", "both_unavailable") else "read")
         arms[name] = {"advice": snapshot["recommendation"], "plan": result["plan_type"], "params": result["plan_params"]}
     assert store.get_case(cid) == opening
-    assert arms["both_unavailable"]["advice"] == "verify_sources"
+    for name, arm in arms.items():
+        assert arm["advice"] == ("review_only" if name == "recorded_history" else "verify_sources")
     return arms
 
 
 def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
-    raw = (ROOT / "lab/context-trial.json").read_bytes()
+    raw = (ROOT / "lab/context-trial-v2.json").read_bytes()
     assert hashlib.sha256(raw).hexdigest() == PIN
     protocol = json.loads(raw)
-    pair_raw = (ROOT / "lab/context-pairs-plan.json").read_bytes()
+    pair_raw = (ROOT / "lab/context-pairs-plan-v2.json").read_bytes()
     assert hashlib.sha256(pair_raw).hexdigest() == PAIR_PIN
     design = json.loads(pair_raw)
     assert design["base_protocol_sha256"] == PIN
@@ -114,7 +115,7 @@ def test_context_workflow(store, versioned_evidence, sfn, monkeypatch):
     assert all(summary[c["source"]]["compared"] == 1 for c in cases)
     assert summary["guardduty"]["linked_sources"] == {"wazuh": 1, "suricata": 1}
     assert summary["guardduty"]["observed"] == [{"requested": "ec2_isolate", "available": "ec2_isolate",
-                                                 "advice": "investigate_shared_peer", "cases": 1}]
+                                                 "advice": "review_only", "cases": 1}]
     receipts = integrity(cases, aws.client("s3"), BUCKET)
     timings = pipeline_times(cases, [], receipts, set(), datetime.now(UTC))
     assert not timings["excluded"], timings
