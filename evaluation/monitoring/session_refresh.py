@@ -54,6 +54,16 @@ def _auth_health(interval, guard):
         emit("auth_unavailable", error=type(exc).__name__)
 
 
+def _intake(guard):
+    try:
+        from evaluation.monitoring.intake import collect
+
+        report = collect(guard=guard)
+        emit("intake_snapshot", report=report)
+    except (BotoCoreError, ClientError, ValueError, RuntimeError, KeyError, TypeError, OSError, ImportError) as exc:
+        emit("intake_unavailable", error=type(exc).__name__)
+
+
 def watch():
     nodes = due = None
     while True:
@@ -84,6 +94,8 @@ def watch():
                     due = None
                 else:
                     _auth_health(report["interval_seconds"], guard)
+                    if report.get("xml_sha256_matches") and report.get("managed_sha256_matches"):
+                        _intake(guard)
             now = datetime.now(UTC)
             wake = min(deadline, now + timedelta(seconds=POLL_SECONDS))
             if due and due > now:

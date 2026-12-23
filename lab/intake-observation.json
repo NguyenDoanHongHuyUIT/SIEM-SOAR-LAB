@@ -1,0 +1,305 @@
+{
+  "other_revision_by_rule": {
+    "100100": 14,
+    "100102": 11,
+    "100112": 3,
+    "100145": 5,
+    "100110": 5,
+    "100101": 1
+  },
+  "counts": {
+    "sensor_rows": 16296,
+    "distinct_delivery_ids": 16296,
+    "identical_repeats": 0
+  },
+  "excluded": {
+    "other_revision": 39
+  },
+  "totals": {
+    "installed_wazuh_id": 16233,
+    "shadow_wazuh": 24
+  },
+  "groups": [
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "80792",
+      "unique": 15898,
+      "last_epoch": 1797996388.08,
+      "last_line_sha256": "df29f6503264041f1a692db6f987b6aaefe8923c2ba73f5326411ed32504870a"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "80784",
+      "unique": 261,
+      "last_epoch": 1797996352.111,
+      "last_line_sha256": "5b6747d6921f71a7dd6ecddea3b23423bfbfee15969eb7ce2938eb487aa5ecd8"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "503",
+      "unique": 14,
+      "last_epoch": 1797996341.047,
+      "last_line_sha256": "fdb84601a0d953577de320f244e90dd2782ff14ca3fdbea3c264c9f58a97f907"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "80710",
+      "unique": 14,
+      "last_epoch": 1797996370.079,
+      "last_line_sha256": "52ad6ddededc787258cae91cfca09fe2eae68899a8e738eed8495aca215d392f"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "5903",
+      "unique": 12,
+      "last_epoch": 1797912074.62,
+      "last_line_sha256": "7818568e752e3c33d93db4f207b08bc5c863b457d936bc7c1877172a756d984b"
+    },
+    {
+      "route": "shadow_wazuh",
+      "rule_id": "100100",
+      "unique": 8,
+      "last_epoch": 1797912072.572,
+      "last_line_sha256": "4346de8cc2078451c5b33f9e045d9f4983e3f0e40876c3f6ab5b7f973ebb85ad"
+    },
+    {
+      "route": "shadow_wazuh",
+      "rule_id": "100102",
+      "unique": 8,
+      "last_epoch": 1797912072.679,
+      "last_line_sha256": "a92757e0a547a7d8c3891a42904aeaac9b58e57416db21df086cea58c1521e4f"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "5901",
+      "unique": 7,
+      "last_epoch": 1797911968.44,
+      "last_line_sha256": "e9f480cb786e906b40c85619401459fe283ce36dea6d46ba60cba990e2f97101"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "506",
+      "unique": 6,
+      "last_epoch": 1797996395.797,
+      "last_line_sha256": "f5fceaa66e6093be587a10537e875a1256dc16f412a0a8b38ce200dc392bb922"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "5502",
+      "unique": 6,
+      "last_epoch": 1797994747.947,
+      "last_line_sha256": "eb954c099dd2f81843ca7bf5706804d0e1e05d0c7d48f3bab96d2d1658eeb188"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "40101",
+      "unique": 5,
+      "last_epoch": 1797994747.945,
+      "last_line_sha256": "3c89e5756eeba1f1c50ecf000094a1a3772e871ad3c4737be9ad0bc8fd2ea4be"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "5407",
+      "unique": 5,
+      "last_epoch": 1797994747.943,
+      "last_line_sha256": "03883557b1d90436e96a2338b100aa840ff9f860cd393c928225f80331b9c423"
+    },
+    {
+      "route": "shadow_wazuh",
+      "rule_id": "100112",
+      "unique": 4,
+      "last_epoch": 1797911968.467,
+      "last_line_sha256": "b77545bd52139ae7a8d8e978f4a58a69218d614c1f1110afe09303ad9fd56962"
+    },
+    {
+      "route": "shadow_wazuh",
+      "rule_id": "100145",
+      "unique": 4,
+      "last_epoch": 1797934547.363,
+      "last_line_sha256": "84fbd9170bbab8d473732b81fe0d2a7e36c8e85285b00b0fef65d2aba8aee6b3"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "591",
+      "unique": 2,
+      "last_epoch": 1797994385.244,
+      "last_line_sha256": "cc60ff3ac4170a8dc475a6e788fcb5068f58d404ad81420b18d39708431ff36e"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "80783",
+      "unique": 2,
+      "last_epoch": 1797996348.739,
+      "last_line_sha256": "45b854c64a12ac8e39dcbb95e209e8492be455bdd31ffaa4763a3a3186eb538f"
+    },
+    {
+      "route": "installed_wazuh_id",
+      "rule_id": "5403",
+      "unique": 1,
+      "last_epoch": 1797934550.133,
+      "last_line_sha256": "8b4f8f8c5eb02cbc350ecc2b4750b763d02429c166c2b34905df0c98ef3398a1"
+    }
+  ],
+  "omitted_groups": 0,
+  "files": {
+    "2026-12-17": "missing",
+    "2026-12-18": "read",
+    "2026-12-19": "missing",
+    "2026-12-20": "missing",
+    "2026-12-21": "missing",
+    "2026-12-22": "read",
+    "2026-12-23": "read"
+  },
+  "vendor_files": 168,
+  "unparsed_vendor": 1,
+  "unparsed_local": 0,
+  "revision": "216658ded3f46af96879150521430ec78b18f26c",
+  "start": "2026-12-17T00:00:00+00:00",
+  "end_exclusive": "2026-12-23T03:45:22.616764+00:00",
+  "shadow": [
+    {
+      "id": "suricata-2009525",
+      "origin": "et-open",
+      "collector_rule": "110102",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "suricata-2009582",
+      "origin": "et-open",
+      "collector_rule": "110101",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "suricata-2034567",
+      "origin": "et-open",
+      "collector_rule": "110103",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100100",
+      "origin": "project",
+      "collector_rule": "100100",
+      "observed_unique": 8,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100101",
+      "origin": "project",
+      "collector_rule": "100101",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100102",
+      "origin": "project",
+      "collector_rule": "100102",
+      "observed_unique": 8,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100103",
+      "origin": "project",
+      "collector_rule": "100103",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100104",
+      "origin": "project",
+      "collector_rule": "100104",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100112",
+      "origin": "project",
+      "collector_rule": "100112",
+      "observed_unique": 4,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100120",
+      "origin": "project",
+      "collector_rule": "100120",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100121",
+      "origin": "project",
+      "collector_rule": "100121",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100140",
+      "origin": "project",
+      "collector_rule": "100140",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100141",
+      "origin": "project",
+      "collector_rule": "100141",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100142",
+      "origin": "project",
+      "collector_rule": "100142",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100143",
+      "origin": "project",
+      "collector_rule": "100143",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100144",
+      "origin": "project",
+      "collector_rule": "100144",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100145",
+      "origin": "project",
+      "collector_rule": "100145",
+      "observed_unique": 4,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100146",
+      "origin": "project",
+      "collector_rule": "100146",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100147",
+      "origin": "project",
+      "collector_rule": "100147",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    },
+    {
+      "id": "wazuh-100148",
+      "origin": "project",
+      "collector_rule": "100148",
+      "observed_unique": 0,
+      "quality": "unassessed"
+    }
+  ],
+  "scope": "retained_sensor_rows_only",
+  "labels": "unknown",
+  "actions": "none",
+  "partial": true
+}
