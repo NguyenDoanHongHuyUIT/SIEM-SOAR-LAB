@@ -250,6 +250,7 @@ locals {
     }
   }
 
+  assist_only = true
   common_env = {
     CASES_TABLE              = aws_dynamodb_table.cases.name
     EVIDENCE_BUCKET          = aws_s3_bucket.evidence.bucket
@@ -262,6 +263,7 @@ locals {
     BREAKER_LIMIT            = tostring(var.breaker_limit)
     BREAKER_WINDOW_SECONDS   = tostring(var.breaker_window_seconds)
     DRY_RUN                  = tostring(var.dry_run)
+    RESPONSE_MODE            = local.assist_only ? "assist_only" : "reviewed_execution"
     IAM_TARGET_PREFIX        = var.iam_target_prefix
     SLACK_CHANNEL            = var.slack_channel
     LAB_FAULTS_ENABLED       = tostring(var.enable_fault_injection)
@@ -301,7 +303,12 @@ data "aws_iam_policy_document" "fn" {
   }
 
   dynamic "statement" {
-    for_each = { for i, s in each.value.statements : tostring(i) => merge({ conditions = [] }, s) }
+    for_each = {
+      for i, s in each.value.statements : tostring(i) => merge({ conditions = [] }, s)
+      if each.key != "contain" || !local.assist_only || alltrue([
+        for action in s.actions : can(regex("^(ec2:Describe|iam:Get|iam:List|s3:Get|s3:List|dynamodb:)", action))
+      ])
+    }
     content {
       sid       = "S${statement.key}"
       actions   = statement.value.actions

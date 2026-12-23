@@ -193,6 +193,8 @@ def main(argv: list[str] | None = None) -> int:
     for command in (related, investigation):
         command.add_argument("--max-gap-seconds", type=int,
                              help="compare other sources directly to the opening alert within this gap (requires S3 replay)")
+    investigation.add_argument("--brief", action="store_true", help="verify and cite direct associations")
+    investigation.add_argument("--bedrock", action="store_true", help="opt in to paid, metadata-only Bedrock selection")
     investigation.add_argument("--include-case", action="append", default=[], help="explicitly select a related case")
     investigation.add_argument("--reason", help="analyst rationale for selecting related cases")
     investigation.add_argument("--verify-bucket", help="replay versioned evidence from S3")
@@ -279,6 +281,10 @@ def main(argv: list[str] | None = None) -> int:
                 from evaluation.intel.identity import IdentityReplay
                 from evaluation.intel.investigation import investigate
 
+                if args.bedrock and not args.brief:
+                    ap.error("--bedrock requires --brief")
+                if args.brief and (not args.verify_bucket or not args.max_gap_seconds or args.max_gap_seconds < 1):
+                    ap.error("--brief requires --verify-bucket and positive --max-gap-seconds")
                 verify = IdentityReplay(aws.client("s3"), args.verify_bucket) if args.verify_bucket else None
                 if args.out and (args.out.exists() or not args.out.parent.is_dir()):
                     ap.error("--out requires a new file in an existing directory")
@@ -290,6 +296,12 @@ def main(argv: list[str] | None = None) -> int:
                                          runs=_context_runs(store, case))
                 except (ValueError, OverflowError) as exc:
                     ap.error(str(exc))
+                if args.brief:
+                    from evaluation.evidence.analyst import build
+                    result["analyst"] = build(result, candidates, args.verify_bucket, args.max_gap_seconds)
+                    if args.bedrock:
+                        from evaluation.intel.bedrock_brief import select
+                        result["model_selection"] = select(result["analyst"])
                 payload = json.dumps(result, indent=2, ensure_ascii=False)
                 if args.out:
                     try:
@@ -300,6 +312,10 @@ def main(argv: list[str] | None = None) -> int:
                         return 1
                 else:
                     print(payload)
+                if args.brief and result["analyst"]["state"] != "verified":
+                    return 2
+                if args.bedrock and result["model_selection"]["state"] not in {"selected", "abstained"}:
+                    return 2
                 reports = (result["intelligence"] or {}).get("reports", [])
                 return 2 if any(r["status"] != "observed" for r in reports) else 0
             verify = evidence_reader(aws.client("s3"), args.verify_bucket) if args.verify_bucket else None

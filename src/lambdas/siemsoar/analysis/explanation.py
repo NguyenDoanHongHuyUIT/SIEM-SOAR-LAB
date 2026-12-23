@@ -98,6 +98,8 @@ def decision_context(case: dict, gate: str = "approval") -> str:
     lines = [f"{mode} | Opening event: {case.get('event_time') or 'unknown'}",
              origin.get("basis") or "Original policy rationale unavailable."]
     trace = case.get("decision_trace") or {}
+    if trace.get("response_mode") == "assist_only":
+        lines.append("Investigation only | Containment disabled | Authorization unknown")
     if gate == "approval" and (snapshot := trace.get("triage")):
         lines.append(f"Triage: {snapshot['recommendation']} | Lookback: {snapshot['lookback_minutes']} min")
         if snapshot.get("input_quality"):

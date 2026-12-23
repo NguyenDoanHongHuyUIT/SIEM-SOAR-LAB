@@ -12,6 +12,8 @@ _REAL_AWS = {k: os.environ.get(k) for k in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACC
                                             "AWS_DEFAULT_REGION", "AWS_REGION", "AWS_PROFILE")}
 
 os.environ.update({
+    # Exercise the separately supported response workflow against moto, never real resources.
+    "RESPONSE_MODE": "reviewed_execution",
     "AWS_ACCESS_KEY_ID": "testing", "AWS_SECRET_ACCESS_KEY": "testing", "AWS_SESSION_TOKEN": "testing",
     "AWS_DEFAULT_REGION": "ap-southeast-1", "AWS_REGION": "ap-southeast-1",
     "CASES_TABLE": "siemsoar-cases", "EVIDENCE_BUCKET": "siemsoar-evidence-test", "NAME_PREFIX": "siemsoar",

@@ -1,8 +1,14 @@
 """Read the compiled playbook catalog. Only the ASL state machine executes actions."""
 import hashlib
 import json
+import os
 from functools import cache
 from pathlib import Path
+
+
+def assist_only():
+    """Missing or unrecognized configuration never opts into containment."""
+    return os.environ.get("RESPONSE_MODE") != "reviewed_execution"
 
 
 @cache

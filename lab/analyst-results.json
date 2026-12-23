@@ -1,0 +1,66 @@
+{
+  "protocol_sha256": "0f127a58803e91c6dccbcc9593a3faf2cec1047967461f88114498147b5ddda3",
+  "scope": "synthetic, held expectations for association and abstention, not attack labels",
+  "association_trials": 10,
+  "basis_labels": {
+    "tp": 7,
+    "fp": 0,
+    "fn": 0
+  },
+  "failed_associations": [],
+  "citation_validator_trials": 6,
+  "failed_validations": [],
+  "field_accuracy": null,
+  "model_accuracy": null,
+  "api_smoke": {
+    "scope": "synthetic_api_smoke_only",
+    "input": {
+      "state": "verified",
+      "timeline": [
+        {
+          "source": "wazuh",
+          "event_time": "0"
+        },
+        {
+          "source": "suricata",
+          "event_time": "1"
+        },
+        {
+          "source": "guardduty",
+          "event_time": "2"
+        }
+      ],
+      "links": [
+        {
+          "from": 0,
+          "to": 1,
+          "basis": [
+            "same_resource",
+            "same_peer"
+          ]
+        },
+        {
+          "from": 0,
+          "to": 2,
+          "basis": [
+            "same_resource"
+          ]
+        }
+      ]
+    },
+    "response": {
+      "model": "amazon.nova-micro-v1:0",
+      "input_sha256": "5d3fd4e2925b98027d80dd71a27d0f6c02e57d6e4c7c5ac3b3d2bf9dcf435f7c",
+      "citations": [
+        "/analyst/links/0",
+        "/analyst/links/1"
+      ],
+      "usage": {
+        "inputTokens": 101,
+        "outputTokens": 9,
+        "totalTokens": 110
+      },
+      "state": "selected"
+    }
+  }
+}

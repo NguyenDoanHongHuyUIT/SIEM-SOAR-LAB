@@ -117,6 +117,9 @@ def resolve_agent(plan: dict) -> tuple[str | None, str]:
 def handler(event, context=None):
     store, case = load(event)
     plan = case.get("response_plan", {"type": PLAN_NONE, "params": {}})
+    advisory = playbooks.assist_only() or "analysis_candidate" in case
+    if advisory:
+        plan = case.get("analysis_candidate", plan)
     origin = case.get("origin") or {}
     ref = origin.get("evidence") or {}
     block = None
@@ -165,12 +168,17 @@ def handler(event, context=None):
         decision["rule_review"]["logic_sha256"] = review.LOGIC
     if block and not case.get("sample") and (plan["type"] != PLAN_NONE or plan.get("requested")):
         decision.update(effective=PLAN_NONE, complete=False, reason=block)
+    if advisory:
+        decision["response_mode"] = "assist_only"
+        if decision["effective"] != PLAN_NONE:
+            decision.update(effective=PLAN_NONE, reason="assist_only")
     if decision["effective"] != PLAN_NONE:
         decision["playbook"] = selected
     decision["resolved_via"] = plan.get("resolved_via")
     facts = scope.derive(plan, observations)
     exists = facts.get("instance_exists", facts.get("user_exists"))
-    notes = {"rule_review_unavailable": "Unverified rule, lifecycle or versioned evidence. Review only.",
+    notes = {"assist_only": "Investigation only. No containment proposed or authorized.",
+             "rule_review_unavailable": "Unverified rule, lifecycle or versioned evidence. Review only.",
              "provider_sample": "Review only (sample finding)", "instance_exists": "target instance not found",
              "protected": f"target carries {settings().protected_tag}=true: notify only",
              "workload": f"instance is not in zone={policy()['scope']['workload_zone']} (tag {settings().zone_tag}): notify only",

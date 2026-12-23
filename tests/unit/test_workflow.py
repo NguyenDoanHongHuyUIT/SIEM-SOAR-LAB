@@ -1011,3 +1011,29 @@ def test_rule_approval_requires_versioned_review_and_reason(store, sfn):
     saved["approval_decision"] = "approve_and_stop"
     assert decision_record(saved, history)["assessment_replay"] == "decision_mismatch"
     assert lab.sgs() == [lab.sg]
+
+
+@pytest.mark.parametrize("mode", ["assist_only", None, "typo"])
+def test_assist_mode_never_offers_or_executes_containment(store, sfn, monkeypatch, mode):
+    from handlers import contain, preflight
+    from siemsoar.errors import PreflightFailed, VerificationFailed
+
+    if mode is None:
+        monkeypatch.delenv("RESPONSE_MODE")
+    else:
+        monkeypatch.setenv("RESPONSE_MODE", mode)
+    lab = Lab()
+    cid = start(store, ev.guardduty_instance(lab.iid, sev=8.0))
+    assert store.get_case(cid)["response_plan"]["type"] == "none"
+    outcome, _, states = asl_runner.run(cid, CFG, gates("acknowledge"))
+    case = store.get_case(cid)
+    trace = case["decision_trace"]
+    assert outcome == "Succeed" and "Preflight" not in states
+    assert trace["candidate"] == "ec2_isolate" and trace["effective"] == "none"
+    assert trace["reason"] == trace["response_mode"] == "assist_only"
+    assert case["response_plan"]["type"] == "none" and "playbook" not in trace
+    with pytest.raises(PreflightFailed, match="investigation only"):
+        preflight.handler({"case_id": cid})
+    with pytest.raises(VerificationFailed, match="investigation only"):
+        contain.handler({"case_id": cid, "op": "snapshot"})
+    assert lab.sgs() == [lab.sg]

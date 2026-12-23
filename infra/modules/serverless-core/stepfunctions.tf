@@ -42,6 +42,7 @@ data "aws_iam_policy_document" "sfn_perm" {
 data "aws_iam_policy_document" "sfn_sdk" {
   statement {
     sid       = "StopWorkloadInstance"
+    effect    = local.assist_only ? "Deny" : "Allow"
     actions   = ["ec2:StopInstances"]
     resources = ["${local.ec2_arn}:instance/*"]
     condition {
@@ -52,6 +53,7 @@ data "aws_iam_policy_document" "sfn_sdk" {
   }
   statement {
     sid       = "DisableLabAccessKey"
+    effect    = local.assist_only ? "Deny" : "Allow"
     actions   = ["iam:UpdateAccessKey"]
     resources = ["${local.iam_arn}:user/${var.iam_target_prefix}*"]
   }

@@ -50,6 +50,9 @@ def apply_decision(store: CaseStore, case_id: str, gate: str, decision: str, act
             plan = "none"
         if decision not in APPROVAL_DECISIONS:
             raise DecisionRejected(f"unknown decision {decision!r}")
+        if decision in APPROVING and (playbooks.assist_only()
+                                      or (case.get("decision_trace") or {}).get("response_mode") == "assist_only"):
+            raise DecisionRejected("investigation only, containment disabled")
         if decision in APPROVING and plan == "none":
             raise DecisionRejected("no response plan for this case; use acknowledge")
         if decision in APPROVING and decision not in playbooks.approvals(plan):

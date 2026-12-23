@@ -10,6 +10,7 @@ from collections.abc import Callable
 from siemsoar import aws, dispatch
 from siemsoar.analysis.explanation import origin_of
 from siemsoar.config import settings
+from siemsoar.decision import playbooks
 from siemsoar.states import Status, is_terminal
 from siemsoar.storage.evidence import store_raw
 from siemsoar.storage.store import CaseStore
@@ -41,6 +42,10 @@ def ingest(alert: dict, store: CaseStore | None = None,
         "extra": alert.get("extra"), "raw_ref": evidence["key"] if evidence else None,
         "origin": origin_of(alert, evidence),
     }
+    if playbooks.assist_only():
+        case["analysis_candidate"] = case["response_plan"]
+        case["response_plan"] = {"type": "none", "params": {}}
+        case["approve_statement"] = None
     request = None
     for attempt in range(5):
         if attempt:

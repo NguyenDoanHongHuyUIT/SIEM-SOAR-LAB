@@ -52,6 +52,8 @@ def replay(record):
         return "checks_mismatch"
     allowed = all(expected.values())
     outcome = ("eligible", candidate, "in_scope") if allowed else ("blocked", "none", "rule_review_unavailable")
+    if allowed and trace.get("response_mode") == "assist_only":
+        outcome = ("eligible", "none", "assist_only")
     if (gate.get("state"), trace.get("effective"), trace.get("reason")) != outcome or record.get("effective_plan") != outcome[1]:
         return "outcome_mismatch"
     return "match"
